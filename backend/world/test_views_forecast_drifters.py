@@ -7,22 +7,8 @@ from django.test import SimpleTestCase, Client, TestCase
 from datetime import datetime
 from unittest import mock
 
-from world.views import save_snapshots
 
 from .models import DrifterSnapshot, LiveOceanDrifterForecast, Track
-
-import mock
-
-
-def after_response(a):
-    pass
-
-
-def noop(a, b, c):
-    pass
-
-
-noop.after_response = after_response
 
 
 expected_times_response = [
@@ -50,7 +36,6 @@ expected_tracks_response = [
 ]
 
 
-@mock.patch('world.views.save_snapshots', noop)
 class LiveOceanDrifterForecastViewTests(TestCase):
 
     fixtures = ["one-forecast.json"]

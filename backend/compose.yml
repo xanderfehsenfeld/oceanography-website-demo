@@ -37,6 +37,8 @@ services:
       PG_PSWD: ${POSTGRES_PW}
       PG_USER: ${POSTGRES_USER}
       PG_DB_NAME: ${PG_DB_NAME}
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PW}@db:${PG_PORT}/${PG_DB_NAME}
+
 
 volumes:
   dbbackups:
