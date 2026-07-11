@@ -147,20 +147,9 @@ DATABASES = {
 
 # If the flag as been set, configure to use proxy
 if os.getenv("USE_CLOUD_SQL_AUTH_PROXY", None):
+    print("Using cloud sql auth proxy")
     DATABASES["default"]["HOST"] = "127.0.0.1"
     DATABASES["default"]["PORT"] = 5432
-
-# DATABASES = {
-#     'default': {
-#         'ENGINE': 'django.contrib.gis.db.backends.postgis',
-#         'NAME': os.environ.get("PG_DB_NAME"),
-#         'USER': os.environ.get("PG_USER"),
-#         'PASSWORD': os.environ.get("PG_PSWD"),
-#         'HOST': os.environ.get("PG_HOST_DEV" if DEBUG else "PG_HOST"),
-#         'PORT': os.environ.get("PG_PORT"),
-#     }
-# }
-
 
 # Password validation
 # https://docs.djangoproject.com/en/4.2/ref/settings/#auth-password-validators
