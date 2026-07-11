@@ -7,7 +7,8 @@ from django.test import SimpleTestCase, Client, TestCase
 from datetime import datetime
 from unittest import mock
 
-from world.views import save_snapshots
+from world.management.commands.processupstream import save_snapshots
+
 
 from .models import DrifterSnapshot, LiveOceanDrifterForecast, Track
 

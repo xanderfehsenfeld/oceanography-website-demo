@@ -6,82 +6,6 @@ from django.shortcuts import get_object_or_404
 from .models import DrifterSnapshot, Feature, FeatureCollection, FeatureProperties, GeometryPoint, LiveOceanDrifterForecast, Track
 import requests
 from django.contrib.gis.db import models
-import after_response
-
-
-def get_points(tracks: list[Track]) -> list[FeatureCollection]:
-    """
-    For every time-step index, build a FeatureCollection that contains one
-    Point Feature per drifter track.
-    """
-    if not tracks or not tracks[0].x:
-        return []
-
-    result: list[FeatureCollection] = []
-
-    for time_index in range(len(tracks[0].x)):
-        features: list[Feature] = []
-
-        for drifter_id, track in enumerate(tracks):
-            latitude = track.y[time_index]
-            longitude = track.x[time_index]
-
-            features.append(
-                Feature(
-                    type="Feature",
-                    properties=FeatureProperties(
-                        latitude=latitude,
-                        longitude=longitude,
-                        id=str(drifter_id),
-                    ),
-                    geometry=GeometryPoint(
-                        type="Point",
-                        coordinates=(longitude, latitude),
-                    ),
-                )
-            )
-
-        result.append(FeatureCollection(
-            type="FeatureCollection", features=features))
-
-    return result
-
-
-# ---------------------------------------------------------------------------
-# Example: bulk-create snapshots from raw track data
-# ---------------------------------------------------------------------------
-@after_response.enable
-def save_snapshots(forecast:  LiveOceanDrifterForecast):
-    """
-    Convert raw Track data all the way to persisted DrifterSnapshot rows.
-
-    Usage::
-
-        tracks = [Track(x=[...], y=[...]), ...]
-        snapshots = save_snapshots(tracks)
-    """
-
-    list_of_tracks: list[Track] = []
-    for track in forecast.drifters_forecast:
-        list_of_tracks.append(Track(x=track["x"], y=track["y"]))
-
-    times = forecast.times
-
-    feature_collections = get_points(list_of_tracks)
-    snapshots = [
-        DrifterSnapshot.from_feature_collection(
-            time_index=i,  fc=fc, time=times[0]["t"][i], forecast=forecast)
-        for i, fc in enumerate(feature_collections)
-    ]
-
-    return DrifterSnapshot.objects.bulk_create(snapshots,
-                                               update_conflicts=True,
-                                               update_fields=[
-                                                   "drifter_ids",  "locations", "time"],
-
-                                               unique_fields=[
-                                                   "time_index", "forecast_id"]
-                                               )
 
 
 def snapshots(request, tracks_filename, times_filename):
@@ -128,6 +52,5 @@ def forecast_drifters(request, tracks_filename, times_filename):
         )
 
         result.save()
-        save_snapshots.after_response(result)
 
     return JsonResponse(result.toJSON(), safe=False)
