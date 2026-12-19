@@ -23,6 +23,7 @@ import {
 import { TerrainLayer } from "@deck.gl/geo-layers"
 import DeckGL from "@deck.gl/react"
 import { useTheme } from "next-themes"
+import { LuBox, LuCompass } from "react-icons/lu"
 import {
   RxEnterFullScreen,
   RxExitFullScreen,
@@ -357,11 +358,23 @@ function DeckMap({
           <Button
             variant="default"
             size="icon"
-            title={is3D ? "Flat 2D view" : "Tilted 3D view"}
-            className="h-11 w-11 cursor-pointer text-xs font-semibold"
+            title={is3D ? "Flat 2D view (north up)" : "Tilted 3D view"}
+            aria-label={is3D ? "Flat 2D view (north up)" : "Tilted 3D view"}
+            className="h-11 w-11 cursor-pointer"
             onClick={toggle3D}
           >
-            {is3D ? "2D" : "3D"}
+            {is3D ? (
+              // Turns with the map, so it also shows which way is north.
+              // (The icon's needle points north-east, hence the -45deg.)
+              <LuCompass
+                className="h-[1.1rem] w-[1.1rem]"
+                style={{
+                  transform: `rotate(${-45 - (viewState.bearing ?? 0)}deg)`,
+                }}
+              />
+            ) : (
+              <LuBox className="h-[1.1rem] w-[1.1rem]" />
+            )}
           </Button>
         </div>
 
