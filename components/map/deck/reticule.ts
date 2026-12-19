@@ -1,10 +1,7 @@
 import { Viewport } from "@deck.gl/core"
 import { LineLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers"
 
-import { getDistanceInMiles } from "../map-utils"
-
-/** On-screen radius of the selection reticule, in pixels (same as before). */
-export const RETICULE_SCREEN_RADIUS_PX = 100
+import { getDistanceInMiles, reticuleRadiusPx } from "../map-utils"
 
 const METERS_PER_MILE = 1609.344
 
@@ -12,6 +9,8 @@ export interface ReticuleState {
   longitude: number
   latitude: number
   radiusMeters: number
+  /** On-screen radius at the centre, in pixels */
+  radiusPx: number
 }
 
 // ─── formatting (unchanged from the PIXI reticule) ───────────────────────────
@@ -32,17 +31,18 @@ export function fmtDistance(miles: number): string {
 // ─── geometry ────────────────────────────────────────────────────────────────
 
 /**
- * Place the reticule at a screen point. Its ground radius is whatever
- * RETICULE_SCREEN_RADIUS_PX pixels measures at that point, so it shrinks and
- * grows with zoom like the old one, and stays correct when the map is tilted.
+ * Place the reticule at a screen point. Its on-screen radius is a fraction of
+ * the map's shorter side (reticuleRadiusPx), converted to a ground radius at
+ * that point, so it stays correct when the map is tilted.
  */
 export function reticuleAt(
   viewport: Viewport,
   x: number,
   y: number
 ): ReticuleState | null {
+  const radiusPx = reticuleRadiusPx(viewport.width, viewport.height)
   const centre = viewport.unproject([x, y])
-  const edge = viewport.unproject([x + RETICULE_SCREEN_RADIUS_PX, y])
+  const edge = viewport.unproject([x + radiusPx, y])
   if (!centre || !edge || centre.some((v) => !Number.isFinite(v))) return null
   const miles = getDistanceInMiles(
     [centre[1], centre[0]],
@@ -52,6 +52,7 @@ export function reticuleAt(
     longitude: centre[0],
     latitude: centre[1],
     radiusMeters: miles * METERS_PER_MILE,
+    radiusPx,
   }
 }
 
@@ -107,9 +108,9 @@ export function reticuleLayers(
 
   // The labels lie flat on the ground like the circle and crosshair, so they
   // tilt with the map instead of facing the screen. They're sized in metres:
-  // the radius is RETICULE_SCREEN_RADIUS_PX on screen at the centre, so one
-  // screen pixel there is this many metres.
-  const metersPerPx = r / RETICULE_SCREEN_RADIUS_PX
+  // the radius is radiusPx on screen at the centre, so one screen pixel there
+  // is this many metres.
+  const metersPerPx = r / reticule.radiusPx
   const gap = 4 * metersPerPx
 
   const labels = [

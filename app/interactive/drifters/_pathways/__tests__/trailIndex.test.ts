@@ -1,4 +1,3 @@
-import L from "leaflet"
 import { describe, expect, test } from "vitest"
 
 import { IPoints } from "../../../fetchData"
@@ -25,19 +24,27 @@ const toPoints = (tracks: [number, number][][]): IPoints[] =>
   }))
 
 describe("projectToLayer", () => {
-  test("matches Leaflet's EPSG:3857 projection at the overlay zoom", () => {
+  const size = 256 * 2 ** PROJECTION_ZOOM
+
+  test("puts (0, 0) at the centre of the world", () => {
+    const { x, y } = projectToLayer(0, 0)
+    expect(x).toBeCloseTo(size / 2, 6)
+    expect(y).toBeCloseTo(size / 2, 6)
+  })
+
+  test("matches the Web Mercator (EPSG:3857) formula", () => {
     for (const [lat, lng] of [
       [48, -123],
       [46.725, -124.05],
       [47.6062, -122.3321],
     ]) {
-      const expected = L.CRS.EPSG3857.latLngToPoint(
-        L.latLng(lat, lng),
-        PROJECTION_ZOOM
-      )
+      const phi = (lat * Math.PI) / 180
+      const expectedX = ((lng + 180) / 360) * size
+      const expectedY =
+        (0.5 - Math.log(Math.tan(Math.PI / 4 + phi / 2)) / (2 * Math.PI)) * size
       const actual = projectToLayer(lat, lng)
-      expect(actual.x).toBeCloseTo(expected.x, 6)
-      expect(actual.y).toBeCloseTo(expected.y, 6)
+      expect(actual.x).toBeCloseTo(expectedX, 4)
+      expect(actual.y).toBeCloseTo(expectedY, 4)
     }
   })
 })

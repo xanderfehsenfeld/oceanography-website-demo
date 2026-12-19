@@ -1,16 +1,14 @@
 import { IPoints } from "../../fetchData"
 
 /**
- * Zoom level of the PIXI overlay's projection basis. leaflet-pixi-overlay uses
- * (maxZoom + minZoom) / 2 = (15 + 7) / 2 = 11 for this app's map, so layer
- * points are `map.project(latLng, 11)`.
+ * Zoom level (256 px tiles) of the layer-coordinate basis used for searching.
+ * Any fixed zoom works; 11 is kept from the original Leaflet overlay.
  */
 export const PROJECTION_ZOOM = 11
 
 /**
- * Web Mercator (EPSG:3857) projection to pixel coordinates at `zoom`.
- * Equivalent to Leaflet's `map.project(latLng, zoom)` for the default CRS, but
- * without allocating Leaflet objects — this runs for ~1.5M vertices.
+ * Web Mercator (EPSG:3857) projection to pixel coordinates at `zoom`
+ * (256 px tiles), without allocating objects — this runs for ~1.5M vertices.
  */
 export function projectToLayer(
   lat: number,

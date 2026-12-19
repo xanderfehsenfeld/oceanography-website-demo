@@ -15,7 +15,7 @@ import {
   cumulativeMeters,
   metersPerPixel,
 } from "./ants-layer"
-import DeckMap, { DeckMapRenderContext } from "./deck-map"
+import DeckMap, { DeckMapRenderContext, toSiteZoom } from "./deck-map"
 import {
   pointsInReticule,
   reticuleAt,
@@ -44,11 +44,11 @@ const BACKGROUND_TRACK_DARK: RGBA = [255, 0, 255, 77] // magenta @ 0.3
 const DRIFTER_RADIUS_M = 767
 const DRIFTER_MAX_RADIUS_PX = 7.5
 
-/** Animated dashes show when paused and zoomed in past this. */
+/** Animated dashes show when paused and zoomed in past this (site zoom). */
 const ANTS_MIN_ZOOM = 11
 const ANTS_SPEED_PX_PER_S = 12
 
-/** Line width in px: 2px when zoomed in, thinning out below zoom 10. */
+/** Line width in px: 2px when zoomed in, thinning out below site zoom 10. */
 const trackWidthPx = (zoom: number) =>
   zoom > 10 ? 2 : Math.max(0.5, 3 * Math.pow(2, zoom - 11))
 
@@ -162,6 +162,7 @@ function DrifterMap({
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
   const [reticule, setReticule] = useState<ReticuleState | null>(null)
   const [isInteracting, setIsInteracting] = useState(false)
+  /** Current zoom in the site's (Leaflet) scale */
   const [currentZoom, setCurrentZoom] = useState(zoom)
 
   // Clear selection when the dataset changes
@@ -248,7 +249,7 @@ function DrifterMap({
   const layers = ({ isDark, viewState }: DeckMapRenderContext) => {
     if (!drifterCount || !positions) return reticuleLayers(reticule, isDark)
 
-    const width = trackWidthPx(viewState.zoom)
+    const width = trackWidthPx(toSiteZoom(viewState.zoom))
     const mpp = metersPerPixel(viewState.zoom, viewState.latitude)
     const antsPeriodPx = ANTS_DASH_PX + ANTS_GAP_PX
     const antsOffsetM =
@@ -375,7 +376,7 @@ function DrifterMap({
       onHover={onHover}
       onClick={onClick}
       onInteractingChange={onInteractingChange}
-      onViewStateChange={(vs) => setCurrentZoom(vs.zoom)}
+      onViewStateChange={(vs) => setCurrentZoom(toSiteZoom(vs.zoom))}
       onPointerLeave={() => {
         setReticule(null)
         setHovered(null)

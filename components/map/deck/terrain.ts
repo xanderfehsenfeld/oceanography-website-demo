@@ -65,8 +65,7 @@ async function loadClampedElevation(
 
   const width = canvas.width
   const height = canvas.height
-  const image = ctx.getImageData(0, 0, width, height)
-  const px = image.data
+  const px = ctx.getImageData(0, 0, width, height).data
 
   let heights = despike(decodeTerrarium(px), width, height)
 
@@ -87,19 +86,52 @@ async function loadClampedElevation(
     px[i * 4 + 1] = Math.floor(v % 256)
     px[i * 4 + 2] = Math.round((v % 1) * 256)
   }
-  ctx.putImageData(image, 0, 0)
 
-  const blob = await canvas.convertToBlob({ type: "image/png" })
-  const mesh = (await load(
-    await blob.arrayBuffer(),
-    TerrainLoader,
-    loadOptions
-  )) as unknown as TerrainMesh
+  // Hand the result back to the TerrainLoader as an uncompressed BMP: PNG
+  // encoding (canvas.convertToBlob) took ~0.8 s per tile.
+  const mesh = (await load(encodeBmp(px, width, height), TerrainLoader, {
+    ...loadOptions,
+    // Meshing a tile on the main thread takes a few ms; loaders.gl's worker
+    // has to be downloaded and started first, which cost ~1.5 s per tile.
+    worker: false,
+  })) as unknown as TerrainMesh
 
   const bounds = (loadOptions.terrain as { bounds?: number[] } | undefined)
     ?.bounds
   if (bounds) addRasterNormals(mesh, heights, width, height, bounds)
   return mesh
+}
+
+/** Encode RGBA pixels as a 24-bit uncompressed BMP. */
+function encodeBmp(rgba: Uint8ClampedArray, width: number, height: number) {
+  const rowSize = Math.ceil((width * 3) / 4) * 4
+  const dataSize = rowSize * height
+  const buffer = new ArrayBuffer(54 + dataSize)
+  const view = new DataView(buffer)
+  // BITMAPFILEHEADER
+  view.setUint8(0, 0x42) // "B"
+  view.setUint8(1, 0x4d) // "M"
+  view.setUint32(2, buffer.byteLength, true)
+  view.setUint32(10, 54, true) // pixel data offset
+  // BITMAPINFOHEADER
+  view.setUint32(14, 40, true)
+  view.setInt32(18, width, true)
+  view.setInt32(22, height, true) // positive: rows stored bottom-up
+  view.setUint16(26, 1, true) // planes
+  view.setUint16(28, 24, true) // bits per pixel
+  view.setUint32(34, dataSize, true)
+
+  const out = new Uint8Array(buffer, 54)
+  for (let y = 0; y < height; y++) {
+    const src = (height - 1 - y) * width * 4
+    const dst = y * rowSize
+    for (let x = 0; x < width; x++) {
+      out[dst + x * 3] = rgba[src + x * 4 + 2] // B
+      out[dst + x * 3 + 1] = rgba[src + x * 4 + 1] // G
+      out[dst + x * 3 + 2] = rgba[src + x * 4] // R
+    }
+  }
+  return buffer
 }
 
 interface TerrainMesh {

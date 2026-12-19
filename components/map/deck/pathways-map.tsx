@@ -1,0 +1,309 @@
+"use client"
+
+import {
+  ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+import { PickingInfo, Viewport } from "@deck.gl/core"
+import { TripsLayer } from "@deck.gl/geo-layers"
+import { ScatterplotLayer } from "@deck.gl/layers"
+
+import { IPoints } from "@/app/interactive/fetchData"
+import {
+  buildTrailIndex,
+  pathEndFrame,
+  projectToLayer,
+  PROJECTION_ZOOM,
+  queryDriftersAt,
+} from "@/app/interactive/drifters/_pathways/trailIndex"
+
+import { getDistanceInMiles } from "../map-utils"
+import DeckMap from "./deck-map"
+import MapTextBox, { MapTextBoxPlacement } from "./map-text-box"
+
+/** Hover search radius, in screen pixels (constant regardless of zoom) */
+const SEARCH_RADIUS_PX = 16
+/** Cap on simultaneous trails, nearest first, to keep drawing smooth */
+const MAX_TRAILS = 200
+/** Forecast frames revealed per second of animation */
+const FRAMES_PER_SECOND = 150
+/** Cursor must move this far (screen px) before trails restart */
+const MOVE_THRESHOLD_PX = 4
+/** Trail line width, in screen pixels */
+const LINE_WIDTH_PX = 2
+/**
+ * Path opacity. Overlapping paths blend, so routes many drifters share build
+ * up to a stronger colour than ones taken by a single drifter.
+ */
+const LINE_ALPHA = 0.35 * 255
+/** Leading dot radius, in screen pixels */
+const HEAD_RADIUS_PX = 1.75
+/** How often (ms) to report progress to the page while animating */
+const REPORT_INTERVAL_MS = 100
+
+type RGB = [number, number, number]
+const colorsFor = (isDark: boolean) => ({
+  line: (isDark ? [0, 255, 0] : [0, 100, 0]) as RGB, // lime / darkgreen
+  head: (isDark ? [135, 206, 250] : [0, 0, 255]) as RGB, // lightskyblue / blue
+})
+
+export interface PathwaysSelection {
+  /** Number of drifters near the cursor at the start time (after the MAX_TRAILS cap) */
+  count: number
+  /** Search radius around the cursor, in miles */
+  radiusMiles: number
+  /** How far the animation has progressed from the start time, in frames */
+  elapsedFrames: number
+  /** True once every path has reached its full drift duration */
+  isComplete: boolean
+}
+
+/** Where the cursor picked drifters */
+interface Origin {
+  x: number
+  y: number
+  lng: number
+  lat: number
+  radiusMeters: number
+}
+
+interface Trail {
+  id: number
+  /** Flat [lng, lat, ...] from the start frame to the end frame */
+  path: Float32Array
+  /** Frames since the start frame, per vertex */
+  timestamps: Float32Array
+}
+
+/**
+ * Hover-driven drifter pathways. Hovering the map finds the drifters that are
+ * near the cursor at `startFrame`, then animates their paths forward for
+ * `durationFrames`. Moving the cursor, or changing the start time or
+ * duration, clears the paths and starts again. Tapping does the same on touch
+ * screens.
+ */
+export default function PathwaysMap({
+  points,
+  startFrame,
+  durationFrames,
+  onLoadData,
+  onSelectionChange,
+  initialLat,
+  initialLong,
+  zoom,
+  controls,
+  textBox,
+  textBoxContent,
+}: {
+  points: IPoints[]
+  /** Frame at which drifters are matched to the cursor position */
+  startFrame: number
+  /** How many frames forward from the start to draw each path */
+  durationFrames: number
+  onLoadData?: () => void
+  onSelectionChange?: (selection: PathwaysSelection | null) => void
+  initialLat: number
+  initialLong: number
+  /** Initial zoom (site/Leaflet scale) */
+  zoom: number
+  controls?: ReactNode
+  /** Where on the map to place `textBoxContent` (over land) */
+  textBox?: MapTextBoxPlacement
+  textBoxContent?: ReactNode
+}) {
+  const index = useMemo(() => buildTrailIndex(points), [points])
+  const endFrame = pathEndFrame(index, startFrame, durationFrames)
+  const totalFrames = Math.max(endFrame - startFrame, 0)
+
+  useEffect(() => {
+    if (index.frameCount > 0) onLoadData?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index])
+
+  const [origin, setOrigin] = useState<Origin | null>(null)
+  const originRef = useRef<Origin | null>(null)
+  originRef.current = origin
+  const [progress, setProgress] = useState(0)
+  const isInteracting = useRef(false)
+
+  // ── which drifters ────────────────────────────────────────────────────────
+  const hitIds = useMemo(() => {
+    if (!origin || !index.frameCount) return []
+    // trailIndex works in Leaflet layer units at PROJECTION_ZOOM
+    const { x, y } = projectToLayer(origin.lat, origin.lng)
+    const metersPerLayerUnit =
+      (40075016.686 * Math.cos((origin.lat * Math.PI) / 180)) /
+      (256 * 2 ** PROJECTION_ZOOM)
+    return queryDriftersAt(
+      index,
+      startFrame,
+      x,
+      y,
+      origin.radiusMeters / metersPerLayerUnit,
+      MAX_TRAILS
+    ).map((hit) => hit.id)
+  }, [origin, index, startFrame])
+
+  const trails = useMemo<Trail[]>(
+    () =>
+      hitIds.map((id) => {
+        const n = totalFrames + 1
+        const path = new Float32Array(n * 2)
+        const timestamps = new Float32Array(n)
+        for (let i = 0; i < n; i++) {
+          const { longitude, latitude } =
+            points[startFrame + i].features[id].properties
+          path[i * 2] = longitude
+          path[i * 2 + 1] = latitude
+          timestamps[i] = i
+        }
+        return { id, path, timestamps }
+      }),
+    [hitIds, points, startFrame, totalFrames]
+  )
+
+  // Restart the animation whenever the selection or time range changes
+  useEffect(() => setProgress(0), [trails])
+
+  const isComplete = trails.length === 0 || progress >= totalFrames
+
+  // ── animation ─────────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (isComplete) return
+    let raf = 0
+    let last = performance.now()
+    const tick = (now: number) => {
+      const dt = now - last
+      last = now
+      setProgress((p) =>
+        Math.min(p + (FRAMES_PER_SECOND * dt) / 1000, totalFrames)
+      )
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [isComplete, totalFrames])
+
+  // ── report to the page (throttled while animating) ────────────────────────
+  const lastReport = useRef(0)
+  const elapsedFrames = Math.min(Math.floor(progress), totalFrames)
+  useEffect(() => {
+    const now = performance.now()
+    if (!isComplete && elapsedFrames > 0 && now - lastReport.current < REPORT_INTERVAL_MS)
+      return
+    lastReport.current = now
+    onSelectionChange?.(
+      origin
+        ? {
+            count: trails.length,
+            radiusMiles: origin.radiusMeters / 1609.344,
+            elapsedFrames,
+            isComplete,
+          }
+        : null
+    )
+  }, [origin, trails.length, elapsedFrames, isComplete, onSelectionChange])
+
+  // ── pointer input ─────────────────────────────────────────────────────────
+  const pickAt = useCallback((viewport: Viewport, x: number, y: number) => {
+    const centre = viewport.unproject([x, y])
+    const edge = viewport.unproject([x + SEARCH_RADIUS_PX, y])
+    if (!centre || !edge || centre.some((v) => !Number.isFinite(v))) return
+    const miles = getDistanceInMiles(
+      [centre[1], centre[0]],
+      [edge[1], edge[0]]
+    )
+    setOrigin({
+      x,
+      y,
+      lng: centre[0],
+      lat: centre[1],
+      radiusMeters: miles * 1609.344,
+    })
+  }, [])
+
+  const onHover = useCallback(
+    (info: PickingInfo) => {
+      if (isInteracting.current || !info.viewport || info.x < 0) return
+      const prev = originRef.current
+      if (
+        prev &&
+        Math.hypot(info.x - prev.x, info.y - prev.y) < MOVE_THRESHOLD_PX
+      )
+        return
+      pickAt(info.viewport, info.x, info.y)
+    },
+    [pickAt]
+  )
+
+  // Tap support for touch devices, where there is no hover
+  const onClick = useCallback(
+    (info: PickingInfo) => {
+      if (info.viewport && info.x >= 0) pickAt(info.viewport, info.x, info.y)
+    },
+    [pickAt]
+  )
+
+  // ── layers ────────────────────────────────────────────────────────────────
+  const headFrame = startFrame + elapsedFrames
+
+  return (
+    <DeckMap
+      initialLat={initialLat}
+      initialLong={initialLong}
+      zoom={zoom}
+      cursor="crosshair"
+      onHover={onHover}
+      onClick={onClick}
+      onPointerLeave={() => setOrigin(null)}
+      onInteractingChange={(interacting) => {
+        isInteracting.current = interacting
+      }}
+      controls={controls}
+      layers={({ isDark }) => {
+        const colors = colorsFor(isDark)
+        return [
+          new TripsLayer<Trail>({
+            id: "pathways",
+            data: trails,
+            positionFormat: "XY",
+            getPath: (d) => d.path as unknown as number[],
+            getTimestamps: (d) => d.timestamps as unknown as number[],
+            getColor: [...colors.line, LINE_ALPHA],
+            getWidth: LINE_WIDTH_PX,
+            widthUnits: "pixels",
+            capRounded: true,
+            jointRounded: true,
+            fadeTrail: false,
+            currentTime: progress,
+          }),
+          new ScatterplotLayer<Trail>({
+            id: "pathway-heads",
+            data: trails,
+            getPosition: (d) => {
+              const i = Math.min(headFrame - startFrame, d.timestamps.length - 1)
+              return [d.path[i * 2], d.path[i * 2 + 1]]
+            },
+            getRadius: HEAD_RADIUS_PX,
+            radiusUnits: "pixels",
+            getFillColor: [...colors.head, 230],
+            updateTriggers: { getPosition: headFrame },
+          }),
+        ]
+      }}
+      overlay={
+        textBox && textBoxContent
+          ? ({ viewport }) => (
+              <MapTextBox viewport={viewport} {...textBox}>
+                {textBoxContent}
+              </MapTextBox>
+            )
+          : undefined
+      }
+    />
+  )
+}

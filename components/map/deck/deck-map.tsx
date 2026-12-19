@@ -17,6 +17,7 @@ import {
   MapView,
   MapViewState,
   PickingInfo,
+  Viewport,
   WebMercatorViewport,
 } from "@deck.gl/core"
 import { TerrainLayer } from "@deck.gl/geo-layers"
@@ -46,8 +47,17 @@ export const MAX_BOUNDS = {
   east: -117.89978027343751,
   west: -127.10083007812501,
 }
-const MIN_ZOOM = 7
-const MAX_ZOOM = 15
+/**
+ * deck.gl's zoom uses 512 px tiles, Leaflet's 256 px, so the same number is
+ * twice as close in deck.gl. Pages give zooms in the site's original
+ * (Leaflet) scale; convert with these.
+ */
+export const toDeckZoom = (siteZoom: number) => siteZoom - 1
+export const toSiteZoom = (deckZoom: number) => deckZoom + 1
+
+// Same limits as the Leaflet maps had (7 - 15), in deck.gl's scale
+const MIN_ZOOM = toDeckZoom(7)
+const MAX_ZOOM = toDeckZoom(15)
 const MAX_PITCH = 60
 export const DEFAULT_3D_PITCH = 45
 
@@ -91,6 +101,7 @@ export interface DeckMapRenderContext {
 export interface DeckMapProps {
   initialLat: number
   initialLong: number
+  /** Initial zoom, in the site's (Leaflet) zoom scale */
   zoom: number
   /** Initial camera pitch in degrees (0 = straight down). */
   initialPitch?: number
@@ -109,8 +120,11 @@ export interface DeckMapProps {
   onViewStateChange?: (viewState: MapViewState) => void
   /** Panel docked to the bottom of the map (time slider, etc). */
   controls?: ReactNode
-  /** Absolutely positioned overlays inside the map (tooltips, popups). */
-  overlay?: ReactNode
+  /**
+   * Absolutely positioned overlays inside the map (tooltips, popups). Pass a
+   * function to position things using the current viewport.
+   */
+  overlay?: ReactNode | ((context: { viewport: Viewport }) => ReactNode)
 }
 
 const clampViewState = (viewState: MapViewState): MapViewState => ({
@@ -159,7 +173,7 @@ function DeckMap({
   const [viewState, setViewState] = useState<MapViewState>({
     latitude: initialLat,
     longitude: initialLong,
-    zoom,
+    zoom: toDeckZoom(zoom),
     pitch: initialPitch,
     bearing: 0,
     minZoom: MIN_ZOOM,
@@ -360,7 +374,12 @@ function DeckMap({
           </div>
         )}
 
-        {overlay}
+        {typeof overlay === "function"
+          ? size.width > 0 &&
+            overlay({
+              viewport: new WebMercatorViewport({ ...viewState, ...size }),
+            })
+          : overlay}
 
         <div className="absolute right-0 bottom-0 left-0 z-20">
           <Attribution />
