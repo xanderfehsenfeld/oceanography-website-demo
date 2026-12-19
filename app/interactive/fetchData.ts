@@ -1,7 +1,5 @@
 "use client"
 
-import { IPointData } from "pixi.js"
-
 import {
   IMapDataProps,
   TimesData,
@@ -9,6 +7,8 @@ import {
 } from "./drifters/pugetsound/types"
 import { interpolatePoints } from "./interpolate"
 import { interpolateDateSegments } from "./interpolateDates"
+
+type IPointData = { x: number; y: number }
 
 export interface Track {
   x: number[]

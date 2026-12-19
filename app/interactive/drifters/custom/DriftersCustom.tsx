@@ -62,7 +62,6 @@ function DriftersPugetSound({ children }: { children: ReactNode }) {
         initialLong={initialLong}
         frame={sliderValue}
         zoom={initialZoomLevel}
-        circles={points[sliderValue]?.features || []}
         allPoints={points}
         showAllLines
         isPlaying={playbackSpeed !== 0}
