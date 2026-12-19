@@ -13,7 +13,6 @@ export const searchMeta: PageSearchMeta = {
     "anomaly",
     "climatology",
     "warm water",
-    "unusually warm ocean",
     "hindcast",
     "download CSV",
     "map",

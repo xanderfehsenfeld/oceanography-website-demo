@@ -10,7 +10,6 @@ export const searchMeta: PageSearchMeta = {
     "drifter tracks",
     "particle tracking",
     "surface currents",
-    "where the water goes",
     "transport",
     "Salish Sea",
     "time slider",

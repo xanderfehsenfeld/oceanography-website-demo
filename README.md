@@ -144,9 +144,22 @@ the Web app is built using the following:
 - Built-in light/dark mode with auto-detection
 - SEO-ready with dynamic meta tags
 
-### Search & Future Enhancements
+### Search
 
-- Fuzzy search with term highlighting
+Search (`/` or `Ctrl/Cmd+K`) covers every page: the MDX articles by section, the
+interactive tools, the home page and the validation stations. It runs in the
+browser, in a Web Worker, with [Orama](https://github.com/oramasearch/orama): no
+server and no hosted service. It matches from the first letter typed, tolerates
+typos, and knows the abbreviations in `settings/search-synonyms.ts`.
+
+- The index is `public/search/index.json`. It is not committed: it is built by
+  `scripts/search/build-index.ts` whenever `next dev` or `next build` starts (see
+  `next.config.mjs`), or by hand with `pnpm run search:index`.
+- An MDX file is indexed as soon as it exists; its frontmatter needs a `title` and
+  a `description`. A React page needs a `search-meta.ts` beside its `page.tsx`,
+  which also gives the page its tab title. The build stops, naming the file, when
+  either is missing.
+- Nothing but the search button is loaded until search is opened.
 
 
 

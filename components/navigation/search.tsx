@@ -1,204 +1,78 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import { Documents } from "@/settings/documents"
-import { LuFileText, LuSearch } from "react-icons/lu"
+import { useCallback, useEffect, useRef, useState } from "react"
+import dynamic from "next/dynamic"
+import { LuSearch } from "react-icons/lu"
 
-import { advanceSearch, cn, debounce, highlight, search } from "@/lib/utils"
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import Anchor from "@/components/anchor"
+// Everything but this button (the dialog, the search worker, the index) is
+// in its own chunk, fetched when search is first reached for.
+const loadDialog = () => import("@/components/navigation/search-dialog")
+const SearchDialog = dynamic(loadDialog, { ssr: false })
 
-interface Document {
-  title?: string
-  href?: string
-  spacer?: boolean
-  items?: Document[]
-  noLink?: boolean
-}
+const isTypingTarget = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable ||
+    ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
 
 export default function Search() {
-  const [searchedInput, setSearchedInput] = useState("")
   const [isOpen, setIsOpen] = useState(false)
-  const [filteredResults, setFilteredResults] = useState<search[]>([])
-  const [isLoading, setIsLoading] = useState(false)
+  // The dialog stays mounted once used, so closing can animate
+  const [wasOpened, setWasOpened] = useState(false)
 
-  const debouncedSearch = useMemo(
-    () =>
-      debounce((input) => {
-        setIsLoading(true)
-        const results = advanceSearch(input.trim())
-        setFilteredResults(results)
-        setIsLoading(false)
-      }, 300),
-    []
-  )
+  const returnFocusTo = useRef<Element | null>(null)
+
+  const open = useCallback(() => {
+    returnFocusTo.current = document.activeElement
+    setWasOpened(true)
+    setIsOpen(true)
+  }, [])
 
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (isOpen && event.key === "Enter" && filteredResults.length > 2) {
-        const selected = filteredResults[0]
-        if ("href" in selected) {
-          window.location.href = `${selected.href}`
-          setIsOpen(false)
-        }
+    const onKeyDown = (event: KeyboardEvent) => {
+      const commandK =
+        event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)
+      const slash =
+        event.key === "/" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !isTypingTarget(event.target)
+
+      if (commandK || slash) {
+        event.preventDefault()
+        open()
       }
     }
 
-    window.addEventListener("keydown", handleKeyDown)
-
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown)
-    }
-  }, [isOpen, filteredResults])
-
-  useEffect(() => {
-    if (searchedInput.length < 3) {
-      Promise.resolve().then(() => setFilteredResults([]))
-      return
-    }
-
-    debouncedSearch(searchedInput)
-  }, [searchedInput, debouncedSearch])
-
-  function renderDocuments(
-    documents: Document[],
-    parentHref = ""
-  ): React.ReactNode[] {
-    if (!Array.isArray(documents) || documents.length === 0) {
-      return []
-    }
-
-    
-
-    return documents.flatMap((doc) => {
-      if ("spacer" in doc && doc.spacer) {
-        return []
-      }
-
-      const href = doc.href ? `${parentHref}${doc.href}` : ""
-
-      return [
-        !doc.noLink && doc.href && (
-          <DialogClose key={href} asChild>
-            <Anchor
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-sm px-3 text-[15px] transition-all duration-300 hover:bg-neutral-100 dark:hover:bg-neutral-900"
-              )}
-              href={href}
-            >
-              <div className="flex h-full w-fit items-center gap-1.5 py-3 whitespace-nowrap">
-                <LuFileText className="h-[1.1rem] w-[1.1rem]" /> {doc.title}
-              </div>
-            </Anchor>
-          </DialogClose>
-        ),
-
-        ...renderDocuments(
-          doc.items?.filter((item) => !item.noLink) || [],
-          `${href}`
-        ),
-      ]
-    })
-  }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [open])
 
   return (
     <>
-      <Dialog
-        open={isOpen}
-        onOpenChange={(open) => {
-          setIsOpen(open)
-          if (!open) {
-            setTimeout(() => setSearchedInput(""), 200)
-          }
-        }}
+      <button
+        type="button"
+        onClick={open}
+        // Fetch the dialog's code while the pointer is still on its way
+        onPointerEnter={loadDialog}
+        onFocus={loadDialog}
+        aria-haspopup="dialog"
+        aria-keyshortcuts="/ Control+K Meta+K"
+        className="flex h-9 max-w-md flex-1 cursor-pointer items-center gap-2 rounded-md border bg-background px-3 text-sm text-muted-foreground shadow outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:w-56"
       >
-        <DialogTrigger asChild>
-          <div className="relative max-w-md flex-1 cursor-pointer">
-            <LuSearch className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" />
-            <Input
-              className="h-9 w-full rounded-md border bg-background pr-4 pl-10 text-sm shadow md:w-full"
-              placeholder="Search"
-              type="search"
-            />
-          </div>
-        </DialogTrigger>
-        <DialogContent className="top-[45%] max-w-xs p-0 sm:top-[38%] sm:max-w-lg">
-          <DialogTitle className="sr-only">Search</DialogTitle>
-          <DialogHeader>
-            <input
-              value={searchedInput}
-              onChange={(e) => setSearchedInput(e.target.value)}
-              placeholder="Search..."
-              autoFocus
-              className="h-14 border-b bg-transparent px-4 text-[15px] outline-none"
-            />
-          </DialogHeader>
-          {searchedInput.length > 0 && searchedInput.length < 3 && (
-            <p className="text-warning mx-auto mt-2 text-sm">
-              Please enter at least 3 characters.
-            </p>
-          )}
-          {isLoading ? (
-            <p className="mx-auto mt-2 text-sm text-muted-foreground">
-              Searching...
-            </p>
-          ) : (
-            filteredResults.length === 0 &&
-            searchedInput.length >= 3 && (
-              <p className="mx-auto mt-2 text-sm text-muted-foreground">
-                No results found for{" "}
-                <span className="text-primary">{`"${searchedInput}"`}</span>
-              </p>
-            )
-          )}
-          <ScrollArea className="max-h-[350px] w-full overflow-hidden">
-            <div className="flex w-full flex-col items-start px-1 pt-1 pb-4 sm:px-3">
-              {searchedInput
-                ? filteredResults.map((item) => {
-                    if ("href" in item) {
-                      return (
-                        <DialogClose key={item.href} asChild>
-                          <Anchor
-                            className={cn(
-                              "flex w-full max-w-[310px] flex-col gap-0.5 rounded-sm p-3 text-[15px] transition-all duration-300 hover:bg-neutral-100 sm:max-w-[480px] dark:hover:bg-neutral-900"
-                            )}
-                            href={`${item.href}`}
-                          >
-                            <div className="flex h-full items-center gap-x-2">
-                              <LuFileText className="h-[1.1rem] w-[1.1rem]" />
-                              <span className="truncate">{item.title}</span>
-                            </div>
-                            {"snippet" in item && item.snippet && (
-                              <p
-                                className="text-xs text-neutral-500 dark:text-neutral-400"
-                                dangerouslySetInnerHTML={{
-                                  __html: highlight(
-                                    item.snippet,
-                                    searchedInput
-                                  ),
-                                }}
-                              />
-                            )}
-                          </Anchor>
-                        </DialogClose>
-                      )
-                    }
-                    return null
-                  })
-                : renderDocuments(Documents)}
-            </div>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
+        <LuSearch className="h-4 w-4 shrink-0" />
+        <span className="flex-1 text-left">Search</span>
+        <kbd className="hidden rounded border px-1.5 text-[11px] leading-5 md:inline">
+          /
+        </kbd>
+      </button>
+      {wasOpened && (
+        <SearchDialog
+          open={isOpen}
+          onOpenChange={setIsOpen}
+          returnFocusTo={returnFocusTo}
+        />
+      )}
     </>
   )
 }

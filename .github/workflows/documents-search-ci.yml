@@ -38,13 +38,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Generate content
-        run: sh .husky/post-process.sh
+      - name: Build the search index
+        run: pnpm run search:index
 
-      - name: Upload search data artifact
+      - name: Upload search index artifact
         uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: search-data
-          path: public/search-data/
+          name: search-index
+          path: public/search/
           retention-days: 30

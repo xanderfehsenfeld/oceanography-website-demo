@@ -2,8 +2,8 @@ import { existsSync } from "fs"
 import path from "path"
 import { pathToFileURL } from "url"
 
-import type { PageSearchMeta } from "@/lib/search/types"
 import { PageRoutes } from "@/lib/pageroutes"
+import type { PageSearchMeta } from "@/lib/search/types"
 
 const appDir = path.join(process.cwd(), "app")
 

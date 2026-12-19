@@ -13,7 +13,6 @@ export const searchMeta: PageSearchMeta = {
     "Grays Harbor",
     "outer coast",
     "estuary",
-    "where the water goes",
     "connectivity",
     "map",
   ],

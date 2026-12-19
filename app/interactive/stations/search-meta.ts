@@ -13,7 +13,6 @@ export const searchMeta: PageSearchMeta = {
     "CTD",
     "bottle casts",
     "observed water properties",
-    "how accurate is the model",
     "Department of Ecology",
     "Environment Canada",
     "map",

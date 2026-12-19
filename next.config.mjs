@@ -1,3 +1,33 @@
+import { execFileSync } from "node:child_process"
+import { createRequire } from "node:module"
+
+import {
+  PHASE_DEVELOPMENT_SERVER,
+  PHASE_PRODUCTION_BUILD,
+} from "next/constants.js"
+
+/**
+ * Builds the search index (public/search/, git-ignored) when a build or the
+ * dev server starts. It is done here, not in a `prebuild` script, so it
+ * also happens when a host or a person runs `next build` or `next dev`
+ * directly. A page without a title or description stops the build.
+ */
+function buildSearchIndex() {
+  // Next loads this file in more than one process; the first one does it
+  if (process.env.SEARCH_INDEX_BUILT) return
+  process.env.SEARCH_INDEX_BUILT = "1"
+
+  const tsx = createRequire(import.meta.url).resolve("tsx/cli")
+  try {
+    execFileSync(process.execPath, [tsx, "scripts/search/build-index.ts"], {
+      stdio: "inherit",
+    })
+  } catch {
+    // The script has already printed what is wrong
+    throw new Error("The search index could not be built (see above).")
+  }
+}
+
 /**
  * The data service in backend/. Defaults to the deployed one; set BACKEND_URL
  * (e.g. in .env.local) to http://localhost:8080 to use a local one. See
@@ -36,4 +66,9 @@ const nextConfig = {
   },
 }
 
-export default nextConfig
+export default function config(phase) {
+  if (phase === PHASE_DEVELOPMENT_SERVER || phase === PHASE_PRODUCTION_BUILD) {
+    buildSearchIndex()
+  }
+  return nextConfig
+}

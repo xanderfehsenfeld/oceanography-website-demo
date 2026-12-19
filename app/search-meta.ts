@@ -13,7 +13,6 @@ export const searchMeta: PageSearchMeta = {
     "Parker MacCready",
     "NANOOS",
     "contact",
-    "who makes LiveOcean",
   ],
   body: "LiveOcean is an ongoing project of the UW Coastal Modeling Group: Dr. Parker MacCready (UW Oceanography, lead), Dr. Samantha Siedlecki (U. Connecticut, oxygen and carbon chemistry), Dr. Jilian Xiong (UW Oceanography), Dr. Kate Hewett (UW Oceanography), Erin Broatch (UW Ocean grad student), Dakota Mascarenas (UW CEE grad student), Aurora Leeson (UW CEE grad student), and David Darr (computational systems). The model output presented here is part of ongoing research into the realistic simulation of ocean biology and chemistry. This is an experimental product and intended for research use only. Our goal in making it publicly available is to facilitate communication between resource users, managers, and scientists, and to improve the quality and utility of the forecasts. Any use of these forecasts is done at the risk of the user. Questions or comments? Please email Parker MacCready: pmacc@uw.edu. See today's forecast at NANOOS NVS. Forecast movies, high-resolution submodels, interactive tools, background, about the model and gallery.",
 }

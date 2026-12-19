@@ -176,4 +176,6 @@ Export named from primitives, default from larger feature components. Add a Stor
 
 ## Adding MDX Content
 
-Add `.mdx` files to `contents/`. They are picked up by the docs route at `app/docs/[[...slug]]/page.tsx`. The pre-commit hook regenerates `public/search-data/documents.json` on every commit — no manual step needed.
+Add `.mdx` files to `contents/`. They are picked up by the docs route at `app/docs/[[...slug]]/page.tsx`. The search index (`public/search/`, git-ignored) is rebuilt from the MDX files whenever a build or the dev server starts — no manual step needed. Frontmatter must have a `title` and a `description`, or the build stops.
+
+A new React page needs a `search-meta.ts` beside its `page.tsx` (see `lib/search/types.ts`); the page's `metadata` and its search entry both come from it.

@@ -10,7 +10,6 @@ export const searchMeta: PageSearchMeta = {
     "pathways",
     "particle tracking",
     "surface currents",
-    "where the water goes",
     "connectivity",
     "flushing",
     "ebb tide",
