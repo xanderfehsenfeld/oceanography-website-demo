@@ -117,12 +117,32 @@ the Web app is built using the following:
 * **Next.js** and **React** as the framework
 * **Tailwind CSS** to manage styling
 * **TypeScript**
-* **deck.gl** for the maps and **d3.js** for the charts.
+* **deck.gl** to render the interactive maps on the GPU (3D terrain, a vector basemap, drifters, tracks and ocean fields), and **d3.js** for charts, axes and the Observation Viewer.
+* **SWR** for client-side data fetching.
 * **remark-mdx** for handling markdown pages.
+* **Vitest**, **Testing Library** and **Storybook** for tests and component stories.
+
+### Common commands
+
+```bash
+pnpm run dev            # dev server on http://localhost:3000
+pnpm run lint           # ESLint
+pnpm run test -- --run  # Vitest, single run
+pnpm run storybook      # Storybook on http://localhost:6006
+```
 
 ---
 
 ## Features
+
+### Interactive tools
+
+- Drifter forecasts for Puget Sound and for Willapa Bay & Grays Harbor: simulated drifters moving with the forecast currents, with a time slider, playback, and a 2D/3D map
+- Drifter pathways: where the water passing through a chosen spot comes from and goes to
+- Stations: model output at mooring and tide-gauge locations
+- Marine Heatwaves: monthly sea surface temperature anomalies, 2014–2024
+- Daily Ocean Surface Explorer: daily surface temperature, salinity, oxygen, phytoplankton and nitrate, 2013–2024
+- Observation Viewer: bottle observations compared with the model
 
 ### Content Management
 
@@ -144,10 +164,19 @@ the Web app is built using the following:
 - Built-in light/dark mode with auto-detection
 - SEO-ready with dynamic meta tags
 
-### Search & Future Enhancements
+### Search
 
-- Fuzzy search with term highlighting
+- Keyword search over the documentation pages, with term highlighting
 
+### Planned work
+
+Requirements and design notes for upcoming features are in [`.kiro/specs/`](.kiro/specs/README.md):
+
+- **Map UI fixes**: theme-switch glitch on the map, control colours, fullscreen scales, cursor, a visible reticule on the pathways pages
+- **Map layers**: land always drawn above ocean data, named water bodies (straits, inlets, basins) as unobtrusive labels, sharp detail at maximum zoom without terrain spikes, and subtle bathymetry under semi-transparent water
+- **Visualizations**: an interactive forecast explorer to replace the embedded forecast movies, animated currents, water-column cross-sections, a hypoxia tracker and bloom timing
+- **Site search**: typo-tolerant and meaning-based search across every page, running in the browser
+- **Design system**: one component approach (shadcn/ui on Radix primitives) and a visual refresh
 
 
 ---
@@ -166,7 +195,9 @@ oceanography-website-demo is designed to support:
 
 ## Contributing
 
-We welcome contributions to improve this project. 
+We welcome contributions to improve this project.
+
+Project conventions (stack, component and styling patterns, map layers, data fetching, testing) are documented in [`.kiro/steering/`](.kiro/steering/), with an index for coding agents in [`AGENTS.md`](AGENTS.md).
 
 1. Fork the repository
 2. Create a feature branch
