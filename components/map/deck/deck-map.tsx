@@ -4,6 +4,7 @@ import {
   ReactNode,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -126,6 +127,8 @@ export interface DeckMapProps {
   onInteractingChange?: (isInteracting: boolean) => void
   onPointerLeave?: () => void
   onViewStateChange?: (viewState: MapViewState) => void
+  /** Called with the current viewport after every move or resize. */
+  onViewportChange?: (viewport: WebMercatorViewport) => void
   /** Panel docked to the bottom of the map (time slider, etc). */
   controls?: ReactNode
   /**
@@ -172,6 +175,7 @@ function DeckMap({
   onInteractingChange,
   onPointerLeave,
   onViewStateChange,
+  onViewportChange,
   controls,
   overlay,
 }: DeckMapProps) {
@@ -225,6 +229,12 @@ function DeckMap({
     () => getAxisBounds(viewState, size),
     [viewState, size]
   )
+
+  const reportViewport = useEffectEvent(() => {
+    if (size.width && size.height)
+      onViewportChange?.(new WebMercatorViewport({ ...viewState, ...size }))
+  })
+  useEffect(() => reportViewport(), [viewState, size])
 
   // ── 2D / 3D ───────────────────────────────────────────────────────────────
   const is3D = (viewState.pitch ?? 0) > 2 || Math.abs(viewState.bearing ?? 0) > 1

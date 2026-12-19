@@ -9,56 +9,75 @@ Application and database to fetch, transform, store, and serve data from Univers
   - `docker` if you want to run the database locally
   - `cloud-sql-proxy` if you want to proxy to a google cloud sql instance.
 
-## Setup/install
-
-1. Create a file `.env` in root with the following structure. Replace the variable values:
+## Quick start: run it locally with the website
 
 ```shell
-POSTGRES_USER=<username>
-POSTGRES_PW=<password>
-POSTGRES_DB=pg4django
-PGADMIN_MAIL=<email>
-PGADMIN_PW=<admin password>
-
-
-PG_USER=<username>
-PG_PSWD=<password>
-PG_DB_NAME=pg4django
-PG_HOST_DEV=0.0.0.0  # cannot be pg host when run django within docker
-PG_HOST=0.0.0.0 # local ip for postgres
-PG_PORT=5432
-
-SECRET_KEY=<A secret key for the django app>
-DEBUG=True  # local development only; production leaves it unset (off)
-DATABASE_URL=postgres://<username>:<password>@//cloudsql/<google cloud sql endpoint>
+cp .env.example .env        # first time only: local-only settings
+docker compose up --build   # database + API on http://localhost:8080
 ```
 
-2. `docker compose up` to start the database service, and wait for it to finish starting. OR start the Cloud Sql proxy: `cloud-sql-proxy <google cloud project id>:<region>:<cloud sql instance name>`.
+This starts PostGIS and the Django development server, applies migrations,
+and reloads when you edit code. Then, from the repository root, start the
+website against it:
+
+```shell
+pnpm run dev:local          # BACKEND_URL=http://localhost:8080 pnpm run dev
+```
+
+and open
+<http://localhost:3000/api/forecast/drifters/PS_tracks.json-PS_times.json>:
+the website's dev server proxies that request to this service. See
+"Developing the website and backend together" in the
+[root README](../README.md).
+
+If port 5432 is already taken on your machine, change `PG_PORT` (and the port
+in `DATABASE_URL`) in `.env`.
+
+## Setup/install (without Docker for the service)
+
+1. `cp .env.example .env`. The example values work with the database
+   container as they are. To use a Cloud SQL instance instead, set
+   `DATABASE_URL` to it:
+
+```shell
+DATABASE_URL=postgres://<username>:<password>@//cloudsql/<google cloud sql endpoint>
+SECRET_KEY=<A secret key for the django app>
+DEBUG=True  # local development only; production leaves it unset (off)
+```
+
+2. `docker compose up db` to start only the database, and wait for it to finish starting. OR start the Cloud Sql proxy: `cloud-sql-proxy <google cloud project id>:<region>:<cloud sql instance name>`.
 3. `uv sync` to install python packages.
 4. `uv run python manage.py migrate` to apply migrations.
+5. `uv run python manage.py runserver 8080` to run the development server on
+   the port the website's `pnpm run dev:local` expects.
 
-## Run development server in docker container
+## Run the production image
 
 Run the following command to build and run the docker container. May take awhile on the first time to build.
 
 `docker run -p 8080:8080 --rm -it $(docker build -q .)`
 
-## Run in local environment
+## Ocean data pipeline
 
-After ensuring the database is instance is up and running, run the following commands:
+[`oceanpipe/`](oceanpipe/README.md) extracts web-sized subsets of LiveOcean
+model output for the website's Marine Heatwaves and Daily Ocean Surface
+Explorer pages. It is a set of command-line scripts, not part of the Django
+service: its packages are in the `pipeline` dependency group, which the
+service and its Docker image don't install.
 
-1. This command is only needed on first run or if a migration is needed: `uv run python manage.py migrate`
-
-2. Run a database at 127.0.0.1:5432
-
-3. Run the development server `uv run python manage.py runserver`
+```shell
+uv run --group pipeline python -m oceanpipe.sst_anomaly
+uv run --group pipeline python -m oceanpipe.surface index
+uv run --group pipeline python -m oceanpipe.surface series
+```
 
 # CI/CD
 
 - **CI** (GitHub Actions, `.github/workflows/backend-ci.yml` at the repository
   root): on every pull request and push to `main` that changes `backend/`,
   builds the production image and runs the tests against a throwaway PostGIS database and
-  fails if a model change is missing its migration.
+  fails if a model change is missing its migration. It also runs the ocean
+  pipeline's tests (`oceanpipe/tests`).
 - **CD** (Cloud Build, `backend/cloudmigrate.yaml`): every push to `main` that
   changes `backend/` runs the `backend-continuous-delivery` trigger in Google
   Cloud project `oceanography-gis`. It
@@ -113,6 +132,9 @@ Django + GeoDjango
 ```shell
 #Run tests
 uv run --env-file=.env python manage.py test
+
+#Ocean pipeline tests (no database or network needed)
+uv run --group pipeline python -m unittest discover -s oceanpipe/tests
 
 #Run and watch tests with entr
 

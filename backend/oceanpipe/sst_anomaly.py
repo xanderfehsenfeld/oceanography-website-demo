@@ -9,7 +9,7 @@ Writes to <OUT_DIR>/:
   sst-anomaly/anomaly/<year>.bin.gz   12 frames per year
   sst-anomaly/climatology.bin.gz      12 frames (Jan..Dec)
 
-Usage: uv run --project pipeline python -m oceanpipe.sst_anomaly
+Usage: uv run --group pipeline python -m oceanpipe.sst_anomaly
 """
 
 from __future__ import annotations

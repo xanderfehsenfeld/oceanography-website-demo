@@ -1,18 +1,24 @@
 "use client"
 
-import { ReactNode, useCallback, useEffect, useMemo, useState } from "react"
-import dynamic from "next/dynamic"
+import {
+  ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { SegmentedControl, Select, Skeleton, Slider } from "@radix-ui/themes"
 import { useTheme } from "next-themes"
 import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
 import { makeColorScale, sequential } from "@/lib/ocean/colormap"
+import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture"
 import {
-  buildRaster,
   cellIndex,
   cellsInBox,
   formatLatLng,
-  locateCell,
+  nearestDataCell,
   type Cell,
   type OceanGrid,
 } from "@/lib/ocean/grid"
@@ -21,8 +27,10 @@ import ColorLegend from "@/components/charts/color-legend"
 import TimeSeriesChart, {
   type ChartSeries,
 } from "@/components/charts/time-series-chart"
-import ClientMapView from "@/components/map/client-map-view"
+import TimelineStrip from "@/components/charts/timeline-strip"
+import ClientFieldMap from "@/components/map/client-field-map"
 
+import MapLegend from "../_shared/MapLegend"
 import PanelButton from "../_shared/PanelButton"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins"
@@ -33,11 +41,6 @@ import {
   variableById,
   type SurfaceVariable,
 } from "./variables"
-
-const FieldOverlay = dynamic(() => import("@/components/map/field-overlay"), {
-  ssr: false,
-})
-const MapLayers = dynamic(() => import("../_shared/MapLayers"), { ssr: false })
 
 const DAY_MS = 864e5
 /** Opens on a summer day in the Blob years, with the Columbia plume and upwelling visible. */
@@ -86,9 +89,8 @@ function percentileRange(
 }
 
 export default function SurfaceExplorer({ children }: { children: ReactNode }) {
-  const { theme } = useTheme()
-  // matches the basemap, which also checks `theme`
-  const mapIsDark = theme === "dark"
+  const { resolvedTheme } = useTheme()
+  const mapIsDark = resolvedTheme === "dark"
 
   const { data: grid } = useOcean<OceanGrid>(["ocean", "grid"])
   const { data: manifest } = useOcean<SurfaceManifest>([
@@ -111,7 +113,9 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
   const [ranges, setRanges] = useState<Record<string, [number, number]>>({})
   const [regionId, setRegionId] = useState("pugetsound")
   const [chartWindow, setChartWindow] = useState<Window>("year")
-  const [view, setView] = useState<Box | null>(null)
+  // The visible area, for "fit colours to view". A ref: it changes on every
+  // frame of a pan and nothing is drawn from it.
+  const viewRef = useRef<Box | null>(null)
   const [hover, setHover] = useState<{
     lat: number
     lng: number
@@ -120,7 +124,6 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
 
   const { values, loadedKey, isLoading, error } = useSurfaceDay(variableId, day)
   const shownDay = loadedKey ? Number(loadedKey.split("/")[1]) : day
-  const raster = useMemo(() => (grid ? buildRaster(grid) : null), [grid])
 
   const range = ranges[variableId] ?? variable.range
   const scale = useMemo(
@@ -133,20 +136,27 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
     [variable, range, mapIsDark]
   )
 
-  // Playback: move on once the day on screen has loaded, and fetch ahead.
+  // Fetch around the day on screen once it has loaded: further ahead during
+  // playback, one step either way otherwise, so stepping feels instant.
   useEffect(() => {
-    if (!playing || isLoading) return
-    for (let i = 1; i <= PREFETCH_DAYS; i++) {
+    if (isLoading) return
+    const ahead = playing ? PREFETCH_DAYS : 1
+    for (let i = playing ? 1 : -1; i <= ahead; i++) {
       const d = day + i * stepDays
-      if (d < dayCount)
+      if (i !== 0 && d >= 0 && d < dayCount)
         void loadSurfaceDay(variableId, d).catch(() => undefined)
     }
+  }, [playing, isLoading, day, stepDays, dayCount, variableId])
+
+  // Playback: move on once the day on screen has loaded.
+  useEffect(() => {
+    if (!playing || isLoading) return
     const id = setTimeout(() => {
       if (day + stepDays >= dayCount) setPlaying(false)
       else setDay(day + stepDays)
     }, PLAY_DELAY_MS)
     return () => clearTimeout(id)
-  }, [playing, isLoading, day, stepDays, dayCount, variableId])
+  }, [playing, isLoading, day, stepDays, dayCount])
 
   const hasData = useCallback(
     (cell: Cell) =>
@@ -156,6 +166,11 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
     [grid, values]
   )
   const { pins, add, move, remove } = usePins(grid, hasData)
+  /** The water cell under (or right beside) a point on the map */
+  const cellAt = (at: { lat: number; lng: number }) =>
+    grid
+      ? nearestDataCell(grid, at.lat, at.lng, hasData, LAND_FILL_CELLS)
+      : null
 
   const cellsKey = pins.map((p) => `${p.row},${p.col}`).join(";")
   const { data: pinValues, isLoading: pinsLoading } = useOcean<Float32Array[]>(
@@ -182,6 +197,13 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
     const y1 = (Date.UTC(year + 1, 0, 1) - start) / DAY_MS - 1
     return [Math.max(0, y0), Math.min(dayCount - 1, y1)]
   }, [chartWindow, day, dayCount, start])
+
+  const yearRange = useMemo((): [number, number] => {
+    const year = new Date(start + day * DAY_MS).getUTCFullYear()
+    const y0 = (Date.UTC(year, 0, 1) - start) / DAY_MS
+    const y1 = (Date.UTC(year + 1, 0, 1) - start) / DAY_MS - 1
+    return [Math.max(0, y0), Math.min(dayCount - 1, y1)]
+  }, [day, dayCount, start])
 
   const region = grid?.regions.find((r) => r.id === regionId)
   const chartSeries: ChartSeries[] = [
@@ -222,11 +244,42 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
 
   return (
     <div className={`gap-4 lg:flex ${PIN_COLOR_VARS}`}>
-      <ClientMapView
+      <ClientFieldMap
         initialLat={47.4}
         initialLong={-123.6}
         zoom={7}
-        circles={[]}
+        grid={grid}
+        values={values}
+        scale={scale}
+        pins={pins.map((p) => ({
+          id: p.id,
+          lat: p.lat,
+          lng: p.lng,
+          label: String(p.slot + 1),
+          color: PIN_COLORS[mapIsDark ? "dark" : "light"][p.slot],
+        }))}
+        onMovePin={move}
+        regionBox={region?.box ?? null}
+        onHover={(at) =>
+          setHover(at && grid ? { ...at, cell: cellAt(at) } : null)
+        }
+        onClick={(at) => {
+          add(at.lat, at.lng)
+          if (grid) setHover({ ...at, cell: cellAt(at) })
+        }}
+        onViewChange={(view) => {
+          viewRef.current = view
+        }}
+        legend={
+          <MapLegend title={`Surface ${variable.label.toLowerCase()}`}>
+            <ColorLegend
+              scale={scale}
+              units={variable.units}
+              format={(v) => v.toFixed(range[1] - range[0] < 5 ? 1 : 0)}
+              marker={hoverValue}
+            />
+          </MapLegend>
+        }
         controls={
           <div className={mapIsDark ? "" : "dark"}>
             <div
@@ -310,55 +363,72 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
                   </SegmentedControl.Root>
                 </div>
               </div>
-              <Slider
-                size="1"
-                min={0}
-                max={dayCount - 1}
-                step={1}
-                value={[day]}
-                aria-label="Day"
-                onValueChange={([v]) => {
+              <TimelineStrip
+                times={times}
+                values={regionSeries?.[regionId]}
+                range={yearRange}
+                selectedIndex={day}
+                onSelectIndex={(i) => {
                   setPlaying(false)
-                  setDay(v)
+                  setDayClamped(i)
                 }}
+                seasons
+                label={`Day of ${new Date(start + day * DAY_MS).getUTCFullYear()}, with the ${region?.label ?? "area"} average`}
+                formatValue={(v) => formatValue(variable, v)}
+                formatTime={longDate}
               />
-              <div className="flex items-center gap-2">
-                <ColorLegend
+              <div className="flex items-center gap-2 text-[11px] opacity-80">
+                <span className="tabular-nums">
+                  {isoDate(start).slice(0, 4)}
+                </span>
+                <Slider
+                  size="1"
                   className="flex-1"
-                  scale={scale}
-                  units={variable.units}
-                  format={(v) => v.toFixed(range[1] - range[0] < 5 ? 1 : 0)}
-                  marker={hoverValue}
+                  min={0}
+                  max={dayCount - 1}
+                  step={1}
+                  value={[day]}
+                  aria-label="Day, across all years"
+                  onValueChange={([v]) => {
+                    setPlaying(false)
+                    setDay(v)
+                  }}
                 />
-                <div className="flex flex-col gap-1">
+                <span className="tabular-nums">
+                  {isoDate(start + (dayCount - 1) * DAY_MS).slice(0, 4)}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mr-auto text-xs opacity-80">
+                  Line: {region?.label ?? "area"} average, this year
+                </span>
+                <PanelButton
+                  disabled={!values || !grid}
+                  onClick={() => {
+                    const r =
+                      values &&
+                      grid &&
+                      viewRef.current &&
+                      percentileRange(values, grid, viewRef.current)
+                    if (r) setRanges((prev) => ({ ...prev, [variableId]: r }))
+                  }}
+                >
+                  Fit colours to view
+                </PanelButton>
+                {ranges[variableId] && (
                   <PanelButton
-                    disabled={!values || !grid || !view}
-                    onClick={() => {
-                      const r =
-                        values &&
-                        grid &&
-                        view &&
-                        percentileRange(values, grid, view)
-                      if (r) setRanges((prev) => ({ ...prev, [variableId]: r }))
-                    }}
+                    className="bg-transparent underline"
+                    onClick={() =>
+                      setRanges((prev) => {
+                        const next = { ...prev }
+                        delete next[variableId]
+                        return next
+                      })
+                    }
                   >
-                    Fit colours to view
+                    Reset colours
                   </PanelButton>
-                  {ranges[variableId] && (
-                    <PanelButton
-                      className="bg-transparent underline"
-                      onClick={() =>
-                        setRanges((prev) => {
-                          const next = { ...prev }
-                          delete next[variableId]
-                          return next
-                        })
-                      }
-                    >
-                      Reset colours
-                    </PanelButton>
-                  )}
-                </div>
+                )}
               </div>
               <p
                 className="min-h-[2.5em] text-xs tabular-nums"
@@ -382,49 +452,7 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
             </div>
           </div>
         }
-      >
-        {grid && raster && (
-          <FieldOverlay
-            grid={grid}
-            raster={raster}
-            values={values}
-            scale={scale}
-          />
-        )}
-        <MapLayers
-          pins={pins.map((p) => ({
-            id: p.id,
-            lat: p.lat,
-            lng: p.lng,
-            label: String(p.slot + 1),
-            color: PIN_COLORS[mapIsDark ? "dark" : "light"][p.slot],
-          }))}
-          regionBox={region?.box ?? null}
-          regionColor={mapIsDark ? "#efefef" : "#191919"}
-          onMovePin={move}
-          onHover={(ll) =>
-            setHover(
-              ll && grid
-                ? {
-                    lat: ll.lat,
-                    lng: ll.lng,
-                    cell: locateCell(grid, ll.lat, ll.lng),
-                  }
-                : null
-            )
-          }
-          onClick={(ll) => {
-            add(ll.lat, ll.lng)
-            if (grid)
-              setHover({
-                lat: ll.lat,
-                lng: ll.lng,
-                cell: locateCell(grid, ll.lat, ll.lng),
-              })
-          }}
-          onViewChange={setView}
-        />
-      </ClientMapView>
+      />
 
       <div className="flex-1 gap-2">
         <section className="not-prose mb-6 space-y-3" aria-label="Investigate">

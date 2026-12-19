@@ -9,8 +9,6 @@ import {
   rgb,
 } from "d3"
 
-import type { OceanGrid, Raster } from "./grid"
-
 export type Interpolator = (t: number) => string
 
 /**
@@ -69,7 +67,7 @@ export interface ColorScale {
   /** "log1p" spaces colours evenly in log(1 + value), for skewed quantities */
   transform: "linear" | "log1p"
   interpolate: Interpolator
-  /** 256 colours packed as ImageData-ready RGBA (little-endian Uint32) */
+  /** 256 colours packed as RGBA bytes (little-endian Uint32), uploaded as a texture */
   lut: Uint32Array
 }
 
@@ -114,37 +112,3 @@ export function scaleValue(scale: ColorScale, t: number): number {
 
 export const colorFor = (scale: ColorScale, v: number) =>
   scale.interpolate(scalePosition(scale, v))
-
-/**
- * Paint grid values into an RGBA pixel buffer laid out like `raster`
- * (transparent where there is no data).
- */
-export function paintRaster(
-  values: Float32Array,
-  grid: OceanGrid,
-  raster: Raster,
-  scale: ColorScale,
-  out: Uint32Array
-): void {
-  const { width, height, colOf, rowOf } = raster
-  const { lut } = scale
-  const isLog = scale.transform === "log1p"
-  const lo = isLog ? Math.log1p(scale.domain[0]) : scale.domain[0]
-  const hi = isLog ? Math.log1p(scale.domain[1]) : scale.domain[1]
-  const k = 255 / (hi - lo)
-
-  // Colour each grid cell once, then copy cells out to pixels: the raster
-  // has several pixels per cell.
-  const cellColors = new Uint32Array(values.length)
-  for (let i = 0; i < values.length; i++) {
-    const v = values[i]
-    if (v !== v) continue // NaN: land / no data stays transparent
-    const t = ((isLog ? Math.log1p(v) : v) - lo) * k
-    cellColors[i] = lut[t < 0 ? 0 : t > 255 ? 255 : Math.round(t)]
-  }
-  for (let y = 0; y < height; y++) {
-    const base = rowOf[y] * grid.cols
-    const line = y * width
-    for (let x = 0; x < width; x++) out[line + x] = cellColors[base + colOf[x]]
-  }
-}

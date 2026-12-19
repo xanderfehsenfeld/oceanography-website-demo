@@ -4,7 +4,7 @@ import type { Box, GridJson, RegionDefinition } from "./types"
  * The LiveOcean grid is "plaid": every row has one latitude and every column
  * one longitude, with spacing that varies (finest, ~500 m, around Puget
  * Sound). That makes locating a cell two binary searches, and lets the map
- * draw the grid as a single image resampled onto Web Mercator.
+ * draw the grid as a single rectangle (see field-texture.ts).
  */
 export interface OceanGrid {
   rows: number
@@ -85,71 +85,48 @@ export function locateCell(
   return row < 0 || col < 0 ? null : { row, col }
 }
 
+/**
+ * The cell under a point or, if that cell has no data, the nearest one that
+ * does within `reach` cells. Null when there is none.
+ */
+export function nearestDataCell(
+  grid: OceanGrid,
+  lat: number,
+  lng: number,
+  hasData: (cell: Cell) => boolean,
+  reach: number
+): Cell | null {
+  const cell = locateCell(grid, lat, lng)
+  if (!cell) return null
+  if (hasData(cell)) return cell
+  let best: Cell | null = null
+  let bestDistance = (reach + 0.5) ** 2
+  for (let dr = -reach; dr <= reach; dr++) {
+    for (let dc = -reach; dc <= reach; dc++) {
+      const candidate = { row: cell.row + dr, col: cell.col + dc }
+      const distance = dr * dr + dc * dc
+      if (
+        distance < bestDistance &&
+        candidate.row >= 0 &&
+        candidate.row < grid.rows &&
+        candidate.col >= 0 &&
+        candidate.col < grid.cols &&
+        hasData(candidate)
+      ) {
+        best = candidate
+        bestDistance = distance
+      }
+    }
+  }
+  return best
+}
+
 export const cellIndex = (grid: OceanGrid, { row, col }: Cell) =>
   row * grid.cols + col
 
-/** Web Mercator northing (unitless); the projection Leaflet uses. */
+/** Web Mercator northing (unitless); the map's projection. */
 export const mercatorY = (lat: number) =>
   Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360))
-
-const latFromMercatorY = (y: number) =>
-  (360 / Math.PI) * Math.atan(Math.exp(y)) - 90
-
-/**
- * A raster that is evenly spaced in Web Mercator, so stretching it over the
- * grid's bounds on a Leaflet map puts every pixel in the right place. Each
- * pixel takes the value of the grid cell under its centre.
- */
-export interface Raster {
-  width: number
-  height: number
-  /** grid column for each pixel column */
-  colOf: Int32Array
-  /** grid row for each pixel row (pixel row 0 is the north edge) */
-  rowOf: Int32Array
-  bounds: Box
-}
-
-/**
- * `oversample` pixels across the narrowest cell keeps small cells visible
- * without making the canvas huge (~1100 x 2600 for the cropped grid).
- */
-export function buildRaster(
-  grid: OceanGrid,
-  { oversample = 1.5, maxSize = 4096 } = {}
-): Raster {
-  const { west, east, south, north } = grid.bounds
-  let minDx = Infinity
-  for (let i = 0; i < grid.cols; i++) {
-    minDx = Math.min(minDx, grid.lonEdges[i + 1] - grid.lonEdges[i])
-  }
-  const yS = mercatorY(south)
-  const yN = mercatorY(north)
-  let minDy = Infinity
-  for (let i = 0; i < grid.rows; i++) {
-    minDy = Math.min(
-      minDy,
-      mercatorY(grid.latEdges[i + 1]) - mercatorY(grid.latEdges[i])
-    )
-  }
-  const width = Math.min(
-    maxSize,
-    Math.ceil((oversample * (east - west)) / minDx)
-  )
-  const height = Math.min(maxSize, Math.ceil((oversample * (yN - yS)) / minDy))
-
-  const colOf = new Int32Array(width)
-  for (let x = 0; x < width; x++) {
-    const lng = west + ((x + 0.5) / width) * (east - west)
-    colOf[x] = Math.max(0, findInterval(grid.lonEdges, lng))
-  }
-  const rowOf = new Int32Array(height)
-  for (let y = 0; y < height; y++) {
-    const lat = latFromMercatorY(yN - ((y + 0.5) / height) * (yN - yS))
-    rowOf[y] = Math.max(0, findInterval(grid.latEdges, lat))
-  }
-  return { width, height, colOf, rowOf, bounds: grid.bounds }
-}
 
 /** Cells whose centres fall inside a box (for "fit colours to view"). */
 export function cellsInBox(grid: OceanGrid, box: Box) {

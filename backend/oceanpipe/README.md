@@ -1,7 +1,7 @@
 # Ocean data pipeline
 
 Extracts web-sized subsets of LiveOcean model output (run `cas7_t0_x4b`, the
-files listed on the site's [Data Access](../contents/docs/aboutthemodel/data_access/index.mdx)
+files listed on the site's [Data Access](../../contents/docs/aboutthemodel/data_access/index.mdx)
 page) for the interactive visualizations under `app/interactive/ocean/`.
 
 Nothing is downloaded whole. The source files are NetCDF4 (HDF5) on
@@ -11,23 +11,38 @@ the pieces they need (a surface layer, one day, one variable).
 ## Running
 
 Needs [uv](https://docs.astral.sh/uv/); it installs Python and the packages.
+Run from `backend/` (the pipeline's packages are the `pipeline` dependency
+group of the backend project):
 
 ```bash
+cd backend
+
 # Monthly SST anomalies 2014-2024 (~1 min, writes ~8 MB)
-uv run --project pipeline python -m oceanpipe.sst_anomaly
+uv run --group pipeline python -m oceanpipe.sst_anomaly
 
 # Daily surface fields 2013-2024
-uv run --project pipeline python -m oceanpipe.surface index    # ~30 s, ~180 KB
-uv run --project pipeline python -m oceanpipe.surface series   # ~15 min, ~24 GB streamed, writes ~49 MB
+uv run --group pipeline python -m oceanpipe.surface index    # ~30 s, ~180 KB
+uv run --group pipeline python -m oceanpipe.surface series   # ~15 min, ~24 GB streamed, writes ~49 MB
 ```
 
-`series` caches its progress in `pipeline/.cache/` (git-ignored) and picks up
-where it left off if interrupted. Use `--vars temp --days 30 --allow-partial`
-for a quick test run.
+`pnpm run ocean:data` at the repository root runs all three.
 
-Output goes to `public/data/ocean/` (set `OCEAN_DATA_OUT` to write elsewhere).
-The site reads it from `/data/ocean`; to serve it from somewhere else, such as
-a bucket, set `NEXT_PUBLIC_OCEAN_DATA_BASE`.
+`series` caches its progress in `backend/.cache/oceanpipe/` (git-ignored) and
+picks up where it left off if interrupted. Use
+`--vars temp --days 30 --allow-partial` for a quick test run.
+
+Output goes to `public/data/ocean/` at the repository root (set
+`OCEAN_DATA_OUT` to write elsewhere). The site reads it from `/data/ocean`; to
+serve it from somewhere else, such as a bucket, set
+`NEXT_PUBLIC_OCEAN_DATA_BASE`.
+
+## Tests
+
+```bash
+uv run --group pipeline python -m unittest discover -s oceanpipe/tests
+```
+
+These cover the encodings the site's readers mirror, and need no network.
 
 ## What it produces
 
@@ -56,8 +71,8 @@ a bucket, set `NEXT_PUBLIC_OCEAN_DATA_BASE`.
 - **Time series** in `surface/series/` are delta-encoded per block (first
   byte, then day-to-day changes mod 256), which compresses ~20% better.
 
-The browser-side readers are in `lib/ocean/` and have unit tests in
-`lib/ocean/__tests__/`, including one that decodes the generated SST data and
+The browser-side readers are in `lib/ocean/` at the repository root and have
+unit tests in `lib/ocean/__tests__/`, including one that decodes the generated SST data and
 checks it against the pipeline's own area averages. `oceanpipe.surface index`
 also checks that its hand-written chunk decoder (the same steps the browser
 uses) reproduces h5py's reading byte for byte.

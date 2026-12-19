@@ -1,6 +1,6 @@
 /**
- * Shapes of the files written by the extraction pipeline (pipeline/oceanpipe)
- * into public/data/ocean. See pipeline/README.md for the format.
+ * Shapes of the files written by the extraction pipeline (backend/oceanpipe)
+ * into public/data/ocean. See backend/oceanpipe/README.md for the format.
  */
 
 export interface Encoding {

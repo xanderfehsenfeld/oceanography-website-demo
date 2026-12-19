@@ -10,6 +10,7 @@ import { fetchSurfaceDay } from "@/lib/ocean/fetchers"
  * which would keep every day ever viewed.
  */
 const MAX_DAYS = 24
+const SCRUB_DELAY_MS = 120
 const cache = new Map<string, Promise<Float32Array>>()
 
 export function loadSurfaceDay(variable: string, day: number) {
@@ -44,12 +45,19 @@ export function useSurfaceDay(variable: string, day: number) {
 
   useEffect(() => {
     let cancelled = false
-    loadSurfaceDay(variable, day).then(
-      (values) => !cancelled && setLoaded({ key, values }),
-      (e: Error) => !cancelled && setError({ key, message: e.message })
-    )
+    const load = () =>
+      loadSurfaceDay(variable, day).then(
+        (values) => !cancelled && setLoaded({ key, values }),
+        (e: Error) => !cancelled && setError({ key, message: e.message })
+      )
+    // Days already fetched show at once. Otherwise wait a moment, so dragging
+    // the slider across hundreds of days only fetches where it pauses.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    if (cache.has(key)) void load()
+    else timer = setTimeout(load, SCRUB_DELAY_MS)
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
   }, [variable, day, key])
 

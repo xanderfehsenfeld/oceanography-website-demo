@@ -32,7 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = Path(os.environ.get("OCEAN_DATA_OUT", REPO_ROOT / "public" / "data" / "ocean"))
 
 # Work files (resumable intermediate arrays) that never get published.
-CACHE_DIR = Path(os.environ.get("OCEAN_PIPELINE_CACHE", REPO_ROOT / "pipeline" / ".cache"))
+CACHE_DIR = Path(os.environ.get("OCEAN_PIPELINE_CACHE", REPO_ROOT / "backend" / ".cache" / "oceanpipe"))
 
 # Crop to the area the site's map can show (MapView's maxBounds, plus a
 # margin), which drops ~45% of the model domain that nobody can scroll to.

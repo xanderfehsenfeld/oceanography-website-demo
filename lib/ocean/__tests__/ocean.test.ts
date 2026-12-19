@@ -5,15 +5,17 @@ import { deflateSync, gzipSync } from "node:zlib"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { decodeHdf5Float32Chunk, gunzipIfNeeded, unshuffle } from "../bytes"
-import {
-  makeColorScale,
-  paintRaster,
-  scalePosition,
-  scaleValue,
-} from "../colormap"
+import { cropChunk } from "../chunk"
+import { makeColorScale, scalePosition, scaleValue } from "../colormap"
 import { decodeBytes, decodeTable, deltaDecode, NO_DATA } from "../encoding"
-import { cropNative, fetchSurfaceDay } from "../fetchers"
-import { buildGrid, buildRaster, findInterval, locateCell } from "../grid"
+import { fetchSurfaceDay } from "../fetchers"
+import {
+  buildIndexLookups,
+  cellCoordinate,
+  GPU_NO_DATA,
+  toGpuValues,
+} from "../field-texture"
+import { buildGrid, findInterval, locateCell, nearestDataCell } from "../grid"
 import type { GridJson, SstAnomalyManifest } from "../types"
 
 const smallGrid = (overrides: Partial<GridJson> = {}): GridJson => ({
@@ -112,25 +114,79 @@ describe("grid", () => {
     expect(locateCell(grid, 50, -124)).toBeNull()
   })
 
-  it("builds a Mercator raster that covers every cell, north row first", () => {
-    const r = buildRaster(grid)
-    expect(r.rowOf[0]).toBe(2)
-    expect(r.rowOf[r.height - 1]).toBe(0)
-    expect(new Set(r.rowOf)).toEqual(new Set([0, 1, 2]))
-    expect(new Set(r.colOf)).toEqual(new Set([0, 1, 2]))
-    // monotonic: north -> south, west -> east
-    for (let y = 1; y < r.height; y++)
-      expect(r.rowOf[y]).toBeLessThanOrEqual(r.rowOf[y - 1])
-    for (let x = 1; x < r.width; x++)
-      expect(r.colOf[x]).toBeGreaterThanOrEqual(r.colOf[x - 1])
+  it("snaps to the nearest cell with data, within reach", () => {
+    const wet = (c: { row: number; col: number }) => c.row === 0 && c.col === 0
+    // (row 1, col 1) is dry; the wet cell is one step away diagonally
+    expect(nearestDataCell(grid, 47.5, -123.9, wet, 1)).toEqual({
+      row: 0,
+      col: 0,
+    })
+    // (row 2, col 0) is two rows away: out of reach 1, within reach 2
+    expect(nearestDataCell(grid, 48.5, -124, wet, 1)).toBeNull()
+    expect(nearestDataCell(grid, 48.5, -124, wet, 2)).toEqual({
+      row: 0,
+      col: 0,
+    })
+    // the reach is round: the far corner is too far even at reach 2
+    expect(nearestDataCell(grid, 48.5, -123.5, wet, 2)).toBeNull()
+    expect(nearestDataCell(grid, 60, -123.5, wet, 2)).toBeNull()
   })
 
   it("crops a native field and turns fill values into NaN", () => {
     const native = Float32Array.from({ length: 30 }, (_, i) => i)
     native[1 * 6 + 3] = 1e20
-    const out = cropNative(native, grid)
+    const out = cropChunk(native, {
+      url: "",
+      offset: 0,
+      size: 0,
+      nativeCols: grid.nativeShape[1],
+      rowStart: grid.rowStart,
+      colStart: grid.colStart,
+      rows: grid.rows,
+      cols: grid.cols,
+    })
     expect(Array.from(out.slice(0, 3))).toEqual([8, NaN, 10])
     expect(Array.from(out.slice(3, 6))).toEqual([14, 15, 16])
+  })
+})
+
+describe("field textures", () => {
+  const grid = buildGrid(smallGrid())
+
+  it("gives cell centres the coordinate index + 0.5, between and beyond them", () => {
+    const centres = [10, 20, 40]
+    expect(cellCoordinate(centres, 10)).toBe(0.5)
+    expect(cellCoordinate(centres, 20)).toBe(1.5)
+    expect(cellCoordinate(centres, 30)).toBe(2)
+    expect(cellCoordinate(centres, 40)).toBe(2.5)
+    // outside the centres it extends the end cells, within 0..n
+    expect(cellCoordinate(centres, 5)).toBe(0)
+    expect(cellCoordinate(centres, 50)).toBe(3)
+    expect(cellCoordinate(centres, 1000)).toBe(3)
+  })
+
+  it("builds lookups that agree with locateCell across the map", () => {
+    const { size, col, row } = buildIndexLookups(grid, 64)
+    const { west, east, south, north } = grid.bounds
+    expect(col[0]).toBeCloseTo(0, 5) // west edge
+    expect(col[size - 1]).toBeCloseTo(grid.cols, 5)
+    // rows are spaced in Web Mercator, the cell edges in latitude: nearly equal
+    expect(row[0]).toBeCloseTo(grid.rows, 2) // first knot is the north edge
+    expect(row[size - 1]).toBeCloseTo(0, 2)
+    for (let k = 1; k < size - 1; k++) {
+      const t = k / (size - 1)
+      const lng = west + t * (east - west)
+      const cell = locateCell(grid, (south + north) / 2, lng)
+      // the same cell, give or take a knot that lands on a cell edge
+      expect(Math.abs(Math.floor(col[k]) - cell!.col)).toBeLessThanOrEqual(1)
+      expect(col[k]).toBeGreaterThanOrEqual(col[k - 1])
+      expect(row[k]).toBeLessThanOrEqual(row[k - 1])
+    }
+  })
+
+  it("replaces NaN with the GPU's no-data value", () => {
+    const out = toGpuValues(Float32Array.from([1.5, NaN, -2]))
+    expect(Array.from(out)).toEqual([1.5, Math.fround(GPU_NO_DATA), -2])
   })
 })
 
@@ -144,21 +200,15 @@ describe("colormap", () => {
     expect(scaleValue(log, scalePosition(log, 3))).toBeCloseTo(3, 6)
   })
 
-  it("paints no-data cells transparent and values with the scale's colours", () => {
-    const grid = buildGrid(smallGrid())
-    const raster = buildRaster(grid)
+  it("packs colours as RGBA bytes for the GPU", () => {
     const scale = makeColorScale(
       (t) => (t < 0.5 ? "#ff0000" : "#0000ff"),
       [0, 1]
     )
-    const values = new Float32Array(9).fill(1)
-    values[0] = NaN // south-west cell
-    const out = new Uint32Array(raster.width * raster.height)
-    paintRaster(values, grid, raster, scale, out)
-    const sw = out[(raster.height - 1) * raster.width]
-    const ne = out[raster.width - 1]
-    expect(sw).toBe(0)
-    expect(ne & 0xffffff).toBe(0xff0000) // blue, little-endian ABGR
+    const bytes = new Uint8Array(scale.lut.buffer)
+    expect(Array.from(bytes.slice(0, 3))).toEqual([255, 0, 0])
+    expect(Array.from(bytes.slice(255 * 4, 255 * 4 + 3))).toEqual([0, 0, 255])
+    expect(bytes[3]).toBeGreaterThan(200) // nearly opaque
   })
 })
 

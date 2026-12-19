@@ -2,7 +2,8 @@
 
 import { useCallback, useState } from "react"
 
-import { locateCell, type Cell, type OceanGrid } from "@/lib/ocean/grid"
+import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture"
+import { nearestDataCell, type Cell, type OceanGrid } from "@/lib/ocean/grid"
 
 /** Three pins at most: the categorical palette's all-pairs-safe limit. */
 export const MAX_PINS = 3
@@ -30,8 +31,8 @@ export interface Pin extends Cell {
 let nextId = 1
 
 /**
- * Points the user has pinned to compare. Pins snap to grid cells; points on
- * land (no data) are refused. A fourth pin replaces the oldest one.
+ * Points the user has pinned to compare. Pins snap to grid cells (the nearest
+ * water cell, right at the coast); points on land are refused. A fourth pin replaces the oldest one.
  */
 export function usePins(
   grid: OceanGrid | undefined,
@@ -42,8 +43,8 @@ export function usePins(
   const add = useCallback(
     (lat: number, lng: number): Pin | null => {
       if (!grid) return null
-      const cell = locateCell(grid, lat, lng)
-      if (!cell || !hasData(cell)) return null
+      const cell = nearestDataCell(grid, lat, lng, hasData, LAND_FILL_CELLS)
+      if (!cell) return null
       const pin = { ...cell, lat, lng, id: nextId++, slot: 0 }
       setPins((prev) => {
         const kept = prev.length >= MAX_PINS ? prev.slice(1) : prev
@@ -59,8 +60,9 @@ export function usePins(
   /** Returns false (and leaves the pin where it was) for points on land. */
   const move = useCallback(
     (id: number, lat: number, lng: number): boolean => {
-      const cell = grid && locateCell(grid, lat, lng)
-      if (!cell || !hasData(cell)) return false
+      const cell =
+        grid && nearestDataCell(grid, lat, lng, hasData, LAND_FILL_CELLS)
+      if (!cell) return false
       setPins((prev) =>
         prev.map((p) => (p.id === id ? { ...p, ...cell, lat, lng } : p))
       )

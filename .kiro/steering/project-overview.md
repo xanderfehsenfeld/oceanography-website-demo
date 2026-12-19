@@ -31,4 +31,14 @@ Dataset filenames (hardcoded in feature components): `PS_tracks.json`/`PS_times.
 ## Key API Rewrites
 
 - `/api/liveocean-web/:file` → `https://s3.kopah.uw.edu/liveocean-web/:file`
-- `/api/forecast/drifters/:file` → Google Cloud Run service
+- `/api/forecast/drifters/:file` → the data service in `backend/` (Google Cloud Run by default; set `BACKEND_URL=http://localhost:8080` to use a local one, see README.md)
+- `/api/cas7/:path*` → `https://s3.kopah.uw.edu/cas7-t0-x4b/:path*` (model output, read with HTTP range requests)
+
+## Ocean explorer pages
+
+`app/interactive/ocean/` (Marine Heatwaves, Daily Ocean Surface Explorer) draw gridded model fields on the deck.gl map:
+
+- `backend/oceanpipe/` (Python) writes the data to `public/data/ocean/` (git-ignored; `pnpm run ocean:data`)
+- `lib/ocean/` reads it in the browser; daily fields are fetched and decoded in a Web Worker (`surface-worker.ts`)
+- `components/map/deck/field-layer.ts` colours a field on the GPU; `field-map.tsx` adds pins, hover and a region outline
+- `components/charts/` holds the d3 charts (`TimeSeriesChart`, `TimelineStrip`, `MonthMatrix`, `ColorLegend`)

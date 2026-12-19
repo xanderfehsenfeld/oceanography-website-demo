@@ -1,8 +1,7 @@
 "use client"
 
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react"
-import dynamic from "next/dynamic"
-import { SegmentedControl, Select, Skeleton, Slider } from "@radix-ui/themes"
+import { SegmentedControl, Select, Skeleton } from "@radix-ui/themes"
 import { useTheme } from "next-themes"
 import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
@@ -13,11 +12,11 @@ import {
   sequential,
 } from "@/lib/ocean/colormap"
 import { decodeTable } from "@/lib/ocean/encoding"
+import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture"
 import {
-  buildRaster,
   cellIndex,
   formatLatLng,
-  locateCell,
+  nearestDataCell,
   type Cell,
   type OceanGrid,
 } from "@/lib/ocean/grid"
@@ -27,18 +26,15 @@ import MonthMatrix from "@/components/charts/month-matrix"
 import TimeSeriesChart, {
   type ChartSeries,
 } from "@/components/charts/time-series-chart"
-import ClientMapView from "@/components/map/client-map-view"
+import TimelineStrip from "@/components/charts/timeline-strip"
+import ClientFieldMap from "@/components/map/client-field-map"
 
+import MapLegend from "../_shared/MapLegend"
 import PanelButton from "../_shared/PanelButton"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins"
 import { monthLabel, signed, useOcean } from "../_shared/useOcean"
-
-// Leaflet touches `window` on import, so map layers load client-side only
-const FieldOverlay = dynamic(() => import("@/components/map/field-overlay"), {
-  ssr: false,
-})
-const MapLayers = dynamic(() => import("../_shared/MapLayers"), { ssr: false })
+import { useSstYears } from "./useSstYears"
 
 type View = "anomaly" | "temperature"
 
@@ -54,11 +50,8 @@ export default function HeatwaveExplorer({
 }: {
   children: ReactNode
 }) {
-  const { theme, resolvedTheme } = useTheme()
-  // Map layers follow the basemap (which uses `theme`); HTML charts follow
-  // the page's dark class (resolvedTheme).
-  const mapIsDark = theme === "dark"
-  const pageIsDark = resolvedTheme === "dark"
+  const { resolvedTheme } = useTheme()
+  const isDark = resolvedTheme === "dark"
 
   const { data: grid } = useOcean<OceanGrid>(["ocean", "grid"])
   const { data: manifest } = useOcean<SstAnomalyManifest>([
@@ -69,7 +62,8 @@ export default function HeatwaveExplorer({
     "ocean",
     "sst-climatology",
   ])
-  const { data: allYears } = useOcean<Uint8Array[]>(["ocean", "sst-all"])
+  // Years arrive one by one; pin charts fill in as they do
+  const years = useSstYears(manifest?.anomaly.files.length ?? 0)
 
   const [month, setMonth] = useState(13) // February 2015: the Blob at its peak
   const [view, setView] = useState<View>("anomaly")
@@ -87,7 +81,7 @@ export default function HeatwaveExplorer({
   const cells = grid ? grid.rows * grid.cols : 0
 
   // The year file for the current month loads first so the map appears
-  // quickly; all years arrive together for the time series.
+  // quickly; the others follow for the time series.
   const yearIndex = Math.floor(month / 12)
   const { data: yearBytes } = useOcean<Uint8Array>([
     "ocean",
@@ -104,19 +98,17 @@ export default function HeatwaveExplorer({
     [manifest]
   )
 
-  const raster = useMemo(() => (grid ? buildRaster(grid) : null), [grid])
-
   /** anomaly / temperature / normal at one cell for one month */
   const valuesAt = useCallback(
     (m: number, i: number, frames?: Uint8Array) => {
       if (!tables || !climatology) return null
-      const bytes = frames ?? allYears?.[Math.floor(m / 12)]
+      const bytes = frames ?? years[Math.floor(m / 12)]
       if (!bytes) return null
       const anomaly = tables.anomaly[bytes[(m % 12) * cells + i]]
       const normal = tables.temperature[climatology[(m % 12) * cells + i]]
       return { anomaly, normal, temperature: anomaly + normal }
     },
-    [tables, climatology, allYears, cells]
+    [tables, climatology, years, cells]
   )
 
   const field = useMemo(() => {
@@ -142,13 +134,13 @@ export default function HeatwaveExplorer({
   const mapScale = useMemo(
     () =>
       view === "anomaly"
-        ? makeColorScale(divergingBlueRed(mapIsDark), ANOMALY_RANGE)
-        : makeColorScale(sequential("oranges", mapIsDark), TEMPERATURE_RANGE),
-    [view, mapIsDark]
+        ? makeColorScale(divergingBlueRed(isDark), ANOMALY_RANGE)
+        : makeColorScale(sequential("oranges", isDark), TEMPERATURE_RANGE),
+    [view, isDark]
   )
   const matrixScale = useMemo(
-    () => makeColorScale(divergingBlueRed(pageIsDark), ANOMALY_RANGE),
-    [pageIsDark]
+    () => makeColorScale(divergingBlueRed(isDark), ANOMALY_RANGE),
+    [isDark]
   )
 
   const hasData = useCallback(
@@ -157,6 +149,11 @@ export default function HeatwaveExplorer({
     [grid, climatology]
   )
   const { pins, add, move, remove } = usePins(grid, hasData)
+  /** The water cell under (or right beside) a point on the map */
+  const cellAt = (at: { lat: number; lng: number }) =>
+    grid
+      ? nearestDataCell(grid, at.lat, at.lng, hasData, LAND_FILL_CELLS)
+      : null
 
   useEffect(() => {
     if (!playing) return
@@ -228,7 +225,8 @@ export default function HeatwaveExplorer({
     hover?.cell && grid
       ? valuesAt(month, cellIndex(grid, hover.cell), yearBytes)
       : null
-  const isLoading = !grid || !field || !raster
+  const isLoading = !grid || !field
+  const yearsLoading = years.filter(Boolean).length < years.length
 
   const step = (delta: number) => {
     setPlaying(false)
@@ -237,13 +235,50 @@ export default function HeatwaveExplorer({
 
   return (
     <div className={`gap-4 lg:flex ${PIN_COLOR_VARS}`}>
-      <ClientMapView
+      <ClientFieldMap
         initialLat={47.6}
         initialLong={-124.9}
         zoom={7}
-        circles={[]}
+        grid={grid}
+        values={field}
+        scale={mapScale}
+        pins={pins.map((p) => ({
+          id: p.id,
+          lat: p.lat,
+          lng: p.lng,
+          label: String(p.slot + 1),
+          color: PIN_COLORS[isDark ? "dark" : "light"][p.slot],
+        }))}
+        onMovePin={move}
+        regionBox={region?.box ?? null}
+        onHover={(at) =>
+          setHover(at && grid ? { ...at, cell: cellAt(at) } : null)
+        }
+        onClick={(at) => {
+          const pin = add(at.lat, at.lng)
+          if (pin) setFocus(pin.id)
+          if (grid) setHover({ ...at, cell: cellAt(at) })
+        }}
+        legend={
+          <MapLegend
+            title={
+              view === "anomaly"
+                ? "Sea surface temperature anomaly"
+                : "Sea surface temperature"
+            }
+          >
+            <ColorLegend
+              scale={mapScale}
+              units="°C"
+              format={
+                view === "anomaly" ? (v) => signed(v, 0) : (v) => v.toFixed(0)
+              }
+              marker={hoverValues ? hoverValues[view] : null}
+            />
+          </MapLegend>
+        }
         controls={
-          <div className={mapIsDark ? "" : "dark"}>
+          <div className={isDark ? "" : "dark"}>
             <div
               className="flex flex-col gap-2 border bg-background p-3 text-foreground"
               onPointerMove={(e) => e.stopPropagation()}
@@ -294,26 +329,27 @@ export default function HeatwaveExplorer({
                     : "Monthly mean surface temperature"}
                 </span>
               </div>
-              <Slider
-                size="1"
-                min={0}
-                max={monthCount - 1}
-                step={1}
-                value={[month]}
-                aria-label="Month"
-                onValueChange={([v]) => {
+              <TimelineStrip
+                times={times}
+                values={regionSeries?.anomaly}
+                selectedIndex={month}
+                onSelectIndex={(i) => {
                   setPlaying(false)
-                  setMonth(v)
+                  setMonth(i)
+                }}
+                baseline={0}
+                label={`Month, with the ${region?.label ?? "area"} average anomaly`}
+                formatValue={fmtAnomaly}
+                formatTime={(t) => {
+                  const d = new Date(t)
+                  return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
                 }}
               />
-              <ColorLegend
-                scale={mapScale}
-                units="°C"
-                format={
-                  view === "anomaly" ? (v) => signed(v, 0) : (v) => v.toFixed(0)
-                }
-                marker={hoverValues ? hoverValues[view] : null}
-              />
+              <p className="text-xs opacity-80">
+                Shading: {region?.label ?? "area"} average,{" "}
+                <span className="text-[#f7b0ad]">warmer</span> or{" "}
+                <span className="text-[#9dc8f7]">cooler</span> than usual
+              </p>
               <p
                 className="min-h-[2.5em] text-xs tabular-nums"
                 data-testid="readout"
@@ -337,49 +373,7 @@ export default function HeatwaveExplorer({
             </div>
           </div>
         }
-      >
-        {grid && raster && (
-          <FieldOverlay
-            grid={grid}
-            raster={raster}
-            values={field}
-            scale={mapScale}
-          />
-        )}
-        <MapLayers
-          pins={pins.map((p) => ({
-            id: p.id,
-            lat: p.lat,
-            lng: p.lng,
-            label: String(p.slot + 1),
-            color: PIN_COLORS[mapIsDark ? "dark" : "light"][p.slot],
-          }))}
-          regionBox={region?.box ?? null}
-          regionColor={mapIsDark ? "#efefef" : "#191919"}
-          onMovePin={move}
-          onHover={(ll) =>
-            setHover(
-              ll && grid
-                ? {
-                    lat: ll.lat,
-                    lng: ll.lng,
-                    cell: locateCell(grid, ll.lat, ll.lng),
-                  }
-                : null
-            )
-          }
-          onClick={(ll) => {
-            const pin = add(ll.lat, ll.lng)
-            if (pin) setFocus(pin.id)
-            if (grid)
-              setHover({
-                lat: ll.lat,
-                lng: ll.lng,
-                cell: locateCell(grid, ll.lat, ll.lng),
-              })
-          }}
-        />
-      </ClientMapView>
+      />
 
       <div className="flex-1 gap-2">
         <section className="not-prose mb-6 space-y-3" aria-label="Investigate">
@@ -440,7 +434,7 @@ export default function HeatwaveExplorer({
               {view === "anomaly"
                 ? "Temperature anomaly over time"
                 : "Surface temperature over time"}
-              {pins.length > 0 && !allYears && " (loading pins…)"}
+              {pins.length > 0 && yearsLoading && " (loading pins…)"}
             </p>
             <TimeSeriesChart
               times={times}

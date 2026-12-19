@@ -14,11 +14,11 @@ Two steps:
               written as tiles of daily time series, so clicking a point on
               the map loads one small file instead of 4,383 days of maps;
             * preset-region means, one series per region.
-          Resumable: progress is cached in pipeline/.cache.
+          Resumable: progress is cached in backend/.cache/oceanpipe.
 
 Usage:
-  uv run --project pipeline python -m oceanpipe.surface index
-  uv run --project pipeline python -m oceanpipe.surface series [--vars temp,salt] [--days N]
+  uv run --group pipeline python -m oceanpipe.surface index
+  uv run --group pipeline python -m oceanpipe.surface series [--vars temp,salt] [--days N]
 """
 
 from __future__ import annotations

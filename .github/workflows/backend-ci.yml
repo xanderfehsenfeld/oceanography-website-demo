@@ -62,6 +62,21 @@ jobs:
       - name: Run tests
         run: uv run python manage.py test
 
+  # The ocean data pipeline (backend/oceanpipe) has its own dependency group,
+  # which the service and its image don't install.
+  pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+          working-directory: backend
+
+      - name: Run pipeline tests
+        run: uv run --locked --group pipeline python -m unittest discover -s oceanpipe/tests
+
   # Catch image problems (e.g. a dependency that can't install) before they
   # reach the deploy pipeline.
   docker-build:

@@ -1,6 +1,7 @@
-import { decodeHdf5Float32Chunk, gunzipIfNeeded } from "./bytes"
+import { gunzipIfNeeded } from "./bytes"
 import { decodeBytes, deltaDecode } from "./encoding"
 import { buildGrid, type OceanGrid } from "./grid"
+import { loadChunkOffThread } from "./surface-decoder"
 import type { GridJson, SstAnomalyManifest, SurfaceManifest } from "./types"
 
 /** Where the pipeline's output is served from (public/data/ocean by default). */
@@ -9,8 +10,6 @@ export const OCEAN_DATA_BASE =
 
 /** Proxy to the model output bucket (see next.config.mjs). */
 export const SOURCE_PROXY = "/api/cas7/"
-
-const FILL_THRESHOLD = 1e10
 
 async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, init)
@@ -94,58 +93,37 @@ function sourceFileForDay(manifest: SurfaceManifest, day: number) {
   throw new RangeError(`day ${day} is outside the data`)
 }
 
-/** Crop a full model-grid field to the site's grid; fill values -> NaN. */
-export function cropNative(
-  native: Float32Array,
-  grid: OceanGrid
-): Float32Array {
-  const nativeCols = grid.nativeShape[1]
-  const out = new Float32Array(grid.rows * grid.cols)
-  for (let r = 0; r < grid.rows; r++) {
-    const src = (r + grid.rowStart) * nativeCols + grid.colStart
-    const dst = r * grid.cols
-    for (let c = 0; c < grid.cols; c++) {
-      const v = native[src + c]
-      out[dst + c] = Math.abs(v) > FILL_THRESHOLD ? NaN : v
-    }
-  }
-  return out
-}
-
 /**
  * One day of a surface variable at full resolution, read straight out of the
  * model's NetCDF file: an HTTP range request for that day's compressed chunk
- * (~1.1 MB), decoded in the browser.
+ * (~1.1 MB), fetched and decoded in a Web Worker.
  */
 export async function fetchSurfaceDay(
   variable: string,
-  day: number,
-  signal?: AbortSignal
+  day: number
 ): Promise<Float32Array> {
+  // All three are cached after the first call; the index needs the manifest,
+  // the grid doesn't, so it loads alongside.
   const [manifest, index, grid] = await Promise.all([
     fetchSurfaceManifest(),
     fetchChunkIndex(variable),
     fetchGrid(),
   ])
-  const offset = index[day * 2]
-  const size = index[day * 2 + 1]
-  const url = SOURCE_PROXY + sourceFileForDay(manifest, day)
-  const res = await fetchOk(url, {
-    headers: { Range: `bytes=${offset}-${offset + size - 1}` },
-    signal,
+  return loadChunkOffThread({
+    url: SOURCE_PROXY + sourceFileForDay(manifest, day),
+    offset: index[day * 2],
+    size: index[day * 2 + 1],
+    nativeCols: grid.nativeShape[1],
+    rowStart: grid.rowStart,
+    colStart: grid.colStart,
+    rows: grid.rows,
+    cols: grid.cols,
   })
-  if (res.status !== 206) {
-    // Without range support this would download a 13-17 GB file.
-    void res.body?.cancel()
-    throw new Error(`Range requests are not supported by ${url}`)
-  }
-  const raw = new Uint8Array(await res.arrayBuffer())
-  return cropNative(await decodeHdf5Float32Chunk(raw), grid)
 }
 
 /**
  * Daily series for the block of cells containing a grid cell
- * (block means: see pipeline/oceanpipe/surface.py).
+ * (block means: see backend/oceanpipe/surface.py).
  */
 export async function fetchPointSeries(
   variable: string,

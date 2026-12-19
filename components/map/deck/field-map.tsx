@@ -1,0 +1,222 @@
+"use client"
+
+import { ReactNode, useState } from "react"
+import type { PickingInfo, Viewport } from "@deck.gl/core"
+import { PathStyleExtension } from "@deck.gl/extensions"
+import { PathLayer } from "@deck.gl/layers"
+
+import type { ColorScale } from "@/lib/ocean/colormap"
+import type { OceanGrid } from "@/lib/ocean/grid"
+import type { Box } from "@/lib/ocean/types"
+
+import DeckMap, { SEA_LEVEL_OVERLAY } from "./deck-map"
+import { fieldLayer } from "./field-layer"
+
+export interface MapPin {
+  id: number
+  lat: number
+  lng: number
+  /** shown inside the marker, so identity never depends on colour alone */
+  label: string
+  color: string
+}
+
+export interface MapPosition {
+  lat: number
+  lng: number
+}
+
+export interface FieldMapProps {
+  initialLat: number
+  initialLong: number
+  /** Initial zoom, in the site's (Leaflet) zoom scale */
+  zoom: number
+  grid: OceanGrid | undefined
+  /** One value per grid cell (NaN = no data), or null while loading */
+  values: Float32Array | null
+  scale: ColorScale
+  pins: MapPin[]
+  /** Return false to refuse the move (e.g. dropped on land). */
+  onMovePin: (id: number, lat: number, lng: number) => boolean
+  /** Dashed outline of the area being averaged */
+  regionBox: Box | null
+  onHover: (position: MapPosition | null) => void
+  onClick: (position: MapPosition) => void
+  /** Called with the visible area after every move. */
+  onViewChange?: (view: Box) => void
+  /** Colour bar etc., shown at the top of the map */
+  legend?: ReactNode
+  controls: ReactNode
+}
+
+const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
+const dashed = [new PathStyleExtension({ dash: true })]
+/** A pin has to move this far (px) to count as a drag rather than a click. */
+const DRAG_THRESHOLD_PX = 3
+
+const positionOf = (info: PickingInfo): MapPosition | null =>
+  info.coordinate ? { lng: info.coordinate[0], lat: info.coordinate[1] } : null
+
+interface Drag {
+  id: number
+  /** pointer position when the drag started */
+  clientX: number
+  clientY: number
+  /** pin position (map pixels) when the drag started, and now */
+  startX: number
+  startY: number
+  x: number
+  y: number
+}
+
+/**
+ * The deck.gl map with a gridded ocean field on it, numbered draggable pins
+ * and an optional region outline.
+ */
+function FieldMap({
+  initialLat,
+  initialLong,
+  zoom,
+  grid,
+  values,
+  scale,
+  pins,
+  onMovePin,
+  regionBox,
+  onHover,
+  onClick,
+  onViewChange,
+  legend,
+  controls,
+}: FieldMapProps) {
+  const [drag, setDrag] = useState<Drag | null>(null)
+
+  const renderPins = (viewport: Viewport) =>
+    pins.map((pin) => {
+      const dragging = drag?.id === pin.id ? drag : null
+      const [x, y] = dragging
+        ? [dragging.x, dragging.y]
+        : viewport.project([pin.lng, pin.lat])
+      return (
+        <button
+          key={pin.id}
+          type="button"
+          title={`Pin ${pin.label}: drag to move`}
+          aria-label={`Pin ${pin.label}`}
+          data-testid={`map-pin-${pin.label}`}
+          className="absolute z-10 h-[26px] w-[26px] -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-white text-center text-[13px] leading-[22px] font-semibold text-white shadow-[0_0_0_1px_rgba(0,0,0,.45),0_1px_3px_rgba(0,0,0,.4)] select-none"
+          style={{
+            left: x,
+            top: y,
+            background: pin.color,
+            cursor: dragging ? "grabbing" : "grab",
+          }}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            setDrag({
+              id: pin.id,
+              clientX: e.clientX,
+              clientY: e.clientY,
+              startX: x,
+              startY: y,
+              x,
+              y,
+            })
+          }}
+          onPointerMove={(e) => {
+            if (!dragging) return
+            setDrag({
+              ...dragging,
+              x: dragging.startX + e.clientX - dragging.clientX,
+              y: dragging.startY + e.clientY - dragging.clientY,
+            })
+          }}
+          onPointerUp={() => {
+            if (!dragging) return
+            const moved = Math.hypot(
+              dragging.x - dragging.startX,
+              dragging.y - dragging.startY
+            )
+            if (moved >= DRAG_THRESHOLD_PX) {
+              const [lng, lat] = viewport.unproject([dragging.x, dragging.y], {
+                targetZ: 0,
+              })
+              // When refused the pin goes back to where it was
+              onMovePin(pin.id, lat, lng)
+            }
+            setDrag(null)
+          }}
+          onPointerCancel={() => setDrag(null)}
+        >
+          {pin.label}
+        </button>
+      )
+    })
+
+  return (
+    <DeckMap
+      initialLat={initialLat}
+      initialLong={initialLong}
+      zoom={zoom}
+      initialPitch={0}
+      cursor="crosshair"
+      onHover={(info) => onHover(positionOf(info))}
+      onClick={(info) => {
+        const position = positionOf(info)
+        if (position) onClick(position)
+      }}
+      onPointerLeave={() => onHover(null)}
+      onViewportChange={
+        onViewChange &&
+        ((viewport) => {
+          const [west, south, east, north] = viewport.getBounds()
+          onViewChange({ west, south, east, north })
+        })
+      }
+      layers={({ isDark }) => [
+        grid &&
+          fieldLayer({
+            id: "ocean-field",
+            grid,
+            values,
+            scale,
+            opacity: 0.92,
+            // Tested against the terrain's depth, so land hides the field
+            parameters: SEA_LEVEL_OVERLAY,
+          }),
+        regionBox &&
+          new PathLayer<Box>({
+            id: "region-outline",
+            data: [regionBox],
+            getPath: (b: Box) => [
+              [b.west, b.south],
+              [b.east, b.south],
+              [b.east, b.north],
+              [b.west, b.north],
+              [b.west, b.south],
+            ],
+            getColor: isDark ? [239, 239, 239] : [25, 25, 25],
+            getWidth: 2,
+            widthUnits: "pixels",
+            getDashArray: [6, 5],
+            dashJustified: true,
+            extensions: dashed,
+            parameters: ON_TOP,
+          } as never),
+      ]}
+      overlay={({ viewport }) => (
+        <>
+          {legend && (
+            <div className="absolute top-2.5 left-[4.25rem] z-10 max-w-[calc(100%-5rem)]">
+              {legend}
+            </div>
+          )}
+          {renderPins(viewport)}
+        </>
+      )}
+      controls={controls}
+    />
+  )
+}
+
+export default FieldMap

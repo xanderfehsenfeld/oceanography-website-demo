@@ -5,7 +5,7 @@ export const NO_DATA = 255
 
 /**
  * Lookup table from a quantized byte (0..254) to its value; NO_DATA -> NaN.
- * Mirrors Encoding.decode in pipeline/oceanpipe/common.py.
+ * Mirrors Encoding.decode in backend/oceanpipe/common.py.
  */
 export function decodeTable({ min, max, scale }: Encoding): Float32Array {
   const fwd = scale === "log1p" ? Math.log1p : (v: number) => v

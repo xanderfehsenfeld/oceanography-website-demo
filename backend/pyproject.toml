@@ -17,3 +17,11 @@ dependencies = [
     "requests>=2.34.2",
     "responses>=0.26.1",
 ]
+
+[dependency-groups]
+pipeline = [
+    "aiohttp>=3.9",
+    "fsspec>=2024.2",
+    "h5py>=3.10",
+    "numpy>=1.26",
+]

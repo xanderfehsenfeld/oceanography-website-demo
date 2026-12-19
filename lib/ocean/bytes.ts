@@ -41,7 +41,7 @@ export function unshuffle(bytes: Uint8Array, itemSize: number): Uint8Array {
 /**
  * Decode one day of a cas7 surface field: an HDF5 chunk compressed with the
  * shuffle and deflate (zlib) filters, holding little-endian float32 values.
- * Same steps as decode_chunk in pipeline/oceanpipe/surface.py.
+ * Same steps as decode_chunk in backend/oceanpipe/surface.py.
  */
 export async function decodeHdf5Float32Chunk(
   raw: Uint8Array
