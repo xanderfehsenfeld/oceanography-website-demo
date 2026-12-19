@@ -1,7 +1,7 @@
 import { TripsLayer, TripsLayerProps } from "@deck.gl/geo-layers"
 
 /**
- * "Marching ants": an animated dashed line.
+ * "Marching ants": an animated dashed line. Gaps are transparent.
  *
  * TripsLayer already interpolates a per-vertex value (`getTimestamps`) along
  * each path into the fragment shader as `vTime`. We feed it the cumulative

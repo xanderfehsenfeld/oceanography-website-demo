@@ -53,23 +53,29 @@ export const DEFAULT_3D_PITCH = 45
 
 const MAP_VIEW = new MapView({ id: "map", repeat: false })
 
-// Hillshade lighting. Tuned so flat ground (incl. water) keeps its true
-// colour: ambient + sun * cos(sun angle on flat ground) ~= 1.
+// Hillshade lighting: brightness = ambient + sun * cos(angle to sun).
+// `flat` is the brightness of level ground. Light mode's land colour is
+// already near white, so it sits a little below 1 to leave headroom for
+// sun-facing slopes instead of clipping them all to pure white.
 const SUN_DIRECTION: [number, number, number] = [1, -1, -1.2]
-const SUN_INTENSITY = 0.6
 const FLAT_LAMBERT = 1.2 / Math.hypot(...SUN_DIRECTION)
-const lighting = new LightingEffect({
-  ambient: new AmbientLight({
-    color: [255, 255, 255],
-    intensity: 1 - SUN_INTENSITY * FLAT_LAMBERT,
-  }),
-  // Sun from the north-west, like a classic hillshade
-  sun: new DirectionalLight({
-    color: [255, 255, 255],
-    intensity: SUN_INTENSITY,
-    direction: SUN_DIRECTION,
-  }),
-})
+const makeLighting = ({ flat, sun }: { flat: number; sun: number }) =>
+  new LightingEffect({
+    ambient: new AmbientLight({
+      color: [255, 255, 255],
+      intensity: flat - sun * FLAT_LAMBERT,
+    }),
+    // Sun from the north-west, like a classic hillshade
+    sun: new DirectionalLight({
+      color: [255, 255, 255],
+      intensity: sun,
+      direction: SUN_DIRECTION,
+    }),
+  })
+const LIGHTING = {
+  light: makeLighting({ flat: 0.93, sun: 0.4 }),
+  dark: makeLighting({ flat: 1, sun: 0.55 }),
+}
 const TERRAIN_MATERIAL = {
   ambient: 1,
   diffuse: 1,
@@ -304,7 +310,7 @@ function DeckMap({
             doubleClickZoom: true,
             inertia: 300,
           }}
-          effects={[lighting]}
+          effects={[isDark ? LIGHTING.dark : LIGHTING.light]}
           layers={[terrainLayer, ...basemap, ...extraLayers]}
           onHover={onHover}
           onClick={onClick}

@@ -15,12 +15,20 @@ import { TerrainLoader } from "@loaders.gl/terrain"
  *   - drifters (drawn at z = 0) float just above the water, and
  *   - any land rises above z = 0 and occludes drifters through the depth
  *     buffer, so drifters never appear drawn over land.
+ * "Water" here is anything below SEA_LEVEL_CLAMP_M.
  */
 
 export const TERRAIN_EXAGGERATION = 2
 
 /** Elevation (in metres, before exaggeration) that all water is clamped to. */
 const WATER_LEVEL_M = -2
+
+/**
+ * Anything below this elevation counts as water. Not 0: the bare-earth data
+ * puts tidal mudflats (e.g. most of Willapa Bay) 1-3 m above sea level,
+ * which would otherwise hide drifters in water the basemap shows as water.
+ */
+const SEA_LEVEL_CLAMP_M = 3
 
 export const ELEVATION_TILE_URL =
   "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
@@ -33,14 +41,10 @@ export const ELEVATION_DECODER = {
   offset: -32768 * TERRAIN_EXAGGERATION,
 }
 
-const WATER_ENCODED = (() => {
-  const v = WATER_LEVEL_M + 32768
-  return { r: Math.floor(v / 256), g: Math.floor(v % 256), b: 0 }
-})()
-
 /**
- * Fetch a Terrarium tile, flatten the sea floor to WATER_LEVEL_M, and hand
- * the result to the TerrainLoader with the options the TerrainLayer gave us.
+ * Fetch a Terrarium tile, remove bad pixels, flatten the sea floor to
+ * WATER_LEVEL_M, and hand the result to the TerrainLoader with the options the
+ * TerrainLayer gave us. Then add smooth normals for lighting.
  */
 async function loadClampedElevation(
   url: string,
@@ -59,16 +63,29 @@ async function loadClampedElevation(
   ctx.drawImage(bitmap, 0, 0)
   bitmap.close()
 
-  const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  const width = canvas.width
+  const height = canvas.height
+  const image = ctx.getImageData(0, 0, width, height)
   const px = image.data
-  for (let i = 0; i < px.length; i += 4) {
-    const encoded = px[i] * 256 + px[i + 1] + px[i + 2] / 256
-    // At or below sea level -> flat water surface
-    if (encoded <= 32768) {
-      px[i] = WATER_ENCODED.r
-      px[i + 1] = WATER_ENCODED.g
-      px[i + 2] = WATER_ENCODED.b
-    }
+
+  let heights = despike(decodeTerrarium(px), width, height)
+
+  // Zoom <= 10 tiles come from SRTM, a radar surface model that includes the
+  // forest canopy and radar noise, which renders as a pebbly texture of
+  // "bumps". Zoom >= 11 comes from bare-earth USGS 3DEP. Smooth the land on
+  // the low-zoom tiles to hide it.
+  const tileZoom = Number(url.match(/\/(\d+)\/\d+\/\d+\.png/)?.[1])
+  if (tileZoom <= SRTM_MAX_ZOOM) {
+    heights = smoothLand(heights, width, height, SRTM_SMOOTHING_PASSES)
+  }
+
+  // Near or below sea level -> flat water surface
+  for (let i = 0; i < heights.length; i++) {
+    if (heights[i] < SEA_LEVEL_CLAMP_M) heights[i] = WATER_LEVEL_M
+    const v = heights[i] + 32768
+    px[i * 4] = Math.floor(v / 256)
+    px[i * 4 + 1] = Math.floor(v % 256)
+    px[i * 4 + 2] = Math.round((v % 1) * 256)
   }
   ctx.putImageData(image, 0, 0)
 
@@ -78,73 +95,159 @@ async function loadClampedElevation(
     TerrainLoader,
     loadOptions
   )) as unknown as TerrainMesh
-  addSmoothNormals(mesh)
+
+  const bounds = (loadOptions.terrain as { bounds?: number[] } | undefined)
+    ?.bounds
+  if (bounds) addRasterNormals(mesh, heights, width, height, bounds)
   return mesh
 }
 
 interface TerrainMesh {
-  indices: { value: Uint32Array | Uint16Array }
   attributes: {
     POSITION: { value: Float32Array; size: 3 }
+    TEXCOORD_0: { value: Float32Array; size: 2 }
     NORMAL?: { value: Float32Array; size: 3 }
   }
 }
 
-/**
- * Without normals deck.gl flat-shades every triangle, which looks faceted up
- * close. Add smooth per-vertex normals (area-weighted face normals).
- *
- * Mesh positions are web-mercator common units (512 per world) for x/y and
- * metres for z; deck.gl expects normals as metric east/north/up vectors, so
- * x/y are converted to metres first.
- */
-function addSmoothNormals(mesh: TerrainMesh) {
-  const pos = mesh.attributes.POSITION.value
-  const idx = mesh.indices.value
-  const vertexCount = pos.length / 3
-  if (!vertexCount) return
+function decodeTerrarium(px: Uint8ClampedArray) {
+  const heights = new Float32Array(px.length / 4)
+  for (let i = 0; i < heights.length; i++) {
+    heights[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768
+  }
+  return heights
+}
 
-  // Metres per common unit at the tile's latitude
-  const yMid = pos[1]
+/**
+ * The tiles contain occasional single-pixel spikes/pits (e.g. -1394 m in
+ * the middle of Kitsap forest). Replace any pixel far from its 3x3 median.
+ */
+function despike(h: Float32Array, width: number, height: number) {
+  const out = new Float32Array(h)
+  const window: number[] = []
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      window.length = 0
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++)
+          window.push(h[(y + dy) * width + x + dx])
+      window.sort((a, b) => a - b)
+      const median = window[4]
+      const i = y * width + x
+      if (Math.abs(h[i] - median) > 30) out[i] = median
+    }
+  }
+  return out
+}
+
+/** Highest tile zoom that the AWS tiles source from SRTM in this region. */
+const SRTM_MAX_ZOOM = 10
+const SRTM_SMOOTHING_PASSES = 2
+
+/**
+ * Blur land heights using only land pixels, so the coastline stays put and
+ * deep water next to the shore doesn't drag the land down.
+ */
+function smoothLand(
+  h: Float32Array,
+  width: number,
+  height: number,
+  passes: number
+) {
+  const mask = new Float32Array(h.length)
+  const masked = new Float32Array(h.length)
+  for (let i = 0; i < h.length; i++) {
+    if (h[i] >= SEA_LEVEL_CLAMP_M) {
+      mask[i] = 1
+      masked[i] = h[i]
+    }
+  }
+  let num = masked
+  let den = mask
+  for (let p = 0; p < passes; p++) {
+    num = blur(num, width, height)
+    den = blur(den, width, height)
+  }
+  const out = new Float32Array(h)
+  for (let i = 0; i < h.length; i++) {
+    // Keep land above sea level so the coastline doesn't change
+    if (mask[i]) out[i] = Math.max(SEA_LEVEL_CLAMP_M, num[i] / den[i])
+  }
+  return out
+}
+
+/** Separable [1 4 6 4 1] / 16 blur, edges clamped. */
+function blur(h: Float32Array, width: number, height: number) {
+  const k = [1 / 16, 4 / 16, 6 / 16, 4 / 16, 1 / 16]
+  const tmp = new Float32Array(h.length)
+  const out = new Float32Array(h.length)
+  const clamp = (v: number, max: number) => (v < 0 ? 0 : v > max ? max : v)
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      let sum = 0
+      for (let j = -2; j <= 2; j++)
+        sum += k[j + 2] * h[y * width + clamp(x + j, width - 1)]
+      tmp[y * width + x] = sum
+    }
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      let sum = 0
+      for (let j = -2; j <= 2; j++)
+        sum += k[j + 2] * tmp[clamp(y + j, height - 1) * width + x]
+      out[y * width + x] = sum
+    }
+  return out
+}
+
+/**
+ * Per-vertex normals taken from the (lightly blurred) full-resolution height
+ * raster rather than from the simplified mesh triangles.
+ *
+ * Mesh triangles are large and can straddle the coast, which made shading
+ * blotchy, tilted the flat water near shore, and left visible seams between
+ * tiles. The raster gives the same normal on both sides of a tile edge and an
+ * exactly-up normal on water.
+ *
+ * deck.gl reads normals as metric east/north/up vectors.
+ */
+function addRasterNormals(
+  mesh: TerrainMesh,
+  rawHeights: Float32Array,
+  width: number,
+  height: number,
+  [minX, minY, maxX, maxY]: number[]
+) {
+  const uv = mesh.attributes.TEXCOORD_0.value
+  const vertexCount = uv.length / 2
+  const h = blur(rawHeights, width, height)
+
+  // Metres per pixel (x/y are web-mercator common units, 512 per world)
+  const yMid = (minY + maxY) / 2
   const lat =
     2 * Math.atan(Math.exp((yMid / 512) * 2 * Math.PI - Math.PI)) - Math.PI / 2
   const metersPerUnit = (40075016.686 * Math.cos(lat)) / 512
+  const pxX = ((maxX - minX) / width) * metersPerUnit
+  const pxY = ((maxY - minY) / height) * metersPerUnit
 
-  const normals = new Float32Array(pos.length)
-  for (let t = 0; t < idx.length; t += 3) {
-    const a = idx[t] * 3
-    const b = idx[t + 1] * 3
-    const c = idx[t + 2] * 3
-    const ux = (pos[b] - pos[a]) * metersPerUnit
-    const uy = (pos[b + 1] - pos[a + 1]) * metersPerUnit
-    const uz = pos[b + 2] - pos[a + 2]
-    const vx = (pos[c] - pos[a]) * metersPerUnit
-    const vy = (pos[c + 1] - pos[a + 1]) * metersPerUnit
-    const vz = pos[c + 2] - pos[a + 2]
-    // cross(u, v), oriented upward; its length weights by triangle area
-    let nx = uy * vz - uz * vy
-    let ny = uz * vx - ux * vz
-    let nz = ux * vy - uy * vx
-    if (nz < 0) {
-      nx = -nx
-      ny = -ny
-      nz = -nz
-    }
-    for (const v of [a, b, c]) {
-      normals[v] += nx
-      normals[v + 1] += ny
-      normals[v + 2] += nz
-    }
-  }
-  for (let i = 0; i < normals.length; i += 3) {
-    const len = Math.hypot(normals[i], normals[i + 1], normals[i + 2])
-    if (!len) {
-      normals[i + 2] = 1 // vertex not used by any triangle
-      continue
-    }
-    normals[i] /= len
-    normals[i + 1] /= len
-    normals[i + 2] /= len
+  const at = (x: number, y: number) =>
+    h[
+      Math.min(height - 1, Math.max(0, y)) * width +
+        Math.min(width - 1, Math.max(0, x))
+    ]
+
+  const normals = new Float32Array(vertexCount * 3)
+  for (let i = 0; i < vertexCount; i++) {
+    const x = Math.round(uv[i * 2] * width)
+    const y = Math.round(uv[i * 2 + 1] * height)
+    // Gradient of the exaggerated surface; image y points south
+    const dzdx =
+      ((at(x + 1, y) - at(x - 1, y)) / (2 * pxX)) * TERRAIN_EXAGGERATION
+    const dzdy =
+      ((at(x, y - 1) - at(x, y + 1)) / (2 * pxY)) * TERRAIN_EXAGGERATION
+    const len = Math.hypot(dzdx, dzdy, 1)
+    normals[i * 3] = -dzdx / len
+    normals[i * 3 + 1] = -dzdy / len
+    normals[i * 3 + 2] = 1 / len
   }
   mesh.attributes.NORMAL = { value: normals, size: 3 }
 }

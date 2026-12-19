@@ -258,6 +258,11 @@ function DrifterMap({
     const trackAlpha = (id: number) =>
       selected.has(id) ? 255 : 0.3 * 255
     const trackColor = isDark ? TRACK_DARK : TRACK_LIGHT
+    const highlightedTrackColor = (d: Track) =>
+      withAlpha(trackColor, trackAlpha(d.id))
+    const backgroundTrackColor = isDark
+      ? BACKGROUND_TRACK_DARK
+      : BACKGROUND_TRACK_LIGHT
 
     const drifterColor = (index: number): RGBA => {
       if (selected.has(index)) return DRIFTER_ACTIVE
@@ -267,54 +272,55 @@ function DrifterMap({
     const colorTriggers = [selected, hovered?.id, isDark]
 
     return [
+      // Tracks are solid lines, or, when paused and zoomed in, "marching
+      // ants": dashes in the track's own colour with transparent gaps.
       showAllLines &&
-        new PathLayer({
-          id: "background-tracks",
-          data: backgroundData,
-          _pathType: "open",
-          positionFormat: "XY",
-          getColor: isDark ? BACKGROUND_TRACK_DARK : BACKGROUND_TRACK_LIGHT,
-          getWidth: width,
-          widthUnits: "pixels",
-        }),
-      showAllLines &&
-        antsActive &&
-        antsLayer({
-          id: "background-tracks-ants",
-          data: backgroundData,
-          _pathType: "open",
-          positionFormat: "XY",
-          getColor: [255, 255, 255, 77],
-          getWidth: width,
-          widthUnits: "pixels",
-          dashOffset: antsOffsetM,
-          dashPeriod: antsPeriodM,
-        }),
+        (antsActive
+          ? antsLayer({
+              id: "background-tracks-ants",
+              data: backgroundData,
+              _pathType: "open",
+              positionFormat: "XY",
+              getColor: backgroundTrackColor,
+              getWidth: width,
+              widthUnits: "pixels",
+              dashOffset: antsOffsetM,
+              dashPeriod: antsPeriodM,
+            })
+          : new PathLayer({
+              id: "background-tracks",
+              data: backgroundData,
+              _pathType: "open",
+              positionFormat: "XY",
+              getColor: backgroundTrackColor,
+              getWidth: width,
+              widthUnits: "pixels",
+            })),
 
-      new PathLayer<Track>({
-        id: "highlighted-tracks",
-        data: highlighted,
-        positionFormat: "XY",
-        getPath: (d) => d.path as unknown as number[],
-        getColor: (d) => withAlpha(trackColor, trackAlpha(d.id)),
-        getWidth: width,
-        widthUnits: "pixels",
-        updateTriggers: { getColor: [selected, isDark] },
-      }),
-      antsActive &&
-        antsLayer<Track>({
-          id: "highlighted-tracks-ants",
-          data: highlighted,
-          positionFormat: "XY",
-          getPath: (d) => d.path as unknown as number[],
-          getTimestamps: (d) => d.distances,
-          getColor: (d) => [255, 255, 255, trackAlpha(d.id)],
-          getWidth: width,
-          widthUnits: "pixels",
-          dashOffset: antsOffsetM,
-          dashPeriod: antsPeriodM,
-          updateTriggers: { getColor: [selected] },
-        }),
+      antsActive
+        ? antsLayer<Track>({
+            id: "highlighted-tracks-ants",
+            data: highlighted,
+            positionFormat: "XY",
+            getPath: (d) => d.path as unknown as number[],
+            getTimestamps: (d) => d.distances,
+            getColor: highlightedTrackColor,
+            getWidth: width,
+            widthUnits: "pixels",
+            dashOffset: antsOffsetM,
+            dashPeriod: antsPeriodM,
+            updateTriggers: { getColor: [selected, isDark] },
+          })
+        : new PathLayer<Track>({
+            id: "highlighted-tracks",
+            data: highlighted,
+            positionFormat: "XY",
+            getPath: (d) => d.path as unknown as number[],
+            getColor: highlightedTrackColor,
+            getWidth: width,
+            widthUnits: "pixels",
+            updateTriggers: { getColor: [selected, isDark] },
+          }),
       // Ring marking where each highlighted track starts
       new ScatterplotLayer<Track>({
         id: "track-starts",
@@ -324,7 +330,7 @@ function DrifterMap({
         radiusUnits: "pixels",
         filled: false,
         stroked: true,
-        getLineColor: (d) => withAlpha(trackColor, trackAlpha(d.id)),
+        getLineColor: highlightedTrackColor,
         getLineWidth: width,
         lineWidthUnits: "pixels",
         updateTriggers: { getLineColor: [selected, isDark] },

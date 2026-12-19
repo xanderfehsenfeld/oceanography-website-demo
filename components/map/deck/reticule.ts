@@ -105,33 +105,37 @@ export function reticuleLayers(
     : [0x55, 0x55, 0x55, 255]
   const miles = r / METERS_PER_MILE
 
+  // The labels lie flat on the ground like the circle and crosshair, so they
+  // tilt with the map instead of facing the screen. They're sized in metres:
+  // the radius is RETICULE_SCREEN_RADIUS_PX on screen at the centre, so one
+  // screen pixel there is this many metres.
+  const metersPerPx = r / RETICULE_SCREEN_RADIUS_PX
+  const gap = 4 * metersPerPx
+
   const labels = [
     {
-      // latitude, on the left arm, above the line
-      position: offsetMeters(centre, -extend * 0.7, 0),
+      // latitude, on the left arm, just above (north of) the line
+      position: offsetMeters(centre, -extend * 0.7, gap),
       text: fmtLat(reticule.latitude),
       angle: 0,
       anchor: "middle" as const,
       baseline: "bottom" as const,
-      offset: [0, -4] as [number, number],
     },
     {
-      // longitude, on the bottom arm, reading bottom-to-top
-      position: offsetMeters(centre, 0, -extend * 0.7),
+      // longitude, on the bottom arm, reading bottom-to-top, west of the line
+      position: offsetMeters(centre, -gap, -extend * 0.7),
       text: fmtLng(reticule.longitude),
       angle: 90,
       anchor: "middle" as const,
       baseline: "bottom" as const,
-      offset: [-4, 0] as [number, number],
     },
     {
       // distance scale, just outside the circle on the right
-      position: offsetMeters(centre, r, 0),
+      position: offsetMeters(centre, r + 1.5 * gap, 0),
       text: fmtDistance(miles),
       angle: 0,
       anchor: "start" as const,
       baseline: "center" as const,
-      offset: [6, 0] as [number, number],
     },
   ]
 
@@ -171,9 +175,11 @@ export function reticuleLayers(
       getAngle: (d) => d.angle,
       getTextAnchor: (d) => d.anchor,
       getAlignmentBaseline: (d) => d.baseline,
-      getPixelOffset: (d) => d.offset,
       getColor: textColor,
-      getSize: 11,
+      billboard: false,
+      sizeUnits: "meters",
+      getSize: 11 * metersPerPx,
+      updateTriggers: { getSize: metersPerPx },
       fontFamily: "Arial, Helvetica, sans-serif",
       parameters: ON_TOP,
     }),
