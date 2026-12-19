@@ -102,6 +102,14 @@ export const Documents: Paths[] = [
         href: "/drifters/custom",
       },
       {
+        title: "Marine Heatwaves: SST Anomalies",
+        href: "/ocean/heatwaves",
+      },
+      {
+        title: "Daily Ocean Surface Explorer",
+        href: "/ocean/surface",
+      },
+      {
         title: "Observation Viewer",
         href: "/observationsviewer",
       },
