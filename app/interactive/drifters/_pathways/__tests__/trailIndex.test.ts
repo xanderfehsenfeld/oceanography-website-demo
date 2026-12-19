@@ -1,0 +1,93 @@
+import L from "leaflet"
+import { describe, expect, test } from "vitest"
+
+import { IPoints } from "../../../fetchData"
+import {
+  buildTrailIndex,
+  pathEndFrame,
+  projectToLayer,
+  PROJECTION_ZOOM,
+  queryDriftersAt,
+} from "../trailIndex"
+
+/** Build frames from per-drifter [lat, lng] tracks (all tracks same length). */
+const toPoints = (tracks: [number, number][][]): IPoints[] =>
+  tracks[0].map((_, f) => ({
+    type: "FeatureCollection",
+    features: tracks.map((track, id) => {
+      const [latitude, longitude] = track[f]
+      return {
+        type: "Feature",
+        properties: { latitude, longitude, id: id.toString() },
+        geometry: { type: "Point", coordinates: [longitude, latitude] },
+      }
+    }),
+  }))
+
+describe("projectToLayer", () => {
+  test("matches Leaflet's EPSG:3857 projection at the overlay zoom", () => {
+    for (const [lat, lng] of [
+      [48, -123],
+      [46.725, -124.05],
+      [47.6062, -122.3321],
+    ]) {
+      const expected = L.CRS.EPSG3857.latLngToPoint(
+        L.latLng(lat, lng),
+        PROJECTION_ZOOM
+      )
+      const actual = projectToLayer(lat, lng)
+      expect(actual.x).toBeCloseTo(expected.x, 6)
+      expect(actual.y).toBeCloseTo(expected.y, 6)
+    }
+  })
+})
+
+describe("queryDriftersAt", () => {
+  // Drifters 0 and 1 cross paths: 0 sits at A at frame 0, 1 reaches A at frame 3.
+  // Drifter 2 stays far away.
+  const A: [number, number] = [48.0, -123.0]
+  const points = toPoints([
+    [A, [48.0, -122.99], [48.0, -122.98], [48.0, -122.97]],
+    [[48.001, -123.03], [48.001, -123.02], [48.001, -123.01], [48.001, -123.0]],
+    [[47.5, -123.0], [47.5, -122.99], [47.5, -122.98], [47.5, -122.97]],
+  ])
+  const index = buildTrailIndex(points)
+  const a = projectToLayer(...A)
+
+  test("only matches drifters at the point at the given frame", () => {
+    expect(queryDriftersAt(index, 0, a.x, a.y, 10).map((h) => h.id)).toEqual([0])
+    expect(queryDriftersAt(index, 3, a.x, a.y, 10).map((h) => h.id)).toEqual([1])
+    expect(queryDriftersAt(index, 1, a.x, a.y, 10)).toEqual([])
+  })
+
+  test("sorts nearest first and respects maxHits", () => {
+    const hits = queryDriftersAt(index, 0, a.x, a.y, 100)
+    expect(hits.map((h) => h.id)).toEqual([0, 1])
+    expect(queryDriftersAt(index, 0, a.x, a.y, 100, 1).map((h) => h.id)).toEqual([0])
+    // Float32 storage at ~300k layer units: sub-unit error is expected
+    expect(hits[0].distance).toBeLessThan(0.05)
+  })
+
+  test("returns nothing for out-of-range frames or empty data", () => {
+    expect(queryDriftersAt(index, -1, a.x, a.y, 10)).toEqual([])
+    expect(queryDriftersAt(index, 4, a.x, a.y, 10)).toEqual([])
+    expect(queryDriftersAt(buildTrailIndex([]), 0, 0, 0, 10)).toEqual([])
+  })
+})
+
+describe("pathEndFrame", () => {
+  const index = { frameCount: 721 }
+
+  test("adds the duration to the start frame", () => {
+    expect(pathEndFrame(index, 100, 240)).toBe(340)
+  })
+
+  test("is clipped at the end of the forecast", () => {
+    expect(pathEndFrame(index, 600, 240)).toBe(720)
+  })
+
+  test("treats a zero or negative duration as no movement", () => {
+    expect(pathEndFrame(index, 100, 0)).toBe(100)
+    expect(pathEndFrame(index, 100, -5)).toBe(100)
+  })
+})

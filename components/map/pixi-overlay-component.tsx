@@ -34,6 +34,7 @@ import {
   getDistanceInMiles,
   getReticuleRadiusInMiles,
   pixelToLatLng,
+  reticuleRadiusPx,
 } from "./map-utils"
 import { Drifter } from "./sprites/drifter"
 import { DASH_PATTERN, DrifterPath } from "./sprites/line"
@@ -611,10 +612,14 @@ const PixiOverlayComponent = ({
         // updateCircleLocations(1)
 
         updateLineBoldness(scale, zoom)
-
-        const reticuleScale = 1 / scale / 5
-        reticule.current?.scale.set(reticuleScale)
       }
+
+      // Size the reticule relative to the visible map, so it stays in
+      // proportion when the map is resized (e.g. entering fullscreen)
+      const { x: mapWidth, y: mapHeight } = map.getSize()
+      const radiusPx = reticuleRadiusPx(mapWidth, mapHeight)
+      reticule.current?.scale.set(radiusPx / RETICULE_BASE_RADIUS / scale)
+
       firstDraw = false
       prevZoom = zoom
 

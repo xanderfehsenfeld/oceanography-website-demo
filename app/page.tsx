@@ -118,8 +118,20 @@ export default function Home() {
           <Card
             variant="small"
             className="bg-sky-200 dark:bg-teal-800"
+            href="/interactive/drifters/pugetsoundpathways"
+            title="Drifter Pathways: Puget Sound"
+          />
+          <Card
+            variant="small"
+            className="bg-sky-200 dark:bg-teal-800"
             href="/interactive/drifters/willapaandgrays"
             title="Drifters: Willapa &amp; Grays"
+          />
+          <Card
+            variant="small"
+            className="bg-sky-200 dark:bg-teal-800"
+            href="/interactive/drifters/willapaandgrayspathways"
+            title="Drifter Pathways: Willapa &amp; Grays"
           />
           <Card
             variant="small"

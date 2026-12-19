@@ -16,6 +16,23 @@ export function pixelToLatLng(
   return { lat: latlng.lat, lng: latlng.lng }
 }
 
+/** Reticule radius as a fraction of the map's shorter side */
+export const RETICULE_SIZE_FRACTION = 0.2
+/** Never smaller than this, so it stays usable on small screens */
+export const RETICULE_MIN_RADIUS_PX = 50
+
+/**
+ * On-screen reticule radius in pixels for a map of the given size: a fixed
+ * fraction of the map's shorter side, so the selection area stays in
+ * proportion to the view (e.g. larger in fullscreen).
+ */
+export function reticuleRadiusPx(mapWidth: number, mapHeight: number): number {
+  return Math.max(
+    RETICULE_MIN_RADIUS_PX,
+    Math.min(mapWidth, mapHeight) * RETICULE_SIZE_FRACTION
+  )
+}
+
 /**
  * Given a reticule's PIXI pixel centre and its pixel radius (scale * 500, the
  * base circle radius used in Reticule), return the radius in miles.
