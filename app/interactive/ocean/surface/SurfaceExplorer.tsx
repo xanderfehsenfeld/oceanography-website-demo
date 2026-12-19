@@ -35,7 +35,7 @@ import PanelButton from "../_shared/PanelButton"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins"
 import { useOcean } from "../_shared/useOcean"
-import { loadSurfaceDay, useSurfaceDay } from "./useSurfaceDay"
+import { prefetchSurfaceDay, useSurfaceDay } from "./useSurfaceDay"
 import {
   SURFACE_VARIABLES,
   variableById,
@@ -45,8 +45,9 @@ import {
 const DAY_MS = 864e5
 /** Opens on a summer day in the Blob years, with the Columbia plume and upwelling visible. */
 const INITIAL_DATE = "2015-08-15"
-const PLAY_DELAY_MS = 350
-const PREFETCH_DAYS = 3
+/** Shortest time a day stays on screen during playback (~12 days a second) */
+const PLAY_DELAY_MS = 80
+const PREFETCH_DAYS = 8
 
 type Window = "all" | "year" | "season"
 
@@ -127,13 +128,8 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
 
   const range = ranges[variableId] ?? variable.range
   const scale = useMemo(
-    () =>
-      makeColorScale(
-        sequential(variable.ramp, mapIsDark),
-        range,
-        variable.transform
-      ),
-    [variable, range, mapIsDark]
+    () => makeColorScale(sequential(variable.ramp), range, variable.transform),
+    [variable, range]
   )
 
   // Fetch around the day on screen once it has loaded: further ahead during
@@ -143,8 +139,7 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
     const ahead = playing ? PREFETCH_DAYS : 1
     for (let i = playing ? 1 : -1; i <= ahead; i++) {
       const d = day + i * stepDays
-      if (i !== 0 && d >= 0 && d < dayCount)
-        void loadSurfaceDay(variableId, d).catch(() => undefined)
+      if (i !== 0 && d >= 0 && d < dayCount) prefetchSurfaceDay(variableId, d)
     }
   }, [playing, isLoading, day, stepDays, dayCount, variableId])
 
@@ -312,7 +307,7 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
                 <input
                   type="date"
                   aria-label="Date"
-                  className="rounded border border-white/20 bg-transparent px-1 text-sm [color-scheme:dark]"
+                  className="h-7 rounded border border-white/20 bg-transparent px-1 text-sm [color-scheme:dark]"
                   min={isoDate(start)}
                   max={isoDate(start + (dayCount - 1) * DAY_MS)}
                   value={isoDate(start + day * DAY_MS)}
@@ -350,17 +345,29 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
                   >
                     <FaChevronRight />
                   </PanelButton>
-                  <SegmentedControl.Root
-                    size="1"
-                    value={String(stepDays)}
-                    onValueChange={(v) => setStepDays(Number(v))}
+                  <div
+                    role="group"
                     aria-label="Step size"
+                    className="ml-1 flex overflow-hidden rounded"
                   >
-                    <SegmentedControl.Item value="1">Day</SegmentedControl.Item>
-                    <SegmentedControl.Item value="7">
-                      Week
-                    </SegmentedControl.Item>
-                  </SegmentedControl.Root>
+                    {[
+                      { days: 1, label: "Day" },
+                      { days: 7, label: "Week" },
+                    ].map((option) => (
+                      <PanelButton
+                        key={option.days}
+                        aria-pressed={stepDays === option.days}
+                        onClick={() => setStepDays(option.days)}
+                        className={`rounded-none ${
+                          stepDays === option.days
+                            ? "bg-white! font-semibold text-black! hover:bg-white!"
+                            : ""
+                        }`}
+                      >
+                        {option.label}
+                      </PanelButton>
+                    ))}
+                  </div>
                 </div>
               </div>
               <TimelineStrip

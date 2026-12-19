@@ -134,13 +134,13 @@ export default function HeatwaveExplorer({
   const mapScale = useMemo(
     () =>
       view === "anomaly"
-        ? makeColorScale(divergingBlueRed(isDark), ANOMALY_RANGE)
-        : makeColorScale(sequential("oranges", isDark), TEMPERATURE_RANGE),
-    [view, isDark]
+        ? makeColorScale(divergingBlueRed(), ANOMALY_RANGE)
+        : makeColorScale(sequential("oranges"), TEMPERATURE_RANGE),
+    [view]
   )
   const matrixScale = useMemo(
-    () => makeColorScale(divergingBlueRed(isDark), ANOMALY_RANGE),
-    [isDark]
+    () => makeColorScale(divergingBlueRed(), ANOMALY_RANGE),
+    []
   )
 
   const hasData = useCallback(

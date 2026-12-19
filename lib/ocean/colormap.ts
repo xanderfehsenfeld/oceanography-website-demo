@@ -12,31 +12,25 @@ import {
 export type Interpolator = (t: number) => string
 
 /**
- * Anomalies are diverging: cool blue <-> warm red with a neutral grey
- * midpoint, so "no change" reads as nothing. The grey and the arm lightness
- * are stepped separately for light and dark map backgrounds.
+ * Colours don't follow the site's theme: a value has the same colour on the
+ * light and the dark map, so a screenshot or a remembered colour means the
+ * same thing either way. Only the controls around the map change.
  */
-export function divergingBlueRed(isDark: boolean): Interpolator {
-  const stops = isDark
-    ? [
-        "#9dc8f7",
-        "#338ced",
-        "#1757ac",
-        "#383838",
-        "#a12a2b",
-        "#eb6263",
-        "#f7b0ad",
-      ]
-    : [
-        "#0e3d7e",
-        "#2370cd",
-        "#84b9f3",
-        "#efefef",
-        "#f3a6a0",
-        "#d6393a",
-        "#7a1517",
-      ]
-  return piecewise(interpolateLab, stops)
+
+/**
+ * Anomalies are diverging: cool blue <-> warm red with a neutral light grey
+ * midpoint, so "no change" reads as nothing.
+ */
+export function divergingBlueRed(): Interpolator {
+  return piecewise(interpolateLab, [
+    "#0e3d7e",
+    "#2370cd",
+    "#84b9f3",
+    "#efefef",
+    "#f3a6a0",
+    "#d6393a",
+    "#7a1517",
+  ])
 }
 
 const SEQUENTIAL = {
@@ -50,16 +44,12 @@ const SEQUENTIAL = {
 export type SequentialName = keyof typeof SEQUENTIAL
 
 /**
- * Magnitudes use one hue, light -> dark. On a dark map the ramp is flipped so
- * larger values still stand out more from the background. The palest and
- * darkest ends are trimmed so low values stay visible against either map.
+ * Magnitudes use one hue, light -> dark. The palest and darkest ends are
+ * trimmed so low and high values stay visible against either map.
  */
-export function sequential(
-  name: SequentialName,
-  isDark: boolean
-): Interpolator {
+export function sequential(name: SequentialName): Interpolator {
   const base = SEQUENTIAL[name]
-  return (t: number) => base(isDark ? 0.95 - t * 0.8 : 0.12 + t * 0.83)
+  return (t: number) => base(0.12 + t * 0.83)
 }
 
 export interface ColorScale {
