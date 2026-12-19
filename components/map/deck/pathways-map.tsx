@@ -324,10 +324,13 @@ export default function PathwaysMap({
             getFillColor: [...colors.head, 230],
             updateTriggers: { getPosition: headFrame },
           }),
-          // Above the data: it shows the area the paths were picked from
-          ...reticuleLayers(isInteracting ? null : reticule, isDark),
         ]
       }}
+      // Above the data, and over land too: it shows the area the paths
+      // were picked from
+      overlayLayers={({ isDark }) =>
+        reticuleLayers(isInteracting ? null : reticule, isDark)
+      }
       overlay={
         textBox && textBoxContent
           ? ({ viewport }) => (

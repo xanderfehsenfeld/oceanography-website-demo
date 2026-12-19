@@ -262,7 +262,7 @@ function DrifterMap({
 
   // ── layers ────────────────────────────────────────────────────────────────
   const layers = ({ isDark, viewState }: DeckMapRenderContext) => {
-    if (!drifterCount || !positions) return reticuleLayers(reticule, isDark)
+    if (!drifterCount || !positions) return []
 
     const width = trackWidthPx(toSiteZoom(viewState.zoom))
     const mpp = metersPerPixel(viewState.zoom, viewState.latitude)
@@ -357,8 +357,6 @@ function DrifterMap({
         updateTriggers: { getLineColor: [selected, isDark] },
       }),
 
-      ...reticuleLayers(isInteracting ? null : reticule, isDark),
-
       new ScatterplotLayer({
         id: "drifters",
         parameters: SEA_LEVEL_OVERLAY,
@@ -394,6 +392,10 @@ function DrifterMap({
       initialLong={initialLong}
       zoom={zoom}
       layers={layers}
+      // Map furniture, not data: shown over land too, and above the data
+      overlayLayers={({ isDark }) =>
+        reticuleLayers(isInteracting ? null : reticule, isDark)
+      }
       onHover={onHover}
       onClick={onClick}
       onInteractingChange={onInteractingChange}

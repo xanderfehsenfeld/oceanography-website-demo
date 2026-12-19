@@ -2,7 +2,7 @@ import { Layer } from "@deck.gl/core"
 import { describe, expect, test } from "vitest"
 
 import { basemapColors, basemapLayers } from "../basemap"
-import { RecolorableTerrainLayer } from "../terrain"
+import { TerrainTilesLayer } from "../terrain"
 
 /**
  * deck.gl keeps tiles (and the layers drawn for them) cached, so a colour
@@ -15,28 +15,28 @@ const triggersOf = (layer: Layer) =>
   (layer.props as unknown as { updateTriggers: Triggers }).updateTriggers
 
 /** The tile layer a terrain layer would draw, without a WebGL context. */
-function terrainTileLayer(isDark: boolean) {
-  const terrain = new RecolorableTerrainLayer({
+function terrainTileLayer(isDark: boolean, mode: "legacy" | "v2" = "legacy") {
+  const colors = basemapColors(isDark)
+  const terrain = new TerrainTilesLayer({
     id: "terrain",
     elevationData: "https://example.com/{z}/{x}/{y}.png",
-    color: basemapColors(isDark).background.slice(0, 3) as [
-      number,
-      number,
-      number,
-    ],
+    mode,
+    color: colors.background.slice(0, 3) as [number, number, number],
+    coastColor: colors.coastline,
+    seaMaskId: "sea",
+    detailZoom: 9,
   })
-  terrain.state = { isTiled: true }
-  terrain.context = { viewport: { projectionMode: 1 } } as never
-  return terrain.renderLayers() as Layer
+  terrain.state = {}
+  return terrain.renderLayers()
 }
 
 describe("theme-dependent map layers", () => {
-  test("terrain colour is an update trigger for the cached tile meshes", () => {
+  test("terrain colours are update triggers for the cached tile meshes", () => {
     const light = terrainTileLayer(false)
     const dark = terrainTileLayer(true)
     expect(light.id).toBe(dark.id)
     expect(triggersOf(light).renderSubLayers).toEqual(
-      basemapColors(false).background.slice(0, 3)
+      expect.arrayContaining(basemapColors(false).background.slice(0, 3))
     )
     expect(triggersOf(dark).renderSubLayers).not.toEqual(
       triggersOf(light).renderSubLayers
@@ -44,6 +44,12 @@ describe("theme-dependent map layers", () => {
     // the trigger that reloads tiles must be untouched, so a theme switch
     // re-colours the meshes without fetching or meshing them again
     expect(triggersOf(dark).getTileData).toEqual(triggersOf(light).getTileData)
+  })
+
+  test("tiles are loaded again when the manifest arrives, and only then", () => {
+    expect(triggersOf(terrainTileLayer(false, "v2")).getTileData).not.toEqual(
+      triggersOf(terrainTileLayer(false, "legacy")).getTileData
+    )
   })
 
   test("every basemap colour accessor has a trigger that changes with the theme", () => {
@@ -70,5 +76,23 @@ describe("theme-dependent map layers", () => {
         )
       }
     })
+  })
+
+  test("the draped sea fill is redrawn when the terrain takes the sea over", () => {
+    const water = (seaDrawnByTerrain: boolean) =>
+      basemapLayers(false, 10, seaDrawnByTerrain).find(
+        (layer) => layer.id === "basemap-water"
+      )!
+    expect(triggersOf(water(true)).getFillColor).not.toEqual(
+      triggersOf(water(false)).getFillColor
+    )
+    const fill = (seaDrawnByTerrain: boolean, cls: string) =>
+      (water(seaDrawnByTerrain).props.getFillColor as (f: unknown) => number[])({
+        properties: { class: cls },
+      })
+    // the sea is the water surface under the terrain; lakes stay draped
+    expect(fill(true, "ocean")[3]).toBe(0)
+    expect(fill(true, "lake")[3]).toBe(255)
+    expect(fill(false, "ocean")[3]).toBe(255)
   })
 })

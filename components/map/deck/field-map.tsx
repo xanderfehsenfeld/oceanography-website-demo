@@ -2,7 +2,7 @@
 
 import { ReactNode, useState } from "react"
 import type { PickingInfo, Viewport } from "@deck.gl/core"
-import { MaskExtension, PathStyleExtension } from "@deck.gl/extensions"
+import { PathStyleExtension } from "@deck.gl/extensions"
 import { PathLayer } from "@deck.gl/layers"
 
 import type { ColorScale } from "@/lib/ocean/colormap"
@@ -11,7 +11,6 @@ import type { Box } from "@/lib/ocean/types"
 
 import DeckMap, { SEA_LEVEL_OVERLAY } from "./deck-map"
 import { fieldLayer } from "./field-layer"
-import { waterMaskLayer } from "./water-mask"
 
 export interface MapPin {
   id: number
@@ -52,8 +51,6 @@ export interface FieldMapProps {
 
 const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
 const dashed = [new PathStyleExtension({ dash: true })]
-const WATER_MASK_ID = "ocean-water-mask"
-const maskedByWater = [new MaskExtension()]
 /** A pin has to move this far (px) to count as a drag rather than a click. */
 const DRAG_THRESHOLD_PX = 3
 
@@ -176,16 +173,9 @@ function FieldMap({
           onViewChange({ west, south, east, north })
         })
       }
-      layers={({ isDark }) => [
-        // The field is only drawn where the basemap has water, so land is
+      layers={() => [
+        // DeckMap draws this only where the basemap has water, so land is
         // never painted over and the coastline is the basemap's own.
-        grid &&
-          waterMaskLayer(WATER_MASK_ID, [
-            grid.bounds.west,
-            grid.bounds.south,
-            grid.bounds.east,
-            grid.bounds.north,
-          ]),
         grid &&
           fieldLayer({
             id: "ocean-field",
@@ -193,12 +183,12 @@ function FieldMap({
             values,
             scale,
             opacity: 0.92,
-            extensions: maskedByWater,
-            maskId: WATER_MASK_ID,
             // Also tested against the terrain's depth, so in the 3D view
             // hills in front of the water hide it
             parameters: SEA_LEVEL_OVERLAY,
           } as never),
+      ]}
+      overlayLayers={({ isDark }) => [
         regionBox &&
           new PathLayer<Box>({
             id: "region-outline",

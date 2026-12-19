@@ -21,6 +21,7 @@ import {
   Viewport,
   WebMercatorViewport,
 } from "@deck.gl/core"
+import { SolidPolygonLayer } from "@deck.gl/layers"
 import DeckGL, { DeckGLRef } from "@deck.gl/react"
 import { useTheme } from "next-themes"
 import { LuBox, LuCompass } from "react-icons/lu"
@@ -35,13 +36,10 @@ import { Button } from "@/components/ui/button"
 
 import { Attribution } from "../attribution"
 import MapScale, { MapBounds } from "../map-scale"
-import { basemapColors, basemapLayers } from "./basemap"
-import {
-  ELEVATION_DECODER,
-  ELEVATION_SOURCE,
-  RecolorableTerrainLayer,
-  terrainFetch,
-} from "./terrain"
+import { BASEMAP_TILES, basemapColors, basemapLayers } from "./basemap"
+import { ELEVATION_SOURCE, LOW_GROUND_Z, TerrainTilesLayer } from "./terrain"
+import { useTerrainMode } from "./use-terrain-mode"
+import { stackLayers, waterMaskLayer } from "./water-mask"
 
 export const MAX_BOUNDS = {
   north: 51.67131229155612,
@@ -77,6 +75,26 @@ const PICKING_RADIUS = 2
 const HOVER_REFRESH_MS = 250
 
 const MAP_VIEW = new MapView({ id: "map", repeat: false })
+
+/** Mask of the basemap's sea: the terrain is cut out along it */
+const SEA_MASK_ID = "sea-mask"
+/** Mask of all the basemap's water: data layers are clipped to it */
+export const WATER_MASK_ID = "water-mask"
+/**
+ * Height of the flat water surface under the terrain, in the mesh's
+ * (exaggerated) metres: a little under the low ground, which must stay
+ * above it where the basemap has land.
+ */
+const WATER_SURFACE_Z = LOW_GROUND_Z - 2
+const [TILES_WEST, TILES_SOUTH, TILES_EAST, TILES_NORTH] = BASEMAP_TILES.bounds
+const WATER_SURFACE = [
+  [
+    [TILES_WEST, TILES_SOUTH, WATER_SURFACE_Z],
+    [TILES_EAST, TILES_SOUTH, WATER_SURFACE_Z],
+    [TILES_EAST, TILES_NORTH, WATER_SURFACE_Z],
+    [TILES_WEST, TILES_NORTH, WATER_SURFACE_Z],
+  ],
+]
 
 // Hillshade lighting: brightness = ambient + sun * cos(angle to sun).
 // `flat` is the brightness of level ground. Light mode's land colour is
@@ -125,8 +143,17 @@ export interface DeckMapProps {
   zoom: number
   /** Initial camera pitch in degrees (0 = straight down). */
   initialPitch?: number
-  /** Layers drawn on top of the terrain. */
+  /**
+   * Data layers, drawn on top of the terrain and only over water: each is
+   * clipped to the basemap's water, per pixel, so nothing is ever painted
+   * over land (see water-mask.ts).
+   */
   layers?: (context: DeckMapRenderContext) => LayersList
+  /**
+   * Layers drawn last and not clipped: map furniture such as the reticule,
+   * which shows over land too.
+   */
+  overlayLayers?: (context: DeckMapRenderContext) => LayersList
   onHover?: (info: PickingInfo) => void
   onClick?: (info: PickingInfo) => void
   /**
@@ -198,6 +225,7 @@ function DeckMap({
   zoom,
   initialPitch = DEFAULT_3D_PITCH,
   layers,
+  overlayLayers,
   onHover,
   onClick,
   hoverTarget = "none",
@@ -323,50 +351,86 @@ function DeckMap({
   }
 
   // ── layers ────────────────────────────────────────────────────────────────
+  const terrainMode = useTerrainMode().status
+  const colors = basemapColors(isDark)
+  const lighting = isDark ? LIGHTING.dark : LIGHTING.light
+
+  // True once the water polygons for the first view have loaded. Until
+  // then the map is drawn as it was before there were masks: the sea as a
+  // draped fill, the data unclipped.
+  const [hasWaterMasks, setHasWaterMasks] = useState(false)
+  // Made once: a new mask layer instance makes deck.gl render the mask again
+  const masks = useMemo(() => {
+    let loaded = 0
+    const onReady = () => {
+      if (++loaded === 2) setHasWaterMasks(true)
+    }
+    return [
+      waterMaskLayer(SEA_MASK_ID, "sea", onReady),
+      waterMaskLayer(WATER_MASK_ID, "all", onReady),
+    ]
+  }, [])
+
+  // The sea: one flat surface under the terrain, seen wherever the terrain
+  // is cut away. In the colour the draped, lit water fill had.
+  const waterSurface = useMemo(
+    () =>
+      new SolidPolygonLayer<number[][]>({
+        id: "water-surface",
+        data: WATER_SURFACE,
+        getPolygon: (ring) => ring as never,
+        getFillColor: colors.water
+          .slice(0, 3)
+          .map((c) => Math.round(c * lighting.flat)) as [number, number, number],
+        pickable: false,
+      }),
+    [colors, lighting]
+  )
+
+  // See needsSharperCover in terrain.ts
+  const detailZoom = Math.ceil(viewState.zoom + 0.5)
   const terrainLayer = useMemo(
     () =>
-      new RecolorableTerrainLayer({
+      new TerrainTilesLayer({
         id: "terrain",
-        minZoom: 0,
-        maxZoom: ELEVATION_SOURCE.maxZoom,
+        elevationData: ELEVATION_SOURCE.url,
+        mode: terrainMode,
         extent: [
           MAX_BOUNDS.west,
           MAX_BOUNDS.south,
           MAX_BOUNDS.east,
           MAX_BOUNDS.north,
         ],
-        strategy: "no-overlap",
-        elevationDecoder: ELEVATION_DECODER,
-        elevationData: ELEVATION_SOURCE.url,
-        meshMaxError: 3,
-        fetch: terrainFetch as never,
         // Draw the mesh in the land colour; the vector basemap is draped on it
         operation: "terrain+draw",
-        color: basemapColors(isDark).background.slice(0, 3) as [
-          number,
-          number,
-          number,
-        ],
+        color: colors.background.slice(0, 3) as [number, number, number],
+        coastColor: colors.coastline,
         material: TERRAIN_MATERIAL,
+        seaMaskId: SEA_MASK_ID,
+        detailZoom,
         // Must be pickable: deck.gl's draped-layer picking cover otherwise
         // yields "Picked non-existent layer" errors on every hover.
         pickable: true,
       }),
-    [isDark]
+    [colors, terrainMode, detailZoom]
   )
 
   const zoomBucket = viewState.zoom >= 10
   const basemap = useMemo(
-    () => basemapLayers(isDark, zoomBucket ? 10 : 0),
-    [isDark, zoomBucket]
+    () => basemapLayers(isDark, zoomBucket ? 10 : 0, hasWaterMasks),
+    [isDark, zoomBucket, hasWaterMasks]
   )
 
-  const effects = useMemo(
-    () => [makeLighting(isDark ? LIGHTING.dark : LIGHTING.light)],
-    [isDark]
-  )
+  const effects = useMemo(() => [makeLighting(lighting)], [lighting])
 
-  const extraLayers = layers?.({ isDark, viewState }) ?? []
+  const context = { isDark, viewState }
+  const allLayers = stackLayers({
+    masks,
+    base: [waterSurface, terrainLayer, ...basemap],
+    data: layers?.(context) ?? [],
+    overlay: overlayLayers?.(context) ?? [],
+    waterMaskId: hasWaterMasks ? WATER_MASK_ID : null,
+  })
 
   // ── hover ─────────────────────────────────────────────────────────────────
   const deckRef = useRef<DeckGLRef>(null)
@@ -456,7 +520,7 @@ function DeckMap({
             inertia: 300,
           }}
           effects={effects}
-          layers={[terrainLayer, ...basemap, ...extraLayers]}
+          layers={allLayers}
           onHover={handleHover}
           onClick={onClick}
           // The one place the map's cursor is decided, for every page
