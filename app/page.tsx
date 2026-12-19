@@ -142,6 +142,18 @@ export default function Home() {
           <Card
             variant="small"
             className="bg-sky-200 dark:bg-teal-800"
+            href="/interactive/ocean/heatwaves"
+            title="Marine Heatwaves: SST Anomalies"
+          />
+          <Card
+            variant="small"
+            className="bg-sky-200 dark:bg-teal-800"
+            href="/interactive/ocean/surface"
+            title="Daily Ocean Surface Explorer"
+          />
+          <Card
+            variant="small"
+            className="bg-sky-200 dark:bg-teal-800"
             href="/interactive/observationsviewer"
             title="Observation Viewer"
           />

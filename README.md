@@ -11,6 +11,10 @@ oceanography-website-demo is a [nextjs](https://nextjs.org/) app with some serve
 
 Each half's CI runs only when its own files change.
 
+The ocean data pipeline that prepares data for the Marine Heatwaves and Daily
+Ocean Surface Explorer pages also lives in the backend, in
+[`backend/oceanpipe/`](backend/oceanpipe/README.md).
+
 ---
 
 ## Quick Start
@@ -35,6 +39,77 @@ pnpm run start
 
 
 
+## Developing the website and backend together
+
+By default the website talks to the deployed backend, so `pnpm run dev` is all
+you need for front-end work. To work on both halves at once, run the backend
+locally and point the website at it.
+
+**1. Start the backend** (needs Docker):
+
+```bash
+cd backend
+cp .env.example .env        # first time only: local-only settings
+docker compose up --build   # database + API on http://localhost:8080
+```
+
+Or from the repository root: `pnpm run dev:backend`. Code changes in
+`backend/` reload automatically. More ways to run it (without Docker, against
+Cloud SQL) are in [backend/README.md](backend/README.md).
+
+**2. Start the website against it:**
+
+```bash
+pnpm run dev:local          # same as: BACKEND_URL=http://localhost:8080 pnpm run dev
+```
+
+`BACKEND_URL` decides where `/api/forecast/drifters/…` is proxied (see
+`next.config.mjs`). To make it stick, copy `.env.example` to `.env.local` and
+uncomment it there.
+
+**3. Check the two are talking:** open
+<http://localhost:3000/api/forecast/drifters/PS_tracks.json-PS_times.json>.
+The request shows up in the `docker compose` log, and the first one takes a
+few seconds while the backend fetches the forecast from LiveOcean.
+
+### Ocean data for the explorer pages
+
+The Marine Heatwaves and Daily Ocean Surface Explorer pages
+(`/interactive/ocean/…`) read data prepared by the pipeline in
+`backend/oceanpipe/`. By default they read what the `ocean-pipeline` Cloud
+Run job wrote to a public bucket, so the pages work without any setup.
+
+To try changes to the pipeline, run it on your machine (needs
+[uv](https://docs.astral.sh/uv/)) and point the site at its output:
+
+```bash
+pnpm run ocean:data         # ~17 min in total; writes public/data/ocean/ (git-ignored)
+NEXT_PUBLIC_OCEAN_DATA_BASE=/data/ocean pnpm run dev
+```
+
+When and how the pipeline runs in the cloud is described in
+[backend/oceanpipe/README.md](backend/oceanpipe/README.md). The daily maps
+themselves are read straight from the model output on `s3.kopah.uw.edu`,
+through the `/api/cas7/` proxy.
+
+### Environment variables
+
+| Variable | Default | What it does |
+|---|---|---|
+| `BACKEND_URL` | the deployed Cloud Run service | Backend that `/api/forecast/drifters/…` is proxied to |
+| `NEXT_PUBLIC_OCEAN_DATA_BASE` | the `oceanography-gis-ocean-data` bucket | Where the ocean pipeline's output is read from; `/data/ocean` for output generated locally |
+| `NEXT_PUBLIC_TERRAIN_TILES_URL` | self-hosted bare-earth tiles | Elevation tiles for the maps (`aws` for the AWS Terrain Tiles) |
+
+### Tests
+
+```bash
+pnpm run test -- --run                      # website unit tests (Vitest)
+cd backend && uv run python manage.py test  # backend tests (needs the database running)
+cd backend && uv run --group pipeline python -m unittest discover -s oceanpipe/tests
+```
+
+---
+
 ## Overview
 
 the Web app is built using the following:
@@ -42,7 +117,7 @@ the Web app is built using the following:
 * **Next.js** and **React** as the framework
 * **Tailwind CSS** to manage styling
 * **TypeScript**
-* **d3.js** and **leaflet.js** to render geographic data visualizations.
+* **deck.gl** for the maps and **d3.js** for the charts.
 * **remark-mdx** for handling markdown pages.
 
 ---

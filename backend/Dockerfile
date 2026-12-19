@@ -21,9 +21,11 @@ ENV UV_PYTHON_DOWNLOADS=never
 
 
 
-# Sync the project into a new environment, asserting the lockfile is up to date
+# Sync the project into a new environment, asserting the lockfile is up to date.
+# The `pipeline` group is for the ocean-pipeline Cloud Run job, which runs
+# oceanpipe/ from this same image.
 WORKDIR /app
-RUN uv sync --locked
+RUN uv sync --locked --group pipeline
 
 
 CMD [ "sh", "./entrypoint.sh"]

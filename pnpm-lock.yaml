@@ -32,6 +32,9 @@ importers:
       '@loaders.gl/images':
         specifier: ^4.5.5
         version: 4.5.5(@loaders.gl/core@4.5.5)
+      '@loaders.gl/mvt':
+        specifier: 4.5.5
+        version: 4.5.5(@loaders.gl/core@4.5.5)
       '@loaders.gl/terrain':
         specifier: ^4.4.3
         version: 4.5.5(@loaders.gl/core@4.5.5)
