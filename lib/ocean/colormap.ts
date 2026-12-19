@@ -4,6 +4,7 @@ import {
   interpolateLab,
   interpolateOrRd,
   interpolatePurples,
+  interpolateViridis,
   interpolateYlGnBu,
   piecewise,
   rgb,
@@ -57,6 +58,21 @@ export const reversed =
   (interpolate: Interpolator): Interpolator =>
   (t: number) =>
     interpolate(1 - t)
+
+/**
+ * For thin lines drawn straight on the basemap (current particles and
+ * arrows): viridis, running towards whichever end stands out from the map,
+ * so faster is brighter on the dark map and darker on the light one. This
+ * is the one place colours do follow the theme: a line a pixel or two wide
+ * has to contrast with the water behind it to be seen at all, and no
+ * single ramp does that on both maps. Lightness changes steadily along
+ * viridis, so the order reads without telling hues apart.
+ */
+export function lineRamp(onDark: boolean): Interpolator {
+  return onDark
+    ? (t: number) => interpolateViridis(0.32 + t * 0.68)
+    : (t: number) => interpolateViridis(0.78 - t * 0.78)
+}
 
 export interface ColorScale {
   domain: [number, number]

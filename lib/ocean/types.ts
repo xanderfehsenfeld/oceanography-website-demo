@@ -67,6 +67,34 @@ export interface HypoxiaManifest {
   areas: string
 }
 
+export interface CurrentsManifest {
+  title: string
+  model: string
+  /** units of the decoded components (m/s) */
+  units: string
+  /** which model layer: the last s_rho index is the surface */
+  layer: { index: number; s_rho: number }
+  start: { year: number; month: number }
+  monthCount: number
+  framesPerFile: number
+  /** order of the byte planes in a frame */
+  components: ["east", "north"]
+  /** bytes sit sqrt(|v| / max) of the way from `zero` to 0 or 2 * zero */
+  encoding: { scale: "signed-sqrt"; max: number; zero: number; noData: number }
+  files: string[]
+  /** the mean of each calendar month over the whole years of the record */
+  climatology: {
+    file: string
+    frames: number
+    years: number
+    meanSpeed: number[]
+  } | null
+  /** percentiles of speed over all water cells and months, m/s */
+  speed: { p50: number; p90: number; p99: number; max: number }
+  /** mean speed over all water cells, per month, m/s */
+  meanSpeed: number[]
+}
+
 export interface HypoxiaAreas {
   units: string
   thresholds: number[]

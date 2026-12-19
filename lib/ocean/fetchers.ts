@@ -4,6 +4,7 @@ import { buildGrid, type OceanGrid } from "./grid"
 import { decodeUint16, readFloat32 } from "./sections"
 import { loadChunkOffThread } from "./surface-decoder"
 import type {
+  CurrentsManifest,
   GridJson,
   HypoxiaAreas,
   HypoxiaManifest,
@@ -105,6 +106,26 @@ export const fetchHypoxiaDepth = () =>
   once("hypoxia-depth", async () => {
     const manifest = await fetchHypoxiaManifest()
     return fetchBinary(`hypoxia/${manifest.depth.file}`)
+  })
+
+// -------------------------------------------------------- surface currents
+
+export const fetchCurrentsManifest = () =>
+  fetchJson<CurrentsManifest>("currents/manifest.json")
+
+/** One year's 12 frames of surface current (east and north bytes). */
+export const fetchCurrentsYear = (fileIndex: number) =>
+  once(`currents-year/${fileIndex}`, async () => {
+    const manifest = await fetchCurrentsManifest()
+    return fetchBinary(`currents/${manifest.files[fileIndex]}`)
+  })
+
+/** The 12 climatological months of surface current. */
+export const fetchCurrentsClimatology = () =>
+  once("currents-climatology", async () => {
+    const manifest = await fetchCurrentsManifest()
+    if (!manifest.climatology) throw new Error("No climatology")
+    return fetchBinary(`currents/${manifest.climatology.file}`)
   })
 
 // ------------------------------------------------- water-column sections
@@ -258,6 +279,8 @@ export type OceanKey =
   | readonly ["ocean", "hypoxia-areas"]
   | readonly ["ocean", "hypoxia-year", number]
   | readonly ["ocean", "hypoxia-depth"]
+  | readonly ["ocean", "currents-manifest"]
+  | readonly ["ocean", "currents-climatology"]
   | readonly ["ocean", "sections-manifest"]
   | readonly ["ocean", "section-depths", string]
   | readonly ["ocean", "section-values", string, SectionVariable]
@@ -287,6 +310,10 @@ export function oceanFetcher(key: OceanKey): Promise<unknown> {
       return fetchHypoxiaYear(key[2])
     case "hypoxia-depth":
       return fetchHypoxiaDepth()
+    case "currents-manifest":
+      return fetchCurrentsManifest()
+    case "currents-climatology":
+      return fetchCurrentsClimatology()
     case "sections-manifest":
       return fetchSectionsManifest()
     case "section-depths":
