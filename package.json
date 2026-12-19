@@ -8,6 +8,7 @@
     "ocean:data": "cd backend && uv run --group pipeline python -m oceanpipe.sst_anomaly && uv run --group pipeline python -m oceanpipe.surface index && uv run --group pipeline python -m oceanpipe.surface series",
     "build": "next build",
     "search:index": "tsx scripts/search/build-index.ts",
+    "search:eval": "tsx scripts/search/eval.ts",
     "start": "next start",
     "test": "vitest",
     "lint": "eslint --quiet",

@@ -41,6 +41,9 @@ jobs:
       - name: Build the search index
         run: pnpm run search:index
 
+      - name: Score search against the evaluation set
+        run: pnpm run search:eval
+
       - name: Upload search index artifact
         uses: actions/upload-artifact@v4
         if: success()
