@@ -21,7 +21,6 @@ import {
   Viewport,
   WebMercatorViewport,
 } from "@deck.gl/core"
-import { TerrainLayer } from "@deck.gl/geo-layers"
 import DeckGL from "@deck.gl/react"
 import { useTheme } from "next-themes"
 import { LuBox, LuCompass } from "react-icons/lu"
@@ -40,6 +39,7 @@ import { basemapColors, basemapLayers } from "./basemap"
 import {
   ELEVATION_DECODER,
   ELEVATION_SOURCE,
+  RecolorableTerrainLayer,
   terrainFetch,
 } from "./terrain"
 
@@ -91,9 +91,14 @@ const makeLighting = ({ flat, sun }: { flat: number; sun: number }) =>
       direction: SUN_DIRECTION,
     }),
   })
+// Presets only: the effect itself is built per theme inside DeckMap. deck.gl
+// keeps the first LightingEffect it is given and copies later ones' lights
+// into it, so two long-lived instances swapped back and forth stop having
+// any effect after the first switch (the map kept the other theme's
+// lighting). A new instance on every theme change is always applied.
 const LIGHTING = {
-  light: makeLighting({ flat: 0.93, sun: 0.4 }),
-  dark: makeLighting({ flat: 1, sun: 0.55 }),
+  light: { flat: 0.93, sun: 0.4 },
+  dark: { flat: 1, sun: 0.55 },
 }
 const TERRAIN_MATERIAL = {
   ambient: 1,
@@ -257,7 +262,7 @@ function DeckMap({
   // ── layers ────────────────────────────────────────────────────────────────
   const terrainLayer = useMemo(
     () =>
-      new TerrainLayer({
+      new RecolorableTerrainLayer({
         id: "terrain",
         minZoom: 0,
         maxZoom: ELEVATION_SOURCE.maxZoom,
@@ -291,6 +296,11 @@ function DeckMap({
   const basemap = useMemo(
     () => basemapLayers(isDark, zoomBucket ? 10 : 0),
     [isDark, zoomBucket]
+  )
+
+  const effects = useMemo(
+    () => [makeLighting(isDark ? LIGHTING.dark : LIGHTING.light)],
+    [isDark]
   )
 
   const extraLayers = layers?.({ isDark, viewState }) ?? []
@@ -348,7 +358,7 @@ function DeckMap({
             doubleClickZoom: true,
             inertia: 300,
           }}
-          effects={[isDark ? LIGHTING.dark : LIGHTING.light]}
+          effects={effects}
           layers={[terrainLayer, ...basemap, ...extraLayers]}
           onHover={onHover}
           onClick={onClick}

@@ -1,4 +1,5 @@
-import { Layer } from "@deck.gl/core"
+import { Layer, LayersList } from "@deck.gl/core"
+import { TerrainLayer } from "@deck.gl/geo-layers"
 import { load } from "@loaders.gl/core"
 import { TerrainLoader } from "@loaders.gl/terrain"
 
@@ -356,4 +357,32 @@ export const terrainFetch = (url: string, args: FetchArgs) => {
     return loadClampedElevation(url, args.loadOptions || {}, args.signal)
   }
   return defaultFetch(url, args)
+}
+
+/**
+ * TerrainLayer whose `color` can change after tiles have loaded.
+ *
+ * deck.gl 9.4's TerrainLayer caches each tile's mesh sublayer and does not
+ * list `color` in the tile layer's update triggers, so a new colour never
+ * reaches tiles that are already loaded: after a theme switch the land kept
+ * the old theme's colour while the draped water changed. Adding the trigger
+ * makes the tile layer re-render its sublayers (meshes are kept, nothing is
+ * fetched again). Later deck.gl versions do this themselves.
+ */
+export class RecolorableTerrainLayer<
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+  ExtraPropsT extends {} = {},
+> extends TerrainLayer<ExtraPropsT> {
+  static layerName = "RecolorableTerrainLayer"
+
+  renderLayers(): Layer | null | LayersList {
+    const rendered = super.renderLayers()
+    if (!this.state.isTiled || !(rendered instanceof Layer)) return rendered
+    return rendered.clone({
+      updateTriggers: {
+        ...rendered.props.updateTriggers,
+        renderSubLayers: [...this.props.color],
+      },
+    })
+  }
 }
