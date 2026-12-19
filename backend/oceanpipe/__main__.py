@@ -12,6 +12,7 @@ STEPS = [
     ["oceanpipe.sst_anomaly"],
     ["oceanpipe.surface", "index"],
     ["oceanpipe.surface", "series"],
+    ["oceanpipe.hypoxia"],
 ]
 
 

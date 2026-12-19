@@ -5,7 +5,7 @@
     "dev": "next dev --turbopack",
     "dev:local": "BACKEND_URL=http://localhost:8080 next dev --turbopack",
     "dev:backend": "docker compose -f backend/compose.yml up --build",
-    "ocean:data": "cd backend && uv run --group pipeline python -m oceanpipe.sst_anomaly && uv run --group pipeline python -m oceanpipe.surface index && uv run --group pipeline python -m oceanpipe.surface series",
+    "ocean:data": "cd backend && uv run --group pipeline python -m oceanpipe.sst_anomaly && uv run --group pipeline python -m oceanpipe.surface index && uv run --group pipeline python -m oceanpipe.surface series && uv run --group pipeline python -m oceanpipe.hypoxia",
     "build": "next build",
     "start": "next start",
     "test": "vitest",
