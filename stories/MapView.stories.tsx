@@ -3,12 +3,10 @@ import { fn } from "storybook/test"
 
 import "@radix-ui/themes/styles.css"
 
-import MapView from "@/components/map/map-view"
+import DrifterMap from "@/components/map/deck/drifter-map"
 import { IPoints } from "@/app/interactive/fetchData"
 
 import points from "./sample-points.json"
-
-import "leaflet/dist/leaflet.css"
 
 const typedPoints = points as unknown as IPoints[]
 
@@ -19,7 +17,7 @@ const initialLong = -124.1
 // More on how to set up stories at: https://storybook.js.org/docs/writing-stories#default-export
 const meta = {
   title: "Components/MapView",
-  component: MapView,
+  component: DrifterMap,
 
   parameters: {},
   // This component will have an automatically generated Autodocs entry: https://storybook.js.org/docs/writing-docs/autodocs
@@ -28,13 +26,12 @@ const meta = {
   // Use `fn` to spy on the onClick arg, which will appear in the actions panel once invoked: https://storybook.js.org/docs/essentials/actions#story-args
   args: {
     zoom: initialZoomLevel,
-    circles: typedPoints[7].features,
     initialLat,
     initialLong,
 
     // showAllLines
   },
-} satisfies Meta<typeof MapView>
+} satisfies Meta<typeof DrifterMap>
 
 export default meta
 type Story = StoryObj<typeof meta>
@@ -42,7 +39,6 @@ type Story = StoryObj<typeof meta>
 export const MapViewComponent: Story = {
   args: {
     zoom: initialZoomLevel,
-    circles: typedPoints[7].features,
     allPoints: typedPoints,
     initialLat,
     initialLong,
@@ -53,7 +49,6 @@ export const ShowLines: Story = {
   args: {
     zoom: initialZoomLevel,
     showAllLines: true,
-    circles: typedPoints[7].features,
     allPoints: typedPoints,
     initialLat,
     initialLong,
@@ -83,7 +78,7 @@ const singleDrifterData: IPoints[] = [
 export const Drifter: Story = {
   args: {
     zoom: initialZoomLevel,
-    circles: singleDrifterData[0].features,
+    allPoints: singleDrifterData,
     initialLat,
     initialLong,
   },

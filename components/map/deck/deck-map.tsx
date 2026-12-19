@@ -1,0 +1,389 @@
+"use client"
+
+import {
+  ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+import {
+  DirectionalLight,
+  AmbientLight,
+  FlyToInterpolator,
+  LayersList,
+  LightingEffect,
+  MapView,
+  MapViewState,
+  PickingInfo,
+  WebMercatorViewport,
+} from "@deck.gl/core"
+import { TerrainLayer } from "@deck.gl/geo-layers"
+import DeckGL from "@deck.gl/react"
+import { useTheme } from "next-themes"
+import {
+  RxEnterFullScreen,
+  RxExitFullScreen,
+  RxMoon,
+  RxSun,
+} from "react-icons/rx"
+
+import { Button } from "@/components/ui/button"
+
+import { Attribution } from "../attribution"
+import MapScale, { MapBounds } from "../map-scale"
+import { basemapColors, basemapLayers } from "./basemap"
+import {
+  ELEVATION_DECODER,
+  ELEVATION_TILE_URL,
+  terrainFetch,
+} from "./terrain"
+
+export const MAX_BOUNDS = {
+  north: 51.67131229155612,
+  south: 44.320112128003764,
+  east: -117.89978027343751,
+  west: -127.10083007812501,
+}
+const MIN_ZOOM = 7
+const MAX_ZOOM = 15
+const MAX_PITCH = 60
+export const DEFAULT_3D_PITCH = 45
+
+const MAP_VIEW = new MapView({ id: "map", repeat: false })
+
+// Hillshade lighting. Tuned so flat ground (incl. water) keeps its true
+// colour: ambient + sun * cos(sun angle on flat ground) ~= 1.
+const SUN_DIRECTION: [number, number, number] = [1, -1, -1.2]
+const SUN_INTENSITY = 0.6
+const FLAT_LAMBERT = 1.2 / Math.hypot(...SUN_DIRECTION)
+const lighting = new LightingEffect({
+  ambient: new AmbientLight({
+    color: [255, 255, 255],
+    intensity: 1 - SUN_INTENSITY * FLAT_LAMBERT,
+  }),
+  // Sun from the north-west, like a classic hillshade
+  sun: new DirectionalLight({
+    color: [255, 255, 255],
+    intensity: SUN_INTENSITY,
+    direction: SUN_DIRECTION,
+  }),
+})
+const TERRAIN_MATERIAL = {
+  ambient: 1,
+  diffuse: 1,
+  shininess: 0,
+  specularColor: [0, 0, 0] as [number, number, number],
+}
+
+export interface DeckMapRenderContext {
+  isDark: boolean
+  viewState: MapViewState
+}
+
+export interface DeckMapProps {
+  initialLat: number
+  initialLong: number
+  zoom: number
+  /** Initial camera pitch in degrees (0 = straight down). */
+  initialPitch?: number
+  /** Layers drawn on top of the terrain. */
+  layers?: (context: DeckMapRenderContext) => LayersList
+  onHover?: (info: PickingInfo) => void
+  onClick?: (info: PickingInfo) => void
+  /**
+   * Cursor when not dragging. Note deck's `isHovering` is always true over
+   * the (pickable) terrain, so decide from your own hover state instead.
+   */
+  cursor?: string
+  /** Called when the user starts/stops dragging, zooming or rotating. */
+  onInteractingChange?: (isInteracting: boolean) => void
+  onPointerLeave?: () => void
+  onViewStateChange?: (viewState: MapViewState) => void
+  /** Panel docked to the bottom of the map (time slider, etc). */
+  controls?: ReactNode
+  /** Absolutely positioned overlays inside the map (tooltips, popups). */
+  overlay?: ReactNode
+}
+
+const clampViewState = (viewState: MapViewState): MapViewState => ({
+  ...viewState,
+  longitude: Math.min(
+    MAX_BOUNDS.east,
+    Math.max(MAX_BOUNDS.west, viewState.longitude)
+  ),
+  latitude: Math.min(
+    MAX_BOUNDS.north,
+    Math.max(MAX_BOUNDS.south, viewState.latitude)
+  ),
+})
+
+/** Visible bounds for the scale axes; null when the camera is tilted/rotated. */
+const getAxisBounds = (
+  viewState: MapViewState,
+  size: { width: number; height: number }
+): MapBounds | null => {
+  if (!size.width || !size.height) return null
+  if ((viewState.pitch ?? 0) > 2 || Math.abs(viewState.bearing ?? 0) > 1)
+    return null
+  const viewport = new WebMercatorViewport({ ...viewState, ...size })
+  const [west, south, east, north] = viewport.getBounds()
+  return { west, south, east, north }
+}
+
+function DeckMap({
+  initialLat,
+  initialLong,
+  zoom,
+  initialPitch = DEFAULT_3D_PITCH,
+  layers,
+  onHover,
+  onClick,
+  cursor = "grab",
+  onInteractingChange,
+  onPointerLeave,
+  onViewStateChange,
+  controls,
+  overlay,
+}: DeckMapProps) {
+  const { resolvedTheme, setTheme } = useTheme()
+  const isDark = resolvedTheme === "dark"
+
+  const [viewState, setViewState] = useState<MapViewState>({
+    latitude: initialLat,
+    longitude: initialLong,
+    zoom,
+    pitch: initialPitch,
+    bearing: 0,
+    minZoom: MIN_ZOOM,
+    maxZoom: MAX_ZOOM,
+    maxPitch: MAX_PITCH,
+  })
+
+  // ── fullscreen ────────────────────────────────────────────────────────────
+  const mapContainerRef = useRef<HTMLDivElement>(null)
+  const [mapContainer, setMapContainer] = useState<HTMLDivElement | null>(null)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+
+  useEffect(() => {
+    const onChange = () =>
+      setIsFullscreen(document.fullscreenElement === mapContainerRef.current)
+    document.addEventListener("fullscreenchange", onChange)
+    return () => document.removeEventListener("fullscreenchange", onChange)
+  }, [])
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen()
+    else mapContainerRef.current?.requestFullscreen()
+  }
+
+  // ── size (for the scale axes) ──────────────────────────────────────────────
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  useEffect(() => {
+    const el = mapContainerRef.current
+    if (!el) return
+    const observer = new ResizeObserver(([entry]) =>
+      setSize({
+        width: entry.contentRect.width,
+        height: entry.contentRect.height,
+      })
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const axisBounds = useMemo(
+    () => getAxisBounds(viewState, size),
+    [viewState, size]
+  )
+
+  // ── 2D / 3D ───────────────────────────────────────────────────────────────
+  const is3D = (viewState.pitch ?? 0) > 2 || Math.abs(viewState.bearing ?? 0) > 1
+  const toggle3D = () => {
+    setViewState((vs) => ({
+      ...vs,
+      pitch: is3D ? 0 : DEFAULT_3D_PITCH,
+      bearing: 0,
+      transitionDuration: 600,
+      transitionInterpolator: new FlyToInterpolator(),
+    }))
+  }
+
+  // ── layers ────────────────────────────────────────────────────────────────
+  const terrainLayer = useMemo(
+    () =>
+      new TerrainLayer({
+        id: "terrain",
+        minZoom: 0,
+        maxZoom: 14,
+        extent: [
+          MAX_BOUNDS.west,
+          MAX_BOUNDS.south,
+          MAX_BOUNDS.east,
+          MAX_BOUNDS.north,
+        ],
+        strategy: "no-overlap",
+        elevationDecoder: ELEVATION_DECODER,
+        elevationData: ELEVATION_TILE_URL,
+        meshMaxError: 3,
+        fetch: terrainFetch as never,
+        // Draw the mesh in the land colour; the vector basemap is draped on it
+        operation: "terrain+draw",
+        color: basemapColors(isDark).background.slice(0, 3) as [
+          number,
+          number,
+          number,
+        ],
+        material: TERRAIN_MATERIAL,
+        // Must be pickable: deck.gl's draped-layer picking cover otherwise
+        // yields "Picked non-existent layer" errors on every hover.
+        pickable: true,
+      }),
+    [isDark]
+  )
+
+  const zoomBucket = viewState.zoom >= 10
+  const basemap = useMemo(
+    () => basemapLayers(isDark, zoomBucket ? 10 : 0),
+    [isDark, zoomBucket]
+  )
+
+  const extraLayers = layers?.({ isDark, viewState }) ?? []
+
+  const handleInteractionStateChange = useCallback(
+    (state: {
+      isDragging?: boolean
+      isPanning?: boolean
+      isRotating?: boolean
+      isZooming?: boolean
+    }) => {
+      onInteractingChange?.(
+        Boolean(
+          state.isDragging ||
+            state.isPanning ||
+            state.isRotating ||
+            state.isZooming
+        )
+      )
+    },
+    [onInteractingChange]
+  )
+
+  return (
+    <div className="md:h-inherit relative max-h-[80vh] min-h-[80vh] flex-1 md:pl-5">
+      {/* Scales sit outside the map normally and overlay it in fullscreen */}
+      {!isFullscreen && <MapScale isHorizontal bounds={axisBounds} />}
+
+      <div
+        ref={(el) => {
+          mapContainerRef.current = el
+          setMapContainer(el)
+        }}
+        id="map"
+        data-testid="deck-map"
+        onPointerLeave={onPointerLeave}
+        className={`not-prose relative z-10 h-full min-h-[80vh] w-full overflow-hidden ${
+          isDark
+            ? "bg-gradient-to-b from-[#0b0f17] to-[#1b1f27]"
+            : "bg-gradient-to-b from-[#bcd3e6] to-[#e8eef3]"
+        }`}
+      >
+        <DeckGL
+          views={MAP_VIEW}
+          viewState={viewState}
+          onViewStateChange={({ viewState: next }) => {
+            const clamped = clampViewState(next as MapViewState)
+            setViewState(clamped)
+            onViewStateChange?.(clamped)
+          }}
+          onInteractionStateChange={handleInteractionStateChange}
+          controller={{
+            dragRotate: true,
+            touchRotate: true,
+            doubleClickZoom: true,
+            inertia: 300,
+          }}
+          effects={[lighting]}
+          layers={[terrainLayer, ...basemap, ...extraLayers]}
+          onHover={onHover}
+          onClick={onClick}
+          getCursor={({ isDragging }) => (isDragging ? "grabbing" : cursor)}
+          pickingRadius={2}
+        />
+
+        {/* top-left: fullscreen + 2D/3D */}
+        <div className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-2">
+          <Button
+            variant="default"
+            size="icon"
+            title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+            className="h-11 w-11 cursor-pointer"
+            onClick={toggleFullscreen}
+          >
+            {isFullscreen ? (
+              <RxExitFullScreen className="h-[1.1rem] w-[1.1rem]" />
+            ) : (
+              <RxEnterFullScreen className="h-[1.1rem] w-[1.1rem]" />
+            )}
+          </Button>
+          <Button
+            variant="default"
+            size="icon"
+            title={is3D ? "Flat 2D view" : "Tilted 3D view"}
+            className="h-11 w-11 cursor-pointer text-xs font-semibold"
+            onClick={toggle3D}
+          >
+            {is3D ? "2D" : "3D"}
+          </Button>
+        </div>
+
+        {/* top-right: theme toggle (only in fullscreen, like before) */}
+        {isFullscreen && (
+          <div className="absolute top-2.5 right-2.5 z-20">
+            <Button
+              variant="default"
+              size="icon"
+              onClick={() => setTheme(isDark ? "light" : "dark")}
+              className="h-11 w-11 cursor-pointer"
+            >
+              <RxSun className="h-[1.1rem] w-[1.1rem] scale-100 rotate-0 transition-all dark:scale-0 dark:-rotate-90" />
+              <RxMoon className="absolute h-[1.1rem] w-[1.1rem] scale-0 rotate-90 transition-all dark:scale-100 dark:rotate-0" />
+              <span className="sr-only">Toggle theme</span>
+            </Button>
+          </div>
+        )}
+
+        {overlay}
+
+        <div className="absolute right-0 bottom-0 left-0 z-20">
+          <Attribution />
+          {controls}
+        </div>
+
+        {isFullscreen && mapContainer && (
+          <>
+            <MapScale
+              isHorizontal
+              bounds={axisBounds}
+              isFullscreen
+              container={mapContainer}
+            />
+            <MapScale
+              isHorizontal={false}
+              bounds={axisBounds}
+              isFullscreen
+              container={mapContainer}
+            />
+          </>
+        )}
+      </div>
+
+      {!isFullscreen && (
+        <MapScale isHorizontal={false} bounds={axisBounds} />
+      )}
+    </div>
+  )
+}
+
+export default DeckMap

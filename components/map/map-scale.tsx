@@ -1,7 +1,6 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react"
+import { useEffect, useRef } from "react"
 import { createPortal } from "react-dom"
 import * as d3 from "d3"
-import { Map } from "leaflet"
 
 // ─── Layout constants ─────────────────────────────────────────────────────────
 //
@@ -16,31 +15,20 @@ const BUTTON_MIDPOINT = 32 // px from the map edge
 // breathing room.
 const CORNER_INSET = 80 // px
 
-// ─── Shared hook ─────────────────────────────────────────────────────────────
+// ─── Bounds ──────────────────────────────────────────────────────────────────
 
-function useMapBounds(
-  map: Map,
-  isHorizontal: boolean
-): { min: number; max: number } {
-  const [bounds, setBounds] = useState({ min: 0, max: 100 })
-
-  const update = useEffectEvent(() => {
-    const b = map.getBounds()
-    setBounds(
-      isHorizontal
-        ? { min: b.getWest(), max: b.getEast() }
-        : { min: b.getNorth(), max: b.getSouth() }
-    )
-  })
-
-  useEffect(() => {
-    update()
-    map.on("move", update)
-    return () => { map.off("move", update) }
-  }, [])
-
-  return bounds
+/** Visible extent of the map, in degrees. */
+export interface MapBounds {
+  west: number
+  east: number
+  north: number
+  south: number
 }
+
+const axisDomain = (bounds: MapBounds, isHorizontal: boolean) =>
+  isHorizontal
+    ? { min: bounds.west, max: bounds.east }
+    : { min: bounds.north, max: bounds.south }
 
 // ─── NormalMapScale ───────────────────────────────────────────────────────────
 //
@@ -49,12 +37,12 @@ function useMapBounds(
 
 export function NormalMapScale({
   isHorizontal,
-  map,
+  bounds,
 }: {
   isHorizontal: boolean
-  map: Map
+  bounds: MapBounds
 }) {
-  const { min, max } = useMapBounds(map, isHorizontal)
+  const { min, max } = axisDomain(bounds, isHorizontal)
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -102,19 +90,21 @@ export function NormalMapScale({
 
 // ─── FullscreenMapScale ───────────────────────────────────────────────────────
 //
-// Portalled into map.getContainer() so it lives inside the browser fullscreen
+// Portalled into the map container so it lives inside the browser fullscreen
 // element. The axis is inset by CORNER_INSET on each end, and the domain values
 // shown are back-calculated to match only the visible inset region — not the
 // full viewport edge-to-edge range.
 
 export function FullscreenMapScale({
   isHorizontal,
-  map,
+  bounds,
+  container,
 }: {
   isHorizontal: boolean
-  map: Map
+  bounds: MapBounds
+  container: HTMLElement
 }) {
-  const { min, max } = useMapBounds(map, isHorizontal)
+  const { min, max } = axisDomain(bounds, isHorizontal)
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -199,24 +189,40 @@ export function FullscreenMapScale({
     </div>
   )
 
-  return createPortal(el, map.getContainer())
+  return createPortal(el, container)
 }
 
-// ─── MapScale (unified export for map-view.tsx) ───────────────────────────────
+// ─── MapScale (unified export) ────────────────────────────────────────────────
 
 const MapScale = ({
   isHorizontal,
-  map,
+  bounds,
   isFullscreen = false,
+  container,
 }: {
   isHorizontal: boolean
-  map: Map
+  /** null hides the axis, e.g. when the camera is pitched or rotated */
+  bounds: MapBounds | null
   isFullscreen?: boolean
+  container?: HTMLElement | null
 }) => {
-  if (isFullscreen) {
-    return <FullscreenMapScale isHorizontal={isHorizontal} map={map} />
+  if (!bounds) {
+    // Keep the horizontal axis's row in normal mode so the map doesn't jump.
+    // (The vertical axis is absolutely positioned and takes no space.)
+    return isFullscreen || !isHorizontal ? null : (
+      <div className="hidden h-6 w-full md:block" />
+    )
   }
-  return <NormalMapScale isHorizontal={isHorizontal} map={map} />
+  if (isFullscreen && container) {
+    return (
+      <FullscreenMapScale
+        isHorizontal={isHorizontal}
+        bounds={bounds}
+        container={container}
+      />
+    )
+  }
+  return <NormalMapScale isHorizontal={isHorizontal} bounds={bounds} />
 }
 
 export default MapScale

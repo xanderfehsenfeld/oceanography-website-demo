@@ -1,40 +1,32 @@
 import { Dispatch, SetStateAction, useEffect, useState } from "react"
-import { Ticker } from "pixi.js"
 
 const BASE_FRAME_MS = 50
 
 export const usePlayback = (
   playbackSpeed: number,
   maxSliderValue: number,
-  speedMultiplier: number = 1
+  speedMultiplier = 1
 ) => {
   const [sliderValue, setSliderValue] = useState(0)
 
   useEffect(() => {
-    const ticker = new Ticker()
-    const start = Date.now()
+    if (playbackSpeed === 0) return
 
+    const start = Date.now()
     const frameLength = BASE_FRAME_MS / (playbackSpeed * speedMultiplier)
     const initialFrame = sliderValue
+    let raf = 0
+
     const setNextFrame = () => {
       const elapsed = Date.now() - start
       const frameNumber = Math.floor(elapsed / frameLength) + initialFrame
-
-      const nextSliderValue = frameNumber % maxSliderValue
-
-      if (nextSliderValue !== sliderValue) setSliderValue(nextSliderValue)
+      setSliderValue(frameNumber % maxSliderValue)
+      raf = requestAnimationFrame(setNextFrame)
     }
+    raf = requestAnimationFrame(setNextFrame)
 
-    if (playbackSpeed !== 0) {
-      ticker.add(setNextFrame)
-      ticker.maxFPS = 1000 / frameLength
-      ticker.start()
-    }
-
-    return () => {
-      ticker.stop()
-      ticker.destroy()
-    }
+    return () => cancelAnimationFrame(raf)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playbackSpeed])
 
   return [sliderValue, setSliderValue] as [
