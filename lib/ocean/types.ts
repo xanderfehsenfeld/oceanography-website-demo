@@ -1,0 +1,69 @@
+/**
+ * Shapes of the files written by the extraction pipeline (pipeline/oceanpipe)
+ * into public/data/ocean. See pipeline/README.md for the format.
+ */
+
+export interface Encoding {
+  min: number
+  max: number
+  scale: "linear" | "log1p"
+}
+
+export interface Box {
+  south: number
+  north: number
+  west: number
+  east: number
+}
+
+export interface RegionDefinition {
+  id: string
+  label: string
+  /** null for "Whole map" */
+  box: Box | null
+}
+
+export interface GridJson {
+  nativeShape: [number, number]
+  rowStart: number
+  colStart: number
+  /** cell-centre latitudes, south -> north */
+  lat: number[]
+  /** cell-centre longitudes, west -> east */
+  lon: number[]
+  regions: RegionDefinition[]
+}
+
+export interface SstAnomalyManifest {
+  title: string
+  model: string
+  units: string
+  start: { year: number; month: number }
+  monthCount: number
+  framesPerFile: number
+  anomaly: { encoding: Encoding; files: string[] }
+  climatology: { encoding: Encoding; file: string }
+  regionSeries: Record<string, { anomaly: number[]; temperature: number[] }>
+}
+
+export interface SurfaceManifest {
+  title: string
+  model: string
+  sourceBase: string
+  /** ISO date of day 0 */
+  start: string
+  dayCount: number
+  files: { path: string; start: string; days: number }[]
+  nativeShape: [number, number]
+  index: Record<string, string>
+  variables: Record<string, { encoding: Encoding; series?: boolean }>
+  series?: {
+    blockSize: number
+    tileSize: number
+    blockRows: number
+    blockCols: number
+    path: string
+    delta: boolean
+  }
+  regionSeries?: { regions: string[]; path: string; layout: "day-major" }
+}
