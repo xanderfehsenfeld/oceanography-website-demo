@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.5
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GDAL (needed by GeoDjango)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gdal-bin
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      # settings.py reads its configuration from .env when there is one.
+      # These values exist only for the throwaway CI database.
+      - name: Write CI settings
+        run: |
+          cat > .env <<'ENV'
+          SECRET_KEY=ci-only-not-a-secret
+          DEBUG=False
+          DATABASE_URL=postgis://ci:ci@127.0.0.1:5432/ci
+          ENV
+
+      - name: Check for missing migrations
+        run: uv run python manage.py makemigrations --check --dry-run
+
+      - name: Run tests
+        run: uv run python manage.py test

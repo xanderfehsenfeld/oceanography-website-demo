@@ -29,6 +29,7 @@ PG_HOST=0.0.0.0 # local ip for postgres
 PG_PORT=5432
 
 SECRET_KEY=<A secret key for the django app>
+DEBUG=True  # local development only; production leaves it unset (off)
 DATABASE_URL=postgres://<username>:<password>@//cloudsql/<google cloud sql endpoint>
 ```
 
@@ -51,6 +52,46 @@ After ensuring the database is instance is up and running, run the following com
 2. Run a database at 127.0.0.1:5432
 
 3. Run the development server `uv run python manage.py runserver`
+
+# CI/CD
+
+- **CI** (GitHub Actions, `.github/workflows/ci.yml`): on every pull request
+  and push to `main`, runs the tests against a throwaway PostGIS database and
+  fails if a model change is missing its migration.
+- **CD** (Cloud Build, `cloudmigrate.yaml`): every push to `main` triggers the
+  `Continuous-Delivery` trigger in Google Cloud project `oceanography-gis`. It
+  builds the Docker image, pushes it to Artifact Registry
+  (`us-west1-docker.pkg.dev/oceanography-gis/cloud-run-source-deploy/liveocean-data-service`,
+  tagged with the build ID and `latest`), deploys it to the `oceanography-gis`
+  Cloud Run service, and points the `process-upstream-data` Cloud Run job at
+  the same image. Migrations run when the container starts (`entrypoint.sh`).
+
+So deploying is: merge a pull request into `main`.
+
+Useful commands:
+
+```shell
+# Deploy the current checkout by hand (same pipeline as the trigger)
+gcloud builds submit --config cloudmigrate.yaml --project oceanography-gis
+
+# Recent builds, and the logs of one
+gcloud builds list --project oceanography-gis --limit 5
+gcloud builds log <BUILD_ID> --project oceanography-gis
+
+# What is live
+gcloud run services describe oceanography-gis --region us-west1 --project oceanography-gis
+
+# Roll back to an earlier revision
+gcloud run revisions list --service oceanography-gis --region us-west1 --project oceanography-gis
+gcloud run services update-traffic oceanography-gis --to-revisions <REVISION>=100 \
+    --region us-west1 --project oceanography-gis
+
+# Service logs
+gcloud beta run services logs tail oceanography-gis --project oceanography-gis --region us-west1
+```
+
+Production settings (`DATABASE_URL`, `SECRET_KEY`) come from the
+`django_settings` secret in Secret Manager.
 
 # Implementation details
 

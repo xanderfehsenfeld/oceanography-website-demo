@@ -1,1 +1,5 @@
 .venv
+
+# Local secrets: never bake into an image
+.env
+*.env
