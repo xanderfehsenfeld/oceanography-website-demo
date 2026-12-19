@@ -59,7 +59,7 @@ const DARK: BasemapColors = {
   landcoverPark: [114, 167, 114, 20],
   water: [34, 34, 34, 255],
   waterway: [34, 34, 34, 255],
-  coastline: [112, 118, 122, 210],
+  coastline: [92, 97, 101, 190],
 }
 
 export const basemapColors = (isDark: boolean) => (isDark ? DARK : LIGHT)
