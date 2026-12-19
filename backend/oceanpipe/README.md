@@ -26,11 +26,14 @@ uv run --group pipeline python -m oceanpipe.surface series   # ~15 min, ~24 GB s
 
 # Monthly bottom oxygen 2014-2024 and low-oxygen areas (~1 min, writes ~16 MB)
 uv run --group pipeline python -m oceanpipe.hypoxia
+
+# Water-column sections along three lines, monthly 2014-2024 (~7 min, ~23 GB streamed, writes ~11 MB)
+uv run --group pipeline python -m oceanpipe.sections
 ```
 
-`pnpm run ocean:data` at the repository root runs all four.
+`pnpm run ocean:data` at the repository root runs all five.
 
-`series` and `hypoxia` cache their progress in `backend/.cache/oceanpipe/`
+`series`, `hypoxia` and `sections` cache their progress in `backend/.cache/oceanpipe/`
 (git-ignored) and pick up where they left off if interrupted. Use
 `--vars temp --days 30 --allow-partial` for a quick test run.
 
@@ -48,8 +51,8 @@ So the pipeline is not a scheduled job and is not part of the site's build
 - once, to produce the data;
 - again when the pipeline's output changes: new steps, regions, encodings or
   variables, or source files extended with more years. (The Hypoxia Tracker
-  page has no data on the deployed site until the job has run with the
-  `hypoxia` step.)
+  and Cross-sections pages have no data on the deployed site until the job
+  has run with the `hypoxia` and `sections` steps.)
 
 ### In the cloud: the `ocean-pipeline` job
 
@@ -58,7 +61,7 @@ The deployed site's data is produced by a Cloud Run job in the
 
 | | |
 |---|---|
-| Job | `ocean-pipeline` (region `us-west1`), running `python -m oceanpipe` (all four steps) |
+| Job | `ocean-pipeline` (region `us-west1`), running `python -m oceanpipe` (all five steps) |
 | Image | the data service's image; every deploy points the job at the new image (`backend/cloudmigrate.yaml`) |
 | Output | bucket `oceanography-gis-ocean-data`, mounted in the job at `/mnt/ocean-data` (`OCEAN_DATA_OUT=/mnt/ocean-data/ocean`) |
 | Served from | `https://storage.googleapis.com/oceanography-gis-ocean-data/ocean` (public read) |
@@ -73,7 +76,7 @@ gcloud run jobs executions list --job ocean-pipeline --region us-west1 --project
 gcloud beta run jobs executions logs read <EXECUTION> --region us-west1 --project oceanography-gis
 ```
 
-A run takes about 20 minutes. Its work files are in the job's memory, so an
+A run takes about 30 minutes (the task timeout is an hour). Its work files are in the job's memory, so an
 interrupted run starts again from the beginning.
 
 The job was created with:
@@ -103,6 +106,15 @@ running the job.
   published basin polygons or masks built from the model's bathymetry. See
   the note at the top of `regions.py`.
 
+- **The section lines are fixed** (`sections.json`). Two follow the deepest
+  water of the model's sea floor: they were traced once with a least-cost
+  path over the model bathymetry between a few hand-picked points, then
+  thinned to waypoints. They are not a published thalweg. The shelf line is
+  at 46.5°N, north of the Columbia's mouth, to stay clear of Astoria Canyon.
+- **Section velocity is the flow at the line**, not a transport: the monthly
+  mean of the model's velocity at each station, projected on the line's
+  direction. It shows which way each layer moves, not how much water.
+
 ## Tests
 
 ```bash
@@ -122,6 +134,8 @@ These cover the encodings the site's readers mirror, and need no network.
 | `surface/regions/` | Daily averages over the preset regions |
 | `hypoxia/` | 132 monthly maps of bottom oxygen in mg/L (one file per year), bottom depth, and `areas.json`: the area below 2, 3 and 5 mg/L in each of the Hypoxia Tracker's regions, each month |
 
+| `sections/` | Temperature, salinity, oxygen (mg/L) and along-line velocity in all 30 layers at stations ~1 km apart along three lines (Juan de Fuca to South Sound, Hood Canal, the shelf at 46.5°N): 132 months and 12 climatological months per file, with each station's layer depths and sea-floor depth, for the Cross-sections page |
+
 ## Format
 
 - **Grid.** The LiveOcean grid is "plaid": each row has one latitude and each
@@ -139,6 +153,24 @@ These cover the encodings the site's readers mirror, and need no network.
   (`quantize` in `hypoxia.py`). The areas in `areas.json` use the grid's true
   cell areas (`1 / (pm * pn)`), and the step ends by recomputing every area
   from the files it wrote and checking they agree.
+- **Sections** are stored per line and variable as `frames × stations × 30
+  layers` (132 months, then the 12 climatological months; layer 0 is at the
+  sea floor). Values are two bytes, not one: 0–65534 map linearly onto the
+  `[min, max]` in the manifest, little-endian, byte-shuffled (all low bytes,
+  then all high bytes) before gzip. The page subtracts a climatological
+  month from a month, and one-byte steps would show in the difference.
+  The model's layers follow the sea floor, so `depths.bin.gz` gives the
+  depth of each layer's centre at each station (float32, below the mean sea
+  surface), computed from `h`, `s_rho`, `Cs_r`, `hc` and the mean `zeta`
+  with the transform the files name (`Vtransform` 2). Velocity is the
+  model's `u` and `v` averaged from the cell's faces to its centre and
+  projected on the line's direction (the grid is unrotated, so `u` is east
+  and `v` north; the step checks this), positive toward the line's end.
+  Each 3-D variable sits in 8 compressed chunks (2 vertical × 2 × 2
+  horizontal) and the lines touch all four horizontal quarters, so the step
+  reads every chunk of five variables: 175 MB of each ~800 MB file. It ends
+  by comparing what it wrote with values read point by point from a source
+  file.
 - **Compression.** `*.bin.gz` files are gzipped by the pipeline. The site
   unzips them itself, so it works whether or not the host adds
   `Content-Encoding`.

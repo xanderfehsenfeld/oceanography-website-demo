@@ -83,7 +83,7 @@ To try changes to the pipeline, run it on your machine (needs
 [uv](https://docs.astral.sh/uv/)) and point the site at its output:
 
 ```bash
-pnpm run ocean:data         # ~18 min in total; writes public/data/ocean/ (git-ignored)
+pnpm run ocean:data         # ~25 min in total; writes public/data/ocean/ (git-ignored)
 NEXT_PUBLIC_OCEAN_DATA_BASE=/data/ocean pnpm run dev
 ```
 

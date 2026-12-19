@@ -72,6 +72,7 @@ uv run --group pipeline python -m oceanpipe.sst_anomaly
 uv run --group pipeline python -m oceanpipe.surface index
 uv run --group pipeline python -m oceanpipe.surface series
 uv run --group pipeline python -m oceanpipe.hypoxia
+uv run --group pipeline python -m oceanpipe.sections
 ```
 
 # CI/CD
