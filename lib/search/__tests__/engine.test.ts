@@ -115,6 +115,71 @@ describe("search engine", () => {
   })
 })
 
+describe("hybrid ranking", () => {
+  // Two made-up dimensions: [about oxygen, about tides]
+  const embedded = ["/tides", "/oxygen", "/data", "/mentions"]
+  const rows = [
+    [0, 127],
+    [127, 0],
+    [20, 20],
+    [90, 90],
+  ]
+  const options = { textWeight: 0.4, minSimilarity: 0.3 }
+
+  const withVectors = async () => {
+    const engine = await createEngine(records)
+    engine.setVectors(new Int8Array(rows.flat()), 2, embedded, options)
+    return engine
+  }
+
+  test("is the keyword ranking until vectors are set", async () => {
+    const engine = await createEngine(records)
+    expect(engine.hasVectors()).toBe(false)
+
+    const hybrid = await engine.hybrid("tides", new Float32Array([0, 1]))
+    expect(hybrid.map((hit) => hit.id)).toEqual(await ids(engine, "tides"))
+  })
+
+  test("finds a record that shares the meaning but no word", async () => {
+    const engine = await withVectors()
+    expect(await ids(engine, "suffocating animals")).toEqual([])
+
+    const hits = await engine.hybrid(
+      "suffocating animals",
+      new Float32Array([1, 0])
+    )
+    expect(hits[0]).toMatchObject({ id: "/oxygen", via: "semantic" })
+  })
+
+  test("leaves out records below the similarity floor", async () => {
+    const engine = await withVectors()
+    const hits = await engine.hybrid(
+      "suffocating animals",
+      new Float32Array([1, 0])
+    )
+    // /data scores 20/127 = 0.16, and /tides 0
+    expect(hits.map((hit) => hit.id)).not.toContain("/data")
+    expect(hits.map((hit) => hit.id)).not.toContain("/tides")
+  })
+
+  test("lets meaning lift a record above a better word match", async () => {
+    const engine = await withVectors()
+    expect((await ids(engine, "data access page"))[0]).toBe("/data")
+
+    const hits = await engine.hybrid(
+      "data access page",
+      new Float32Array([0.7, 0.7])
+    )
+    expect(hits[0]).toMatchObject({ id: "/mentions", via: "both" })
+  })
+
+  test("keeps an exact title first whatever the vectors say", async () => {
+    const engine = await withVectors()
+    const hits = await engine.hybrid("data access", new Float32Array([1, 0]))
+    expect(hits[0].id).toBe("/data")
+  })
+})
+
 describe("editDistance", () => {
   test("counts edits, with a swap as one", () => {
     expect(editDistance("salinty", "salinity", 2)).toBe(1)

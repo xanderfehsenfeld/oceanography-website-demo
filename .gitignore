@@ -43,3 +43,8 @@ storybook-static
 
 # Search index, built by `pnpm run search:index` before dev and build
 /public/search
+
+# Embedding model and its WebAssembly runtime for meaning-based search,
+# downloaded/copied by `pnpm run search:index`; and its embedding cache
+/public/models
+/.cache

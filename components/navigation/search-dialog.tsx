@@ -216,6 +216,7 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
     setText,
     results,
     indexStatus,
+    semanticStatus,
     selectedId,
     select,
     markTouched,
@@ -367,13 +368,20 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
         )}
       </CommandList>
 
-      <div className="hidden shrink-0 items-center gap-4 border-t px-4 py-2 text-xs text-muted-foreground sm:flex">
-        <span>
+      <div className="flex shrink-0 items-center gap-4 border-t px-4 py-2 text-xs text-muted-foreground">
+        <span className="hidden sm:inline">
           <kbd className="font-sans">↑↓</kbd> to choose
         </span>
-        <span>
+        <span className="hidden sm:inline">
           <kbd className="font-sans">↵</kbd> to open
         </span>
+        {/* Says nothing when smart search is off: keyword search is whole */}
+        {semanticStatus === "loading" && (
+          <span className="ml-auto">Smart search loading…</span>
+        )}
+        {semanticStatus === "ready" && (
+          <span className="ml-auto">Smart search ready</span>
+        )}
       </div>
     </Command>
   )
@@ -392,7 +400,6 @@ export default function SearchDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        aria-describedby="search-description"
         // Radix returns focus to a DialogTrigger; this dialog is also opened
         // from the keyboard, with focus anywhere, so put it back ourselves
         onCloseAutoFocus={(event) => {
@@ -405,7 +412,7 @@ export default function SearchDialog({
         className="top-0 left-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 p-0 sm:top-[12%] sm:left-1/2 sm:h-auto sm:max-h-[76vh] sm:max-w-xl sm:-translate-x-1/2 sm:rounded-lg sm:border"
       >
         <DialogTitle className="sr-only">Search</DialogTitle>
-        <DialogDescription id="search-description" className="sr-only">
+        <DialogDescription className="sr-only">
           Search every page, tool and station on this site. Use the up and down
           arrow keys to choose a result and Enter to open it.
         </DialogDescription>

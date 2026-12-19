@@ -38,6 +38,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The embedding model (23 MB) and the embeddings made with it. Without
+      # them the index step downloads the model from the Hugging Face Hub.
+      - name: Cache the search model and embeddings
+        uses: actions/cache@v4
+        with:
+          path: |
+            public/models
+            .cache
+          key: search-model-${{ hashFiles('settings/search-model.ts', 'pnpm-lock.yaml') }}
+
       - name: Build the search index
         run: pnpm run search:index
 

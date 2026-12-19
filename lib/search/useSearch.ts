@@ -9,15 +9,19 @@ import {
 import {
   cancelQuery,
   getIndexStatus,
+  getSemanticStatus,
   query,
   startSearch,
   subscribeIndexStatus,
+  subscribeSemanticStatus,
   type IndexStatus,
   type SearchResults,
 } from "./client"
 import { mergeResults } from "./merge"
+import type { SemanticStatus } from "./protocol"
 
 const loading = (): IndexStatus => "loading"
+const off = (): SemanticStatus => "off"
 
 /**
  * The search box's text and the results for it, as they arrive from the
@@ -32,6 +36,12 @@ export function useSearch() {
     subscribeIndexStatus,
     getIndexStatus,
     loading
+  )
+
+  const semanticStatus = useSyncExternalStore(
+    subscribeSemanticStatus,
+    getSemanticStatus,
+    off
   )
 
   // Read inside the worker's callback, which outlives a render
@@ -104,6 +114,7 @@ export function useSearch() {
     setText,
     results,
     indexStatus,
+    semanticStatus,
     selectedId,
     select,
     markTouched,

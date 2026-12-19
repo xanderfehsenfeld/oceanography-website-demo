@@ -31,7 +31,12 @@ export interface SearchEngine {
   size: number
   keyword(text: string, limit?: number): Promise<KeywordResponse>
   /** Adds the embeddings: `data` holds `dimension` int8 values per id. */
-  setVectors(data: Int8Array, dimension: number, ids: string[]): void
+  setVectors(
+    data: Int8Array,
+    dimension: number,
+    ids: string[],
+    options?: Partial<HybridOptions>
+  ): void
   hasVectors(): boolean
   /** Keyword results re-ranked with meaning; `queryVector` is normalised. */
   hybrid(
@@ -71,10 +76,17 @@ const PREFIX_PENALTY = 0.5
 // such as "puget sound" fills up with them ahead of pages about it.
 const TYPE_WEIGHT: Partial<Record<SearchRecordType, number>> = { station: 0.6 }
 
-/** Hybrid ranking: share of the score that comes from the words. */
-export const TEXT_WEIGHT = 0.7
-/** Cosine similarity below which a record is not "about the same thing". */
-export const MIN_SIMILARITY = 0.3
+/** How meaning is weighed against words; set per model on the eval set. */
+export interface HybridOptions {
+  /** Share of the score that comes from the words (the rest from meaning). */
+  textWeight: number
+  /** Cosine similarity below which a record is not "about the same thing". */
+  minSimilarity: number
+}
+
+const SINGLE_WORD_TEXT_WEIGHT = 0.8
+
+const DEFAULT_HYBRID: HybridOptions = { textWeight: 0.7, minSimilarity: 0.3 }
 
 const MAX_PER_PAGE = 2
 const MAX_STATIONS = 3
@@ -336,8 +348,12 @@ export async function createEngine(
     return hits
   }
 
-  let vectors: { data: Int8Array; dimension: number; ids: string[] } | null =
-    null
+  let vectors: {
+    data: Int8Array
+    dimension: number
+    ids: string[]
+    options: HybridOptions
+  } | null = null
 
   return {
     size: records.length,
@@ -351,8 +367,13 @@ export async function createEngine(
       }
     },
 
-    setVectors(data, dimension, ids) {
-      vectors = { data, dimension, ids }
+    setVectors(data, dimension, ids, options) {
+      vectors = {
+        data,
+        dimension,
+        ids,
+        options: { ...DEFAULT_HYBRID, ...options },
+      }
     },
 
     hasVectors: () => vectors !== null,
@@ -363,6 +384,13 @@ export async function createEngine(
       if (!vectors) return toHits(scored, terms, unknown, limit)
 
       const { data, dimension, ids } = vectors
+      const { minSimilarity } = vectors.options
+      // One word says little about meaning, and is often still being typed:
+      // there the words decide and meaning only breaks ties and fills in
+      const textWeight =
+        query.units.length > 1
+          ? vectors.options.textWeight
+          : Math.max(vectors.options.textWeight, SINGLE_WORD_TEXT_WEIGHT)
       const similarity = new Map<string, number>()
       for (let row = 0; row < ids.length; row++) {
         let dot = 0
@@ -375,10 +403,10 @@ export async function createEngine(
       }
 
       const topScore = scored[0]?.score ?? 0
-      const topSimilarity = Math.max(...similarity.values(), MIN_SIMILARITY)
-      const span = Math.max(topSimilarity - MIN_SIMILARITY, 1e-6)
+      const topSimilarity = Math.max(...similarity.values(), minSimilarity)
+      const span = Math.max(topSimilarity - minSimilarity, 1e-6)
       const meaning = (id: string) =>
-        Math.max(0, ((similarity.get(id) ?? 0) - MIN_SIMILARITY) / span)
+        Math.max(0, ((similarity.get(id) ?? 0) - minSimilarity) / span)
 
       const keywordIds = new Set(scored.map((it) => it.record.id))
       const merged: (Scored & { via: SearchHit["via"] })[] = scored.map(
@@ -387,20 +415,19 @@ export async function createEngine(
           return {
             ...it,
             score:
-              TEXT_WEIGHT * (it.score / topScore) +
-              (1 - TEXT_WEIGHT) * semantic,
+              textWeight * (it.score / topScore) + (1 - textWeight) * semantic,
             via: semantic > 0 ? "both" : "keyword",
           }
         }
       )
 
       for (const [id, value] of similarity) {
-        if (keywordIds.has(id) || value < MIN_SIMILARITY) continue
+        if (keywordIds.has(id) || value < minSimilarity) continue
         const record = byId.get(id)
         if (!record) continue
         merged.push({
           record,
-          score: (1 - TEXT_WEIGHT) * meaning(id),
+          score: (1 - textWeight) * meaning(id),
           tier: 0,
           matched: 0,
           via: "semantic",

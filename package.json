@@ -28,6 +28,7 @@
     "@deck.gl/layers": "^9.4.2",
     "@deck.gl/mesh-layers": "^9.4.2",
     "@deck.gl/react": "^9.4.2",
+    "@huggingface/transformers": "^4.3.2",
     "@loaders.gl/core": "^4.5.5",
     "@loaders.gl/images": "^4.5.5",
     "@loaders.gl/mvt": "4.5.5",

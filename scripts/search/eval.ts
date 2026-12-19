@@ -3,9 +3,20 @@
  * `pnpm run search:eval`. Uses the same engine as the browser's worker.
  *
  *   --verbose   list every case, not only the misses
+ *   --models    also score every candidate model in settings/search-model.ts
+ *               (downloads the ones not yet in public/models)
  */
+import { candidateModels, searchModel } from "@/settings/search-model"
+
 import { createEngine, type SearchHit } from "@/lib/search/engine"
 
+import {
+  createEmbedder,
+  embedRecords,
+  fetchModel,
+  hasModel,
+  isEmbedded,
+} from "./embed"
 import { evalSet, type EvalCase, type EvalKind } from "./eval-set"
 import { collectRecords } from "./sources"
 
@@ -81,7 +92,8 @@ export function report(
 }
 
 async function main() {
-  const engine = await createEngine(await collectRecords())
+  const records = await collectRecords()
+  const engine = await createEngine(records)
 
   const keyword: EvalOutcome[] = []
   for (const test of evalSet) {
@@ -89,12 +101,47 @@ async function main() {
   }
   // Without the embedding model nothing can match by meaning alone, so
   // keyword-only search answers for the cases that do not need it
-  const passed = report("Keyword and typo-tolerant (no model)", keyword, [
+  let passed = report("Keyword and typo-tolerant (no model)", keyword, [
     "keyword",
     "typo",
     "prefix",
     "synonym",
   ])
+
+  const compare = process.argv.includes("--models")
+  const models = compare ? candidateModels : [searchModel]
+  const embedded = records.filter(isEmbedded)
+
+  for (const model of models) {
+    if (compare) await fetchModel(model)
+    if (!hasModel(model)) {
+      console.log(
+        `\nHybrid: skipped, ${model.id} is not in public/models (pnpm run search:index fetches it)`
+      )
+      continue
+    }
+
+    const { vectors } = await embedRecords(embedded, model)
+    engine.setVectors(
+      new Int8Array(vectors.flat()),
+      model.dimension,
+      embedded.map((record) => record.id),
+      model
+    )
+
+    const embed = await createEmbedder(model)
+    const queries = await embed(
+      evalSet.map((test) => model.queryPrefix + test.query)
+    )
+    const hybrid: EvalOutcome[] = []
+    for (const [index, test] of evalSet.entries()) {
+      hybrid.push(judge(test, await engine.hybrid(test.query, queries[index])))
+    }
+
+    const ok = report(`Hybrid, ${model.id}`, hybrid)
+    // Only the model the site uses decides the exit code
+    if (model === searchModel) passed = passed && ok
+  }
 
   console.log(
     `\nTargets: top-1 ≥ ${TOP_1_TARGET * 100}%, top-5 ≥ ${TOP_5_TARGET * 100}%`
@@ -102,7 +149,10 @@ async function main() {
   if (!passed) process.exit(1)
 }
 
-main().catch((error) => {
-  console.error(error)
-  process.exit(1)
-})
+// Not when imported (the functions above are used elsewhere)
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error)
+    process.exit(1)
+  })
+}
