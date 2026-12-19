@@ -369,7 +369,7 @@ function DeckMap({
         {/* top-left: fullscreen + 2D/3D */}
         <div className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-2">
           <Button
-            variant="default"
+            variant="map"
             size="icon"
             title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
             className="h-11 w-11 cursor-pointer"
@@ -382,7 +382,7 @@ function DeckMap({
             )}
           </Button>
           <Button
-            variant="default"
+            variant="map"
             size="icon"
             title={is3D ? "Flat 2D view (north up)" : "Tilted 3D view"}
             aria-label={is3D ? "Flat 2D view (north up)" : "Tilted 3D view"}
@@ -408,7 +408,7 @@ function DeckMap({
         {isFullscreen && (
           <div className="absolute top-2.5 right-2.5 z-20">
             <Button
-              variant="default"
+              variant="map"
               size="icon"
               onClick={() => setTheme(isDark ? "light" : "dark")}
               className="h-11 w-11 cursor-pointer"

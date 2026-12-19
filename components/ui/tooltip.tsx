@@ -30,53 +30,27 @@ export const Tooltip = ({
         left,
         position: "absolute",
         zIndex: 600,
+        // Never under the pointer's hit test, or hover would flicker
+        pointerEvents: "none",
       }}
     >
+      {/* Same surface as the other map controls (see .map-surface) */}
       <div
-        className="radix-themes rt-TooltipContent rt-r-max-w"
-        style={{
-          maxWidth: 360,
-        }}
+        role="tooltip"
+        className="map-surface pointer-events-none relative rounded border px-2 py-1 text-xs shadow-md"
+        style={{ maxWidth: 360 }}
       >
         {children}
-
-        <span
-          style={{
-            position: "absolute",
-            bottom: "1px",
-            transform: "translateY(100%)",
-            left: "calc(50% - 8px)",
-          }}
+        <svg
+          aria-hidden
+          className="absolute top-full left-[calc(50%-8px)] block fill-map-panel"
+          width="16"
+          height="8"
+          viewBox="0 0 30 10"
+          preserveAspectRatio="none"
         >
-          <svg
-            className="rt-TooltipArrow"
-            width="16"
-            height="10"
-            viewBox="0 0 30 10"
-            preserveAspectRatio="none"
-            style={{ display: "block" }}
-          >
-            <polygon points="0,0 30,0 15,10"></polygon>
-          </svg>
-        </span>
-        <span
-          id="radix-_r_3_"
-          role="tooltip"
-          style={{
-            position: "absolute",
-            border: "0px",
-            width: "1px",
-            height: "1px",
-            padding: "0px",
-            margin: "-1px",
-            overflow: "hidden",
-            clip: "rect(0px, 0px, 0px, 0px)",
-            whiteSpace: "nowrap",
-            overflowWrap: "normal",
-          }}
-        >
-          <p className="rt-Text rt-r-size-1 rt-TooltipText">Add to library</p>
-        </span>
+          <polygon points="0,0 30,0 15,10"></polygon>
+        </svg>
       </div>
     </div>
   )

@@ -80,6 +80,35 @@
   --sidebar-ring: oklch(0.439 0 0);
 }
 
+/*
+ * Controls drawn on the map are the opposite of the map: dark on the light
+ * map, light on the dark map (see .map-surface below). The dark values are
+ * keyed on the root element only, not on any `.dark`: Radix's nested theme
+ * puts a `dark` / `light` class on the panel itself, which must not flip
+ * these back.
+ */
+:root {
+  --map-panel: oklch(0.19 0 0 / 0.9);
+  --map-panel-foreground: oklch(0.985 0 0);
+  --map-panel-border: oklch(1 0 0 / 0.22);
+  --map-panel-hover: oklch(0.4 0 0 / 0.95);
+  --map-panel-ring: oklch(0.72 0.15 237);
+  --map-panel-warm: oklch(0.83 0.09 22);
+  --map-panel-cool: oklch(0.82 0.08 250);
+  --map-panel-scheme: dark;
+}
+
+:root.dark {
+  --map-panel: oklch(0.97 0 0 / 0.92);
+  --map-panel-foreground: oklch(0.205 0 0);
+  --map-panel-border: oklch(0 0 0 / 0.3);
+  --map-panel-hover: oklch(0.8 0 0 / 0.97);
+  --map-panel-ring: oklch(0.6 0.16 237);
+  --map-panel-warm: oklch(0.5 0.17 27);
+  --map-panel-cool: oklch(0.48 0.15 255);
+  --map-panel-scheme: light;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -117,6 +146,13 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-map-panel: var(--map-panel);
+  --color-map-panel-foreground: var(--map-panel-foreground);
+  --color-map-panel-border: var(--map-panel-border);
+  --color-map-panel-hover: var(--map-panel-hover);
+  --color-map-panel-ring: var(--map-panel-ring);
+  --color-map-panel-warm: var(--map-panel-warm);
+  --color-map-panel-cool: var(--map-panel-cool);
 }
 
 @layer base {
@@ -127,6 +163,50 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-inter), Arial, Helvetica, sans-serif;
+  }
+}
+
+/*
+ * The one surface for everything drawn on the map (panels, popups, tooltip,
+ * attribution). It also re-points the ordinary tokens for its subtree, so
+ * content styled with bg-background, text-foreground, border etc. gets the
+ * inverted colours without knowing it sits on the map.
+ */
+.map-surface {
+  --background: var(--map-panel);
+  --foreground: var(--map-panel-foreground);
+  --card: var(--map-panel);
+  --card-foreground: var(--map-panel-foreground);
+  --popover: var(--map-panel);
+  --popover-foreground: var(--map-panel-foreground);
+  --primary: var(--map-panel-foreground);
+  --primary-foreground: var(--map-panel);
+  --muted: var(--map-panel-hover);
+  --muted-foreground: color-mix(
+    in oklab,
+    var(--map-panel-foreground) 75%,
+    transparent
+  );
+  --accent: var(--map-panel-hover);
+  --accent-foreground: var(--map-panel-foreground);
+  --border: var(--map-panel-border);
+  --input: var(--map-panel-border);
+  --ring: var(--map-panel-ring);
+}
+
+/* Page prose colours links blue; on a map surface they follow its text.
+   (Doubled class: it has to outrank `article.typography section a`.) */
+.map-surface.map-surface a:is(:link, :visited) {
+  color: inherit;
+}
+
+/* In a layer so utilities (hover:bg-map-panel-hover, ...) can override */
+@layer components {
+  .map-surface {
+    background-color: var(--map-panel);
+    color: var(--map-panel-foreground);
+    color-scheme: var(--map-panel-scheme);
+    backdrop-filter: blur(6px);
   }
 }
 

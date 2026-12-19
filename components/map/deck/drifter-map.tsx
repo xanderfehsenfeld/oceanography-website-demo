@@ -396,7 +396,7 @@ function DrifterMap({
       overlay={
         hovered && (
           <Tooltip x={hovered.x} y={hovered.y}>
-            <p className="rt-Text rt-r-size-1 rt-TooltipText">
+            <p>
               id: {hovered.id} , speed: {hoveredSpeedMph} mph, frame:{" "}
               {safeFrame}/{frameCount}
             </p>

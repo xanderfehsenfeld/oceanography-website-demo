@@ -8,7 +8,7 @@ const PLOT = { top: 4, bottom: 44 }
 const SEASONS = ["Winter", "Spring", "Summer", "Fall"]
 
 /**
- * A slim time strip for the map's (always dark) control panel, modelled on
+ * A slim time strip for the map's control panel (colours from the map-panel tokens), modelled on
  * the context panels in the LiveOcean forecast movies: the series is drawn
  * across the whole strip, the part already played is shaded, and a dot
  * rides the line at the current time. Drag or use the arrow keys to move
@@ -174,7 +174,7 @@ export default function TimelineStrip({
             y={0}
             width={Math.max(0, nowX)}
             height={PLOT.bottom + 2}
-            className="fill-white/10"
+            className="fill-map-panel-foreground/10"
           />
           {baseline !== undefined ? (
             <>
@@ -185,16 +185,16 @@ export default function TimelineStrip({
                 x2={width}
                 y1={y(baseline)}
                 y2={y(baseline)}
-                className="stroke-white/50"
+                className="stroke-map-panel-foreground/50"
               />
             </>
           ) : (
-            <path d={above} className="fill-white/15" />
+            <path d={above} className="fill-map-panel-foreground/15" />
           )}
           <path
             d={linePath}
             fill="none"
-            className="stroke-white/80"
+            className="stroke-map-panel-foreground/80"
             strokeWidth={1.25}
             strokeLinejoin="round"
           />
@@ -203,7 +203,7 @@ export default function TimelineStrip({
             x2={nowX}
             y1={0}
             y2={PLOT.bottom + 2}
-            className="stroke-white"
+            className="stroke-map-panel-foreground"
             strokeWidth={1.5}
           />
           {hasNow && (
@@ -211,7 +211,7 @@ export default function TimelineStrip({
               cx={nowX}
               cy={y(nowValue)}
               r={4.5}
-              className="fill-white stroke-black"
+              className="fill-map-panel-foreground stroke-map-panel"
               strokeWidth={1.5}
             />
           )}
@@ -231,7 +231,7 @@ export default function TimelineStrip({
                     y={HEIGHT - 4}
                     textAnchor="middle"
                     className={`text-[10px] tracking-wider uppercase ${
-                      active ? "fill-white font-semibold" : "fill-white/55"
+                      active ? "fill-map-panel-foreground font-semibold" : "fill-map-panel-foreground/55"
                     }`}
                   >
                     {name}
@@ -244,7 +244,7 @@ export default function TimelineStrip({
                   x={x(t)}
                   y={HEIGHT - 4}
                   textAnchor="middle"
-                  className="fill-white/65 text-[10px] tabular-nums"
+                  className="fill-map-panel-foreground/65 text-[10px] tabular-nums"
                 >
                   {tickFormat(t)}
                 </text>

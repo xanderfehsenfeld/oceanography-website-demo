@@ -11,10 +11,10 @@ import {
 } from "react"
 import dynamic from "next/dynamic"
 import { Skeleton, Slider } from "@radix-ui/themes"
-import { useTheme } from "next-themes"
 
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { MapTextBoxPlacement } from "@/components/map/deck/map-text-box"
+import { MapPanel } from "@/components/map/map-panel"
 import type { PathwaysSelection } from "@/components/map/deck/pathways-map"
 
 import { useFetchData } from "../../useFetchData"
@@ -183,8 +183,6 @@ export default function DrifterPathways({
   const startLabel = withoutYear(times[startFrame])
   const endLabel = withoutYear(times[endFrame])
 
-  const { theme } = useTheme()
-
   return (
     <div className="gap-4 lg:flex">
       <PathwaysMap
@@ -197,42 +195,40 @@ export default function DrifterPathways({
         initialLong={initialLong}
         zoom={initialZoomLevel}
         controls={
-          <div className={theme === "dark" ? "" : "dark"}>
-            <div
-              className="flex flex-col gap-2 border bg-background px-4 pt-2 pb-4 text-foreground"
-              // Keep slider drags from panning the map
-              onPointerMove={(e) => e.stopPropagation()}
-            >
-              <Skeleton loading={isLoading}>
-                <div
-                  className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs"
-                  data-testid="drift-range"
-                >
-                  <span>
-                    <span className="font-semibold">Drift</span> {startLabel} →{" "}
-                    {endLabel}
-                  </span>
-                  <span className="font-semibold">
-                    {formatDuration(durationHours)}
-                  </span>
-                </div>
-              </Skeleton>
-              <Skeleton loading={isLoading}>
-                <DriftRangeSlider
-                  value={[startHours, endHours]}
-                  max={totalHours}
-                  startLabel={startLabel}
-                  endLabel={endLabel}
-                  onChange={setRange}
-                />
-              </Skeleton>
-            </div>
-          </div>
+          <MapPanel
+            className="flex flex-col gap-2 px-4 pt-2 pb-4"
+            // Keep slider drags from panning the map
+            onPointerMove={(e) => e.stopPropagation()}
+          >
+            <Skeleton loading={isLoading}>
+              <div
+                className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs"
+                data-testid="drift-range"
+              >
+                <span>
+                  <span className="font-semibold">Drift</span> {startLabel} →{" "}
+                  {endLabel}
+                </span>
+                <span className="font-semibold">
+                  {formatDuration(durationHours)}
+                </span>
+              </div>
+            </Skeleton>
+            <Skeleton loading={isLoading}>
+              <DriftRangeSlider
+                value={[startHours, endHours]}
+                max={totalHours}
+                startLabel={startLabel}
+                endLabel={endLabel}
+                onChange={setRange}
+              />
+            </Skeleton>
+          </MapPanel>
         }
         textBox={textBox}
         textBoxContent={
           <div
-            className="border border-black bg-background/85 p-2 text-[11px] leading-snug text-foreground shadow-sm dark:border-white"
+            className="map-surface border p-2 text-[11px] leading-snug shadow-sm"
             data-testid="pathways-status"
           >
             <p className="mb-1 text-[12px] font-semibold">Drifter Pathways</p>

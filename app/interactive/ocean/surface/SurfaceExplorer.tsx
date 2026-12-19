@@ -29,6 +29,7 @@ import TimeSeriesChart, {
 } from "@/components/charts/time-series-chart"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientFieldMap from "@/components/map/client-field-map"
+import { MapPanel } from "@/components/map/map-panel"
 
 import MapLegend from "../_shared/MapLegend"
 import PanelButton from "../_shared/PanelButton"
@@ -276,188 +277,186 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
           </MapLegend>
         }
         controls={
-          <div className={mapIsDark ? "" : "dark"}>
+          <MapPanel
+            className="flex flex-col gap-2 p-3"
+            onPointerMove={(e) => e.stopPropagation()}
+          >
+            {/* Wraps on narrow screens, unlike Radix's SegmentedControl */}
             <div
-              className="flex flex-col gap-2 border bg-background p-3 text-foreground"
-              onPointerMove={(e) => e.stopPropagation()}
+              role="group"
+              aria-label="Variable"
+              className="flex flex-wrap gap-1"
             >
-              {/* Wraps on narrow screens, unlike Radix's SegmentedControl */}
-              <div
-                role="group"
-                aria-label="Variable"
-                className="flex flex-wrap gap-1"
-              >
-                {SURFACE_VARIABLES.map((v) => (
-                  <PanelButton
-                    key={v.id}
-                    aria-pressed={v.id === variableId}
-                    title={v.label}
-                    onClick={() => setVariableId(v.id)}
-                    className={
-                      v.id === variableId
-                        ? "bg-white! font-semibold text-black! hover:bg-white!"
-                        : ""
-                    }
-                  >
-                    {v.short}
-                  </PanelButton>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="date"
-                  aria-label="Date"
-                  className="h-7 rounded border border-white/20 bg-transparent px-1 text-sm [color-scheme:dark]"
-                  min={isoDate(start)}
-                  max={isoDate(start + (dayCount - 1) * DAY_MS)}
-                  value={isoDate(start + day * DAY_MS)}
-                  onChange={(e) => {
-                    const t = Date.parse(e.target.value + "T00:00:00Z")
-                    if (Number.isFinite(t)) {
-                      setPlaying(false)
-                      setDayClamped((t - start) / DAY_MS)
-                    }
-                  }}
-                />
-                <span className="text-xs opacity-80" aria-live="off">
-                  {isLoading
-                    ? "Loading…"
-                    : error
-                      ? "Couldn't load this day"
-                      : ""}
-                </span>
-                <div className="ml-auto flex items-center gap-1">
-                  <PanelButton
-                    aria-label={`Back ${stepDays === 1 ? "a day" : "a week"}`}
-                    onClick={() => step(-stepDays)}
-                  >
-                    <FaChevronLeft />
-                  </PanelButton>
-                  <PanelButton
-                    aria-label={playing ? "Pause" : "Play forward in time"}
-                    onClick={() => setPlaying((p) => !p)}
-                  >
-                    {playing ? <FaPause /> : <FaPlay />}
-                  </PanelButton>
-                  <PanelButton
-                    aria-label={`Forward ${stepDays === 1 ? "a day" : "a week"}`}
-                    onClick={() => step(stepDays)}
-                  >
-                    <FaChevronRight />
-                  </PanelButton>
-                  <div
-                    role="group"
-                    aria-label="Step size"
-                    className="ml-1 flex overflow-hidden rounded"
-                  >
-                    {[
-                      { days: 1, label: "Day" },
-                      { days: 7, label: "Week" },
-                    ].map((option) => (
-                      <PanelButton
-                        key={option.days}
-                        aria-pressed={stepDays === option.days}
-                        onClick={() => setStepDays(option.days)}
-                        className={`rounded-none ${
-                          stepDays === option.days
-                            ? "bg-white! font-semibold text-black! hover:bg-white!"
-                            : ""
-                        }`}
-                      >
-                        {option.label}
-                      </PanelButton>
-                    ))}
-                  </div>
+              {SURFACE_VARIABLES.map((v) => (
+                <PanelButton
+                  key={v.id}
+                  aria-pressed={v.id === variableId}
+                  title={v.label}
+                  onClick={() => setVariableId(v.id)}
+                  className={
+                    v.id === variableId
+                      ? "bg-map-panel-foreground! font-semibold text-map-panel! hover:bg-map-panel-foreground!"
+                      : ""
+                  }
+                >
+                  {v.short}
+                </PanelButton>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                aria-label="Date"
+                className="h-7 rounded border bg-transparent px-1 text-sm"
+                min={isoDate(start)}
+                max={isoDate(start + (dayCount - 1) * DAY_MS)}
+                value={isoDate(start + day * DAY_MS)}
+                onChange={(e) => {
+                  const t = Date.parse(e.target.value + "T00:00:00Z")
+                  if (Number.isFinite(t)) {
+                    setPlaying(false)
+                    setDayClamped((t - start) / DAY_MS)
+                  }
+                }}
+              />
+              <span className="text-xs opacity-80" aria-live="off">
+                {isLoading
+                  ? "Loading…"
+                  : error
+                    ? "Couldn't load this day"
+                    : ""}
+              </span>
+              <div className="ml-auto flex items-center gap-1">
+                <PanelButton
+                  aria-label={`Back ${stepDays === 1 ? "a day" : "a week"}`}
+                  onClick={() => step(-stepDays)}
+                >
+                  <FaChevronLeft />
+                </PanelButton>
+                <PanelButton
+                  aria-label={playing ? "Pause" : "Play forward in time"}
+                  onClick={() => setPlaying((p) => !p)}
+                >
+                  {playing ? <FaPause /> : <FaPlay />}
+                </PanelButton>
+                <PanelButton
+                  aria-label={`Forward ${stepDays === 1 ? "a day" : "a week"}`}
+                  onClick={() => step(stepDays)}
+                >
+                  <FaChevronRight />
+                </PanelButton>
+                <div
+                  role="group"
+                  aria-label="Step size"
+                  className="ml-1 flex overflow-hidden rounded"
+                >
+                  {[
+                    { days: 1, label: "Day" },
+                    { days: 7, label: "Week" },
+                  ].map((option) => (
+                    <PanelButton
+                      key={option.days}
+                      aria-pressed={stepDays === option.days}
+                      onClick={() => setStepDays(option.days)}
+                      className={`rounded-none ${
+                        stepDays === option.days
+                          ? "bg-map-panel-foreground! font-semibold text-map-panel! hover:bg-map-panel-foreground!"
+                          : ""
+                      }`}
+                    >
+                      {option.label}
+                    </PanelButton>
+                  ))}
                 </div>
               </div>
-              <TimelineStrip
-                times={times}
-                values={regionSeries?.[regionId]}
-                range={yearRange}
-                selectedIndex={day}
-                onSelectIndex={(i) => {
-                  setPlaying(false)
-                  setDayClamped(i)
-                }}
-                seasons
-                label={`Day of ${new Date(start + day * DAY_MS).getUTCFullYear()}, with the ${region?.label ?? "area"} average`}
-                formatValue={(v) => formatValue(variable, v)}
-                formatTime={longDate}
-              />
-              <div className="flex items-center gap-2 text-[11px] opacity-80">
-                <span className="tabular-nums">
-                  {isoDate(start).slice(0, 4)}
-                </span>
-                <Slider
-                  size="1"
-                  className="flex-1"
-                  min={0}
-                  max={dayCount - 1}
-                  step={1}
-                  value={[day]}
-                  aria-label="Day, across all years"
-                  onValueChange={([v]) => {
-                    setPlaying(false)
-                    setDay(v)
-                  }}
-                />
-                <span className="tabular-nums">
-                  {isoDate(start + (dayCount - 1) * DAY_MS).slice(0, 4)}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="mr-auto text-xs opacity-80">
-                  Line: {region?.label ?? "area"} average, this year
-                </span>
-                <PanelButton
-                  disabled={!values || !grid}
-                  onClick={() => {
-                    const r =
-                      values &&
-                      grid &&
-                      viewRef.current &&
-                      percentileRange(values, grid, viewRef.current)
-                    if (r) setRanges((prev) => ({ ...prev, [variableId]: r }))
-                  }}
-                >
-                  Fit colours to view
-                </PanelButton>
-                {ranges[variableId] && (
-                  <PanelButton
-                    className="bg-transparent underline"
-                    onClick={() =>
-                      setRanges((prev) => {
-                        const next = { ...prev }
-                        delete next[variableId]
-                        return next
-                      })
-                    }
-                  >
-                    Reset colours
-                  </PanelButton>
-                )}
-              </div>
-              <p
-                className="min-h-[2.5em] text-xs tabular-nums"
-                data-testid="readout"
-              >
-                <strong data-testid="shown-date">
-                  {longDate(start + shownDay * DAY_MS)}
-                </strong>
-                {" · "}
-                {hover && hoverValue !== null && hoverValue === hoverValue ? (
-                  <>
-                    {formatLatLng(hover.lat, hover.lng)}:{" "}
-                    <strong>{formatValue(variable, hoverValue)}</strong>
-                  </>
-                ) : hover ? (
-                  <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
-                ) : (
-                  <>Hover over the water to read values.</>
-                )}
-              </p>
             </div>
-          </div>
+            <TimelineStrip
+              times={times}
+              values={regionSeries?.[regionId]}
+              range={yearRange}
+              selectedIndex={day}
+              onSelectIndex={(i) => {
+                setPlaying(false)
+                setDayClamped(i)
+              }}
+              seasons
+              label={`Day of ${new Date(start + day * DAY_MS).getUTCFullYear()}, with the ${region?.label ?? "area"} average`}
+              formatValue={(v) => formatValue(variable, v)}
+              formatTime={longDate}
+            />
+            <div className="flex items-center gap-2 text-[11px] opacity-80">
+              <span className="tabular-nums">
+                {isoDate(start).slice(0, 4)}
+              </span>
+              <Slider
+                size="1"
+                className="flex-1"
+                min={0}
+                max={dayCount - 1}
+                step={1}
+                value={[day]}
+                aria-label="Day, across all years"
+                onValueChange={([v]) => {
+                  setPlaying(false)
+                  setDay(v)
+                }}
+              />
+              <span className="tabular-nums">
+                {isoDate(start + (dayCount - 1) * DAY_MS).slice(0, 4)}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="mr-auto text-xs opacity-80">
+                Line: {region?.label ?? "area"} average, this year
+              </span>
+              <PanelButton
+                disabled={!values || !grid}
+                onClick={() => {
+                  const r =
+                    values &&
+                    grid &&
+                    viewRef.current &&
+                    percentileRange(values, grid, viewRef.current)
+                  if (r) setRanges((prev) => ({ ...prev, [variableId]: r }))
+                }}
+              >
+                Fit colours to view
+              </PanelButton>
+              {ranges[variableId] && (
+                <PanelButton
+                  className="bg-transparent underline"
+                  onClick={() =>
+                    setRanges((prev) => {
+                      const next = { ...prev }
+                      delete next[variableId]
+                      return next
+                    })
+                  }
+                >
+                  Reset colours
+                </PanelButton>
+              )}
+            </div>
+            <p
+              className="min-h-[2.5em] text-xs tabular-nums"
+              data-testid="readout"
+            >
+              <strong data-testid="shown-date">
+                {longDate(start + shownDay * DAY_MS)}
+              </strong>
+              {" · "}
+              {hover && hoverValue !== null && hoverValue === hoverValue ? (
+                <>
+                  {formatLatLng(hover.lat, hover.lng)}:{" "}
+                  <strong>{formatValue(variable, hoverValue)}</strong>
+                </>
+              ) : hover ? (
+                <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
+              ) : (
+                <>Hover over the water to read values.</>
+              )}
+            </p>
+          </MapPanel>
         }
       />
 

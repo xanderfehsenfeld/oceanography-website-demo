@@ -2,7 +2,7 @@ import { ELEVATION_SOURCE } from "./deck/terrain"
 
 export const Attribution = () => (
   <div className="flex justify-end">
-    <div className="bg-white/70 px-1.5 text-right text-[11px] leading-5 text-neutral-700 dark:bg-black/50 dark:text-neutral-300 [&_a]:text-[#0078a8] dark:[&_a]:text-sky-300">
+    <div className="map-surface rounded-tl px-1.5 text-right text-[11px] leading-5 [&_a]:underline [&_a]:underline-offset-2">
       <a href="https://deck.gl" target="_blank">
         deck.gl
       </a>{" "}

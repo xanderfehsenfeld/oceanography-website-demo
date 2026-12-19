@@ -5,6 +5,7 @@ import { Skeleton } from "@radix-ui/themes"
 import useSWR, { preload } from "swr"
 
 import ClientMapView from "@/components/map/client-map-view"
+import { MapPanel } from "@/components/map/map-panel"
 import TimeControls from "@/components/map/time-controls"
 
 import { fetchPoints, fetchTimes } from "../../fetchData"
@@ -71,12 +72,10 @@ function DriftersPugetSound({ children }: { children: ReactNode }) {
         showAllLines
         isPlaying={playbackSpeed !== 0}
         controls={
-          <div className={`flex flex-col gap-2 border bg-background p-4 pb-6`}>
-            <div className="typography">
-              <Skeleton loading={isLoading}>
-                <h3>Time Slider: {displayValue}</h3>
-              </Skeleton>
-            </div>
+          <MapPanel className="flex flex-col gap-2 p-4 pb-6">
+            <Skeleton loading={isLoading}>
+              <h3 className="text-lg font-semibold">Time Slider: {displayValue}</h3>
+            </Skeleton>
             <TimeControls
               isLoading={isLoading}
               value={sliderValue}
@@ -88,7 +87,7 @@ function DriftersPugetSound({ children }: { children: ReactNode }) {
               }}
               playbackSpeed={playbackSpeed}
             />
-          </div>
+          </MapPanel>
         }
       />
 

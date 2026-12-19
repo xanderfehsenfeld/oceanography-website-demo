@@ -28,6 +28,7 @@ import TimeSeriesChart, {
 } from "@/components/charts/time-series-chart"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientFieldMap from "@/components/map/client-field-map"
+import { MapPanel } from "@/components/map/map-panel"
 
 import MapLegend from "../_shared/MapLegend"
 import PanelButton from "../_shared/PanelButton"
@@ -278,100 +279,98 @@ export default function HeatwaveExplorer({
           </MapLegend>
         }
         controls={
-          <div className={isDark ? "" : "dark"}>
-            <div
-              className="flex flex-col gap-2 border bg-background p-3 text-foreground"
-              onPointerMove={(e) => e.stopPropagation()}
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <SegmentedControl.Root
-                  size="1"
-                  value={view}
-                  onValueChange={(v) => setView(v as View)}
-                >
-                  <SegmentedControl.Item value="anomaly">
-                    Anomaly
-                  </SegmentedControl.Item>
-                  <SegmentedControl.Item value="temperature">
-                    Temperature
-                  </SegmentedControl.Item>
-                </SegmentedControl.Root>
-                <div className="ml-auto flex items-center gap-1">
-                  <PanelButton
-                    aria-label="Previous month"
-                    onClick={() => step(-1)}
-                  >
-                    <FaChevronLeft />
-                  </PanelButton>
-                  <PanelButton
-                    aria-label={playing ? "Pause" : "Play through the months"}
-                    onClick={() => {
-                      if (month >= monthCount - 1) setMonth(0)
-                      setPlaying((p) => !p)
-                    }}
-                  >
-                    {playing ? <FaPause /> : <FaPlay />}
-                  </PanelButton>
-                  <PanelButton aria-label="Next month" onClick={() => step(1)}>
-                    <FaChevronRight />
-                  </PanelButton>
-                </div>
-              </div>
-              <div className="flex items-baseline justify-between gap-2">
-                <Skeleton loading={isLoading}>
-                  <strong className="text-sm" data-testid="month-label">
-                    {monthLabel(startYear, month)}
-                  </strong>
-                </Skeleton>
-                <span className="text-xs opacity-80">
-                  {view === "anomaly"
-                    ? "Difference from the 2014–2024 average for this month"
-                    : "Monthly mean surface temperature"}
-                </span>
-              </div>
-              <TimelineStrip
-                times={times}
-                values={regionSeries?.anomaly}
-                selectedIndex={month}
-                onSelectIndex={(i) => {
-                  setPlaying(false)
-                  setMonth(i)
-                }}
-                baseline={0}
-                label={`Month, with the ${region?.label ?? "area"} average anomaly`}
-                formatValue={fmtAnomaly}
-                formatTime={(t) => {
-                  const d = new Date(t)
-                  return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-                }}
-              />
-              <p className="text-xs opacity-80">
-                Shading: {region?.label ?? "area"} average,{" "}
-                <span className="text-[#f7b0ad]">warmer</span> or{" "}
-                <span className="text-[#9dc8f7]">cooler</span> than usual
-              </p>
-              <p
-                className="min-h-[2.5em] text-xs tabular-nums"
-                data-testid="readout"
+          <MapPanel
+            className="flex flex-col gap-2 p-3"
+            onPointerMove={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <SegmentedControl.Root
+                size="1"
+                value={view}
+                onValueChange={(v) => setView(v as View)}
               >
-                {hover &&
-                hoverValues &&
-                hoverValues.anomaly === hoverValues.anomaly ? (
-                  <>
-                    {formatLatLng(hover.lat, hover.lng)}:{" "}
-                    <strong>{fmtTemp(hoverValues.temperature)}</strong>, usually{" "}
-                    {fmtTemp(hoverValues.normal)} in{" "}
-                    {monthLabel(startYear, month).split(" ")[0]} (
-                    <strong>{fmtAnomaly(hoverValues.anomaly)}</strong>)
-                  </>
-                ) : hover ? (
-                  <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
-                ) : (
-                  <>Hover over the water to read values.</>
-                )}
-              </p>
+                <SegmentedControl.Item value="anomaly">
+                  Anomaly
+                </SegmentedControl.Item>
+                <SegmentedControl.Item value="temperature">
+                  Temperature
+                </SegmentedControl.Item>
+              </SegmentedControl.Root>
+              <div className="ml-auto flex items-center gap-1">
+                <PanelButton
+                  aria-label="Previous month"
+                  onClick={() => step(-1)}
+                >
+                  <FaChevronLeft />
+                </PanelButton>
+                <PanelButton
+                  aria-label={playing ? "Pause" : "Play through the months"}
+                  onClick={() => {
+                    if (month >= monthCount - 1) setMonth(0)
+                    setPlaying((p) => !p)
+                  }}
+                >
+                  {playing ? <FaPause /> : <FaPlay />}
+                </PanelButton>
+                <PanelButton aria-label="Next month" onClick={() => step(1)}>
+                  <FaChevronRight />
+                </PanelButton>
+              </div>
             </div>
-          </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <Skeleton loading={isLoading}>
+                <strong className="text-sm" data-testid="month-label">
+                  {monthLabel(startYear, month)}
+                </strong>
+              </Skeleton>
+              <span className="text-xs opacity-80">
+                {view === "anomaly"
+                  ? "Difference from the 2014–2024 average for this month"
+                  : "Monthly mean surface temperature"}
+              </span>
+            </div>
+            <TimelineStrip
+              times={times}
+              values={regionSeries?.anomaly}
+              selectedIndex={month}
+              onSelectIndex={(i) => {
+                setPlaying(false)
+                setMonth(i)
+              }}
+              baseline={0}
+              label={`Month, with the ${region?.label ?? "area"} average anomaly`}
+              formatValue={fmtAnomaly}
+              formatTime={(t) => {
+                const d = new Date(t)
+                return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
+              }}
+            />
+            <p className="text-xs opacity-80">
+              Shading: {region?.label ?? "area"} average,{" "}
+              <span className="text-map-panel-warm">warmer</span> or{" "}
+              <span className="text-map-panel-cool">cooler</span> than usual
+            </p>
+            <p
+              className="min-h-[2.5em] text-xs tabular-nums"
+              data-testid="readout"
+            >
+              {hover &&
+              hoverValues &&
+              hoverValues.anomaly === hoverValues.anomaly ? (
+                <>
+                  {formatLatLng(hover.lat, hover.lng)}:{" "}
+                  <strong>{fmtTemp(hoverValues.temperature)}</strong>, usually{" "}
+                  {fmtTemp(hoverValues.normal)} in{" "}
+                  {monthLabel(startYear, month).split(" ")[0]} (
+                  <strong>{fmtAnomaly(hoverValues.anomaly)}</strong>)
+                </>
+              ) : hover ? (
+                <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
+              ) : (
+                <>Hover over the water to read values.</>
+              )}
+            </p>
+          </MapPanel>
         }
       />
 
