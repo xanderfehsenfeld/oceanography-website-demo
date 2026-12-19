@@ -1,0 +1,65 @@
+# Continuous delivery: build, push and deploy the data service.
+#
+# Runs automatically on every push to main (Cloud Build trigger
+# "Continuous-Delivery" in project oceanography-gis). To run it by hand from
+# a checkout:
+#
+#   gcloud builds submit --config cloudmigrate.yaml --project oceanography-gis
+#
+# Database migrations run when the container starts (see entrypoint.sh).
+
+steps:
+  - id: "Build container image"
+    name: "gcr.io/cloud-builders/docker"
+    args:
+      - build
+      - "--tag=${_IMAGE}:${BUILD_ID}"
+      - "--tag=${_IMAGE}:latest"
+      - "."
+
+  - id: "Push container image"
+    name: "gcr.io/cloud-builders/docker"
+    args: ["push", "--all-tags", "${_IMAGE}"]
+
+  - id: "Deploy web service"
+    name: "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - "${_SERVICE_NAME}"
+      - "--image=${_IMAGE}:${BUILD_ID}"
+      - "--region=${_REGION}"
+      - "--quiet"
+
+  # The upstream-processing job runs the same code as the web service, so
+  # keep it on the image that was just deployed.
+  - id: "Update upstream-processing job"
+    name: "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
+    entrypoint: gcloud
+    args:
+      - run
+      - jobs
+      - update
+      - "${_JOB_NAME}"
+      - "--image=${_IMAGE}:${BUILD_ID}"
+      - "--region=${_REGION}"
+      - "--quiet"
+
+options:
+  dynamicSubstitutions: true
+  # Required because the trigger runs the build as a user-specified service
+  # account. Without it every triggered build fails before starting.
+  logging: CLOUD_LOGGING_ONLY
+
+substitutions:
+  _REGION: us-west1
+  _SERVICE_NAME: oceanography-gis
+  _JOB_NAME: process-upstream-data
+  _ARTIFACT_REGISTRY: cloud-run-source-deploy
+  # The image the Cloud Run service and job already run
+  _IMAGE: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_ARTIFACT_REGISTRY}/liveocean-data-service
+
+images:
+  - "${_IMAGE}:${BUILD_ID}"
+  - "${_IMAGE}:latest"
