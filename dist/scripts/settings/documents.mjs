@@ -101,6 +101,10 @@ export const Documents = [
                 href: "/ocean/surface",
             },
             {
+                title: "Hypoxia Tracker: Bottom Oxygen",
+                href: "/ocean/hypoxia",
+            },
+            {
                 title: "Observation Viewer",
                 href: "/observationsviewer",
             },

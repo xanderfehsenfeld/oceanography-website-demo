@@ -110,6 +110,10 @@ export const Documents: Paths[] = [
         href: "/ocean/surface",
       },
       {
+        title: "Hypoxia Tracker: Bottom Oxygen",
+        href: "/ocean/hypoxia",
+      },
+      {
         title: "Observation Viewer",
         href: "/observationsviewer",
       },
