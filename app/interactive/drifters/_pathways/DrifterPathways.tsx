@@ -13,9 +13,9 @@ import dynamic from "next/dynamic"
 import { Skeleton, Slider } from "@radix-ui/themes"
 import { useTheme } from "next-themes"
 
-import ClientMapView from "@/components/map/client-map-view"
-import type { MapTextBoxPlacement } from "@/components/map/map-text-box"
-import type { PathwaysSelection } from "@/components/map/pathways-overlay"
+import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
+import type { MapTextBoxPlacement } from "@/components/map/deck/map-text-box"
+import type { PathwaysSelection } from "@/components/map/deck/pathways-map"
 
 import { useFetchData } from "../../useFetchData"
 import { IDataFileNames } from "../pugetsound/types"
@@ -24,13 +24,10 @@ import {
   hoursPerFrame as getHoursPerFrame,
 } from "./forecastTime"
 
-// Leaflet/PIXI touch `window` on import, so load map layers client-side only
-const PathwaysOverlay = dynamic(
-  () => import("@/components/map/pathways-overlay"),
-  { ssr: false }
-)
-const MapTextBox = dynamic(() => import("@/components/map/map-text-box"), {
+// deck.gl needs WebGL, so the map only renders in the browser
+const PathwaysMap = dynamic(() => import("@/components/map/deck/pathways-map"), {
   ssr: false,
+  loading: ClientMapViewLoadingSkeleton,
 })
 
 const DEFAULT_DURATION_HOURS = 24
@@ -190,11 +187,15 @@ export default function DrifterPathways({
 
   return (
     <div className="gap-4 lg:flex">
-      <ClientMapView
+      <PathwaysMap
+        points={points}
+        startFrame={startFrame}
+        durationFrames={endFrame - startFrame}
+        onLoadData={onLoadData}
+        onSelectionChange={setSelection}
         initialLat={initialLat}
         initialLong={initialLong}
         zoom={initialZoomLevel}
-        circles={[]}
         controls={
           <div className={theme === "dark" ? "" : "dark"}>
             <div
@@ -228,38 +229,25 @@ export default function DrifterPathways({
             </div>
           </div>
         }
-      >
-        {frameCount > 0 && (
-          <>
-            <PathwaysOverlay
-              points={points}
-              startFrame={startFrame}
-              durationFrames={endFrame - startFrame}
-              onLoadData={onLoadData}
-              onSelectionChange={setSelection}
-            />
-            <MapTextBox {...textBox}>
-              <div
-                className="border border-black bg-background/85 p-2 text-[11px] leading-snug text-foreground shadow-sm dark:border-white"
-                data-testid="pathways-status"
-              >
-                <p className="mb-1 text-[12px] font-semibold">
-                  Drifter Pathways
-                </p>
-                {isLoading ? (
-                  <p>Loading drifter tracks…</p>
-                ) : (
-                  <PathwaysStatus
-                    selection={selection}
-                    hoursPerFrame={hoursPerFrame}
-                    durationHours={durationHours}
-                  />
-                )}
-              </div>
-            </MapTextBox>
-          </>
-        )}
-      </ClientMapView>
+        textBox={textBox}
+        textBoxContent={
+          <div
+            className="border border-black bg-background/85 p-2 text-[11px] leading-snug text-foreground shadow-sm dark:border-white"
+            data-testid="pathways-status"
+          >
+            <p className="mb-1 text-[12px] font-semibold">Drifter Pathways</p>
+            {isLoading ? (
+              <p>Loading drifter tracks…</p>
+            ) : (
+              <PathwaysStatus
+                selection={selection}
+                hoursPerFrame={hoursPerFrame}
+                durationHours={durationHours}
+              />
+            )}
+          </div>
+        }
+      />
       <div className="flex-1 gap-2">{children}</div>
     </div>
   )

@@ -46,6 +46,7 @@ const TimeControls = ({
             className="h-9 w-9 cursor-pointer"
             onClick={() => onPlaybackChange(0)}
             value="0"
+            aria-label="Pause"
           >
             <FaPause />{" "}
           </SegmentedControl.Item>
@@ -55,6 +56,7 @@ const TimeControls = ({
               onPlaybackChange(1)
             }}
             value="1"
+            aria-label="Play"
           >
             <FaPlay />
           </SegmentedControl.Item>
@@ -62,6 +64,7 @@ const TimeControls = ({
             <SegmentedControl.Item
               className="h-9 w-9 cursor-pointer"
               value="2"
+              aria-label="Fast-forward"
               onClick={() => {
                 onPlaybackChange(2)
               }}

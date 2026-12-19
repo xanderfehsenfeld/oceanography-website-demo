@@ -1,64 +1,96 @@
 "use client"
 
-import { CircleMarker, Popup, Tooltip } from "react-leaflet"
-import Control from "react-leaflet-custom-control"
+import { useState } from "react"
+import { PickingInfo } from "@deck.gl/core"
+import { ScatterplotLayer } from "@deck.gl/layers"
+import { RxCross2 } from "react-icons/rx"
 
-import { Attribution } from "@/components/map/attribution"
-import MapView from "@/components/map/map-view"
+import DeckMap from "@/components/map/deck/deck-map"
+import { Tooltip } from "@/components/ui/tooltip"
 
 import stations from "./stations"
 
 const imagePathPrefix =
   "https://faculty.washington.edu/pmacc/LO/Figs_validation/ctd/"
 
+type Station = (typeof stations)[number]
+
 function StationsMap() {
+  const [hovered, setHovered] = useState<{
+    station: Station
+    x: number
+    y: number
+  } | null>(null)
+  const [open, setOpen] = useState<Station | null>(null)
+
+  // The terrain is pickable too, so only react to the stations layer
+  const stationAt = (info: PickingInfo<Station>) =>
+    info.layer?.id === "stations" ? info.object : undefined
+
+  const onHover = (info: PickingInfo<Station>) => {
+    const station = stationAt(info)
+    setHovered(station ? { station, x: info.x, y: info.y } : null)
+  }
+
+  const onClick = (info: PickingInfo<Station>) => {
+    const station = stationAt(info)
+    if (station) setOpen(station)
+  }
+
   return (
-    <MapView
+    <DeckMap
       initialLat={48}
       initialLong={-123}
       zoom={8}
-      circles={[]}
-      allPoints={[]}
-    >
-      {stations.map(({ lat, lng, longname, sta }) => {
-        return (
-          <CircleMarker
-            key={sta}
-            color="red"
-            fillColor="#f03"
-            fillOpacity={0.5}
-            radius={5}
-            center={[lat, lng]}
-          >
-            <Popup
-              autoPan
-              maxHeight={800}
-              maxWidth={800}
-              autoPanPadding={[25, 25]}
-              className="w-[275px] sm:w-md"
-            >
-              <h3>{longname}</h3>
-              <p>
-                <img
-                  src={`${imagePathPrefix}${sta}.png`}
-                  alt={longname}
-                  width="100%"
-                />
+      onHover={onHover}
+      onClick={onClick}
+      cursor={hovered ? "pointer" : "grab"}
+      layers={() => [
+        new ScatterplotLayer<Station>({
+          id: "stations",
+          data: stations,
+          getPosition: (d) => [d.lng, d.lat],
+          getRadius: 5,
+          radiusUnits: "pixels",
+          getFillColor: [255, 0, 51, 128], // #f03 @ 0.5
+          stroked: true,
+          getLineColor: [255, 0, 0, 255],
+          getLineWidth: 3,
+          lineWidthUnits: "pixels",
+          pickable: true,
+        }),
+      ]}
+      overlay={
+        <>
+          {hovered && hovered.station !== open && (
+            <Tooltip x={hovered.x} y={hovered.y}>
+              <p className="rt-Text rt-r-size-1 rt-TooltipText">
+                {hovered.station.longname}
               </p>
-            </Popup>
-            <Tooltip content={longname} />
-          </CircleMarker>
-        )
-      })}
-
-      <Control
-        container={{ className: "w-full m-0" }}
-        prepend
-        position="bottomleft"
-      >
-        <Attribution />
-      </Control>
-    </MapView>
+            </Tooltip>
+          )}
+          {open && (
+            <div className="absolute top-2.5 right-2.5 z-30 max-h-[70%] w-[275px] overflow-auto rounded-md border bg-background p-3 shadow-lg sm:w-md">
+              <div className="mb-2 flex items-start justify-between gap-2">
+                <h3 className="font-semibold">{open.longname}</h3>
+                <button
+                  aria-label="Close"
+                  className="cursor-pointer p-1"
+                  onClick={() => setOpen(null)}
+                >
+                  <RxCross2 />
+                </button>
+              </div>
+              <img
+                src={`${imagePathPrefix}${open.sta}.png`}
+                alt={open.longname}
+                width="100%"
+              />
+            </div>
+          )}
+        </>
+      }
+    />
   )
 }
 
