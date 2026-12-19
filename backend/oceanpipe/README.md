@@ -46,16 +46,49 @@ So the pipeline is not a scheduled job and is not part of the site's build
 - again when the pipeline's output changes: new regions, encodings or
   variables, or source files extended with more years.
 
-Today it is run by hand and the output sits in `public/data/ocean/`, which is
-git-ignored, so a deployed site has no data until the output is hosted
-somewhere and `NEXT_PUBLIC_OCEAN_DATA_BASE` points at it.
+### In the cloud: the `ocean-pipeline` job
 
-**Planned (not built yet):** run it in the cloud next to the data service, as
-a Cloud Run job like `process-upstream-data`, writing to a Cloud Storage
-bucket that the site reads. It would be started by hand, or by Cloud Build
-when `backend/oceanpipe/` changes, rather than on a timer. That needs an
-image with the `pipeline` dependency group, a bucket, and
-`OCEAN_DATA_OUT` support for writing to it.
+The deployed site's data is produced by a Cloud Run job in the
+`oceanography-gis` project, next to the data service:
+
+| | |
+|---|---|
+| Job | `ocean-pipeline` (region `us-west1`), running `python -m oceanpipe` (all three steps) |
+| Image | the data service's image; every deploy points the job at the new image (`backend/cloudmigrate.yaml`) |
+| Output | bucket `oceanography-gis-ocean-data`, mounted in the job at `/mnt/ocean-data` (`OCEAN_DATA_OUT=/mnt/ocean-data/ocean`) |
+| Served from | `https://storage.googleapis.com/oceanography-gis-ocean-data/ocean` (public read) |
+
+Deploying does not run it. Start it when the output needs to change:
+
+```bash
+gcloud run jobs execute ocean-pipeline --region us-west1 --project oceanography-gis
+
+# progress and logs
+gcloud run jobs executions list --job ocean-pipeline --region us-west1 --project oceanography-gis
+gcloud beta run jobs executions logs read <EXECUTION> --region us-west1 --project oceanography-gis
+```
+
+A run takes about 20 minutes. Its work files are in the job's memory, so an
+interrupted run starts again from the beginning.
+
+The job was created with:
+
+```bash
+gcloud run jobs create ocean-pipeline --project oceanography-gis --region us-west1 \
+  --image us-west1-docker.pkg.dev/oceanography-gis/cloud-run-source-deploy/liveocean-data-service:latest \
+  --command uv --args run,--group,pipeline,python,-m,oceanpipe \
+  --cpu 4 --memory 8Gi --task-timeout 3600 --max-retries 0 \
+  --add-volume name=ocean-data,type=cloud-storage,bucket=oceanography-gis-ocean-data \
+  --add-volume-mount volume=ocean-data,mount-path=/mnt/ocean-data \
+  --set-env-vars OCEAN_DATA_OUT=/mnt/ocean-data/ocean,OCEAN_PIPELINE_CACHE=/tmp/oceanpipe
+```
+
+### On your machine
+
+Running the pipeline locally (the commands under "Running") writes to
+`public/data/ocean/`, which is git-ignored. Point the site at it with
+`NEXT_PUBLIC_OCEAN_DATA_BASE=/data/ocean` to try pipeline changes before
+running the job.
 
 ## Known limitations
 

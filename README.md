@@ -75,26 +75,29 @@ few seconds while the backend fetches the forecast from LiveOcean.
 ### Ocean data for the explorer pages
 
 The Marine Heatwaves and Daily Ocean Surface Explorer pages
-(`/interactive/ocean/…`) read files that the pipeline in `backend/oceanpipe/`
-writes to `public/data/ocean/`. They are git-ignored (57 MB), so generate them
-once (needs [uv](https://docs.astral.sh/uv/)):
+(`/interactive/ocean/…`) read data prepared by the pipeline in
+`backend/oceanpipe/`. By default they read what the `ocean-pipeline` Cloud
+Run job wrote to a public bucket, so the pages work without any setup.
+
+To try changes to the pipeline, run it on your machine (needs
+[uv](https://docs.astral.sh/uv/)) and point the site at its output:
 
 ```bash
-pnpm run ocean:data         # ~17 min in total; each step can be re-run
+pnpm run ocean:data         # ~17 min in total; writes public/data/ocean/ (git-ignored)
+NEXT_PUBLIC_OCEAN_DATA_BASE=/data/ocean pnpm run dev
 ```
 
-or run the steps one at a time, as described in
-[backend/oceanpipe/README.md](backend/oceanpipe/README.md). Without the files
-the pages load but show no map or charts. The daily maps themselves are read
-straight from the model output on `s3.kopah.uw.edu`, through the `/api/cas7/`
-proxy.
+When and how the pipeline runs in the cloud is described in
+[backend/oceanpipe/README.md](backend/oceanpipe/README.md). The daily maps
+themselves are read straight from the model output on `s3.kopah.uw.edu`,
+through the `/api/cas7/` proxy.
 
 ### Environment variables
 
 | Variable | Default | What it does |
 |---|---|---|
 | `BACKEND_URL` | the deployed Cloud Run service | Backend that `/api/forecast/drifters/…` is proxied to |
-| `NEXT_PUBLIC_OCEAN_DATA_BASE` | `/data/ocean` | Where the ocean pipeline's output is served from, e.g. a bucket |
+| `NEXT_PUBLIC_OCEAN_DATA_BASE` | the `oceanography-gis-ocean-data` bucket | Where the ocean pipeline's output is read from; `/data/ocean` for output generated locally |
 | `NEXT_PUBLIC_TERRAIN_TILES_URL` | self-hosted bare-earth tiles | Elevation tiles for the maps (`aws` for the AWS Terrain Tiles) |
 
 ### Tests

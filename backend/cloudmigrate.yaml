@@ -48,6 +48,21 @@ steps:
       - "--region=${_REGION}"
       - "--quiet"
 
+  # The ocean data pipeline (oceanpipe/) is a job on the same image. This
+  # only updates its image; it runs when someone starts it (see
+  # oceanpipe/README.md), because its source data doesn't change.
+  - id: "Update ocean-pipeline job"
+    name: "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
+    entrypoint: gcloud
+    args:
+      - run
+      - jobs
+      - update
+      - "${_OCEAN_JOB_NAME}"
+      - "--image=${_IMAGE}:${BUILD_ID}"
+      - "--region=${_REGION}"
+      - "--quiet"
+
 options:
   dynamicSubstitutions: true
   # Required because the trigger runs the build as a user-specified service
@@ -58,6 +73,7 @@ substitutions:
   _REGION: us-west1
   _SERVICE_NAME: oceanography-gis
   _JOB_NAME: process-upstream-data
+  _OCEAN_JOB_NAME: ocean-pipeline
   _ARTIFACT_REGISTRY: cloud-run-source-deploy
   # The image the Cloud Run service and job already run
   _IMAGE: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_ARTIFACT_REGISTRY}/liveocean-data-service

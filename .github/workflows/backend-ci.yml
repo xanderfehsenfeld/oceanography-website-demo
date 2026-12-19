@@ -63,7 +63,7 @@ jobs:
         run: uv run python manage.py test
 
   # The ocean data pipeline (backend/oceanpipe) has its own dependency group,
-  # which the service and its image don't install.
+  # which the service's own tests don't need.
   pipeline:
     runs-on: ubuntu-latest
     steps:

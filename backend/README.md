@@ -62,8 +62,10 @@ Run the following command to build and run the docker container. May take awhile
 [`oceanpipe/`](oceanpipe/README.md) extracts web-sized subsets of LiveOcean
 model output for the website's Marine Heatwaves and Daily Ocean Surface
 Explorer pages. It is a set of command-line scripts, not part of the Django
-service: its packages are in the `pipeline` dependency group, which the
-service and its Docker image don't install.
+service, though it ships in the same image (its packages are the `pipeline`
+dependency group). In the cloud it runs as the `ocean-pipeline` Cloud Run
+job, started by hand; see [oceanpipe/README.md](oceanpipe/README.md). To run
+it locally:
 
 ```shell
 uv run --group pipeline python -m oceanpipe.sst_anomaly
@@ -85,7 +87,9 @@ uv run --group pipeline python -m oceanpipe.surface series
   (`us-west1-docker.pkg.dev/oceanography-gis/cloud-run-source-deploy/liveocean-data-service`,
   tagged with the build ID and `latest`), deploys it to the `oceanography-gis`
   Cloud Run service, and points the `process-upstream-data` Cloud Run job at
-  the same image. Migrations run when the container starts (`entrypoint.sh`).
+  the same image, and likewise the `ocean-pipeline` job (which only runs
+  when started by hand). Migrations run when the container starts
+  (`entrypoint.sh`).
 
 So deploying is: merge a pull request into `main`.
 

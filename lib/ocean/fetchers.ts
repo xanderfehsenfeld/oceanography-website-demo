@@ -4,9 +4,15 @@ import { buildGrid, type OceanGrid } from "./grid"
 import { loadChunkOffThread } from "./surface-decoder"
 import type { GridJson, SstAnomalyManifest, SurfaceManifest } from "./types"
 
-/** Where the pipeline's output is served from (public/data/ocean by default). */
+/**
+ * Where the pipeline's output is served from: the bucket the `ocean-pipeline`
+ * Cloud Run job writes to (see backend/oceanpipe/README.md). Set
+ * NEXT_PUBLIC_OCEAN_DATA_BASE=/data/ocean to use output generated on your
+ * machine (public/data/ocean) instead.
+ */
 export const OCEAN_DATA_BASE =
-  process.env.NEXT_PUBLIC_OCEAN_DATA_BASE ?? "/data/ocean"
+  process.env.NEXT_PUBLIC_OCEAN_DATA_BASE ??
+  "https://storage.googleapis.com/oceanography-gis-ocean-data/ocean"
 
 /** Proxy to the model output bucket (see next.config.mjs). */
 export const SOURCE_PROXY = "/api/cas7/"

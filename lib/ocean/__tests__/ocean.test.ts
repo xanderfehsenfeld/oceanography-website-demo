@@ -8,7 +8,7 @@ import { decodeHdf5Float32Chunk, gunzipIfNeeded, unshuffle } from "../bytes"
 import { cropChunk } from "../chunk"
 import { makeColorScale, scalePosition, scaleValue } from "../colormap"
 import { decodeBytes, decodeTable, deltaDecode, NO_DATA } from "../encoding"
-import { fetchSurfaceDay } from "../fetchers"
+import { fetchSurfaceDay, OCEAN_DATA_BASE } from "../fetchers"
 import {
   buildIndexLookups,
   cellCoordinate,
@@ -217,11 +217,11 @@ describe("fetchSurfaceDay", () => {
 
   it("refuses to read a whole file when the server ignores Range", async () => {
     const files: Record<string, unknown> = {
-      "/data/ocean/surface/manifest.json": {
+      [`${OCEAN_DATA_BASE}/surface/manifest.json`]: {
         files: [{ path: "a.nc", start: "2013-01-01", days: 2 }],
         index: { temp: "index/temp.bin.gz" },
       },
-      "/data/ocean/grid.json": smallGrid(),
+      [`${OCEAN_DATA_BASE}/grid.json`]: smallGrid(),
     }
     const cancel = vi.fn()
     vi.stubGlobal(
