@@ -2,6 +2,14 @@
 
 oceanography-website-demo is a [nextjs](https://nextjs.org/) app with some server-side-rendering. The content of the app is re-implementation of the static html website [LiveOcean](https://faculty.washington.edu/pmacc/LO/LiveOcean.html). the codebase began with the next.js template ["Documents"](https://github.com/rubixvi/rubix-documents).
 
+## Repository layout
+
+| Path | What | Deploys |
+|---|---|---|
+| `/` (root) | The Next.js website | Netlify (via the `production-netlify` branch) and GitHub Pages |
+| `backend/` | The Django + GeoDjango data service ([README](backend/README.md)), formerly [liveocean-data-service](https://github.com/xanderfehsenfeld/liveocean-data-service) | Google Cloud Run, on every push to `main` that changes `backend/` |
+
+Each half's CI runs only when its own files change.
 
 ---
 
