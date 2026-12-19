@@ -160,6 +160,12 @@ export default function Home() {
           <Card
             variant="small"
             className="bg-sky-200 dark:bg-teal-800"
+            href="/interactive/ocean/sections"
+            title="Cross-sections: Water Column"
+          />
+          <Card
+            variant="small"
+            className="bg-sky-200 dark:bg-teal-800"
             href="/interactive/observationsviewer"
             title="Observation Viewer"
           />

@@ -105,6 +105,10 @@ export const Documents = [
                 href: "/ocean/hypoxia",
             },
             {
+                title: "Cross-sections: Water Column",
+                href: "/ocean/sections",
+            },
+            {
                 title: "Observation Viewer",
                 href: "/observationsviewer",
             },
