@@ -1,11 +1,14 @@
 import { gunzipIfNeeded } from "./bytes"
 import { decodeBytes, deltaDecode } from "./encoding"
 import { buildGrid, type OceanGrid } from "./grid"
+import { decodeUint16, readFloat32 } from "./sections"
 import { loadChunkOffThread } from "./surface-decoder"
 import type {
   GridJson,
   HypoxiaAreas,
   HypoxiaManifest,
+  SectionsManifest,
+  SectionVariable,
   SstAnomalyManifest,
   SurfaceManifest,
 } from "./types"
@@ -102,6 +105,38 @@ export const fetchHypoxiaDepth = () =>
   once("hypoxia-depth", async () => {
     const manifest = await fetchHypoxiaManifest()
     return fetchBinary(`hypoxia/${manifest.depth.file}`)
+  })
+
+// ------------------------------------------------- water-column sections
+
+export const fetchSectionsManifest = () =>
+  fetchJson<SectionsManifest>("sections/manifest.json")
+
+async function sectionById(id: string) {
+  const manifest = await fetchSectionsManifest()
+  const section = manifest.sections.find((s) => s.id === id)
+  if (!section) throw new Error(`No section ${id}`)
+  return { manifest, section }
+}
+
+/** Depth of every layer's centre at every station (stations x layers), m. */
+export const fetchSectionDepths = (id: string) =>
+  once(`section-depths/${id}`, async () => {
+    const { section } = await sectionById(id)
+    return readFloat32(await fetchBinary(`sections/${section.depths}`))
+  })
+
+/**
+ * Every month of one variable along one section, decoded: the months, then
+ * the climatological months, each stations x layers.
+ */
+export const fetchSectionValues = (id: string, variable: SectionVariable) =>
+  once(`section-values/${id}/${variable}`, async () => {
+    const { manifest, section } = await sectionById(id)
+    return decodeUint16(
+      await fetchBinary(`sections/${section.files[variable]}`),
+      manifest.variables[variable].encoding
+    )
   })
 
 // --------------------------------------------------------- daily surface
@@ -223,6 +258,9 @@ export type OceanKey =
   | readonly ["ocean", "hypoxia-areas"]
   | readonly ["ocean", "hypoxia-year", number]
   | readonly ["ocean", "hypoxia-depth"]
+  | readonly ["ocean", "sections-manifest"]
+  | readonly ["ocean", "section-depths", string]
+  | readonly ["ocean", "section-values", string, SectionVariable]
   | readonly ["ocean", "surface-manifest"]
   | readonly ["ocean", "point-series", string, number, number]
   /** cells as "row,col;row,col" */
@@ -249,6 +287,12 @@ export function oceanFetcher(key: OceanKey): Promise<unknown> {
       return fetchHypoxiaYear(key[2])
     case "hypoxia-depth":
       return fetchHypoxiaDepth()
+    case "sections-manifest":
+      return fetchSectionsManifest()
+    case "section-depths":
+      return fetchSectionDepths(key[2])
+    case "section-values":
+      return fetchSectionValues(key[2], key[3])
     case "surface-manifest":
       return fetchSurfaceManifest()
     case "point-series":

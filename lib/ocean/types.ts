@@ -95,3 +95,50 @@ export interface SurfaceManifest {
   }
   regionSeries?: { regions: string[]; path: string; layout: "day-major" }
 }
+
+/** Two-byte linear encoding: 0..65534 onto [min, max], 65535 = no data. */
+export interface Encoding16 {
+  min: number
+  max: number
+  scale: "linear"
+  bytes: 2
+}
+
+export type SectionVariable = "temp" | "salt" | "oxygen" | "along"
+
+export interface SectionDefinition {
+  id: string
+  label: string
+  /** what is at the first and the last station, in words */
+  from: string
+  to: string
+  stationCount: number
+  lengthKm: number
+  /** per station: distance along the line, position, depth of the sea floor (m) */
+  km: number[]
+  lon: number[]
+  lat: number[]
+  seabed: number[]
+  places: { name: string; km: number }[]
+  /** file of float32 layer-centre depths, stations x layers */
+  depths: string
+  files: Record<SectionVariable, string>
+  /** suggested colour range for each variable, and for its anomalies (+-) */
+  ranges: Record<SectionVariable, [number, number]>
+  anomalyRanges: Record<SectionVariable, number>
+}
+
+export interface SectionsManifest {
+  title: string
+  model: string
+  start: { year: number; month: number }
+  monthCount: number
+  /** frames after the months in every file: the mean January, February, ... */
+  climatologyFrames: number
+  layers: number
+  variables: Record<
+    SectionVariable,
+    { label: string; units: string; encoding: Encoding16 }
+  >
+  sections: SectionDefinition[]
+}
