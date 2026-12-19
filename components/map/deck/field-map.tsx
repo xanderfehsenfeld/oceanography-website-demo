@@ -163,7 +163,6 @@ function FieldMap({
       zoom={zoom}
       initialPitch={0}
       fullscreenScale={false}
-      cursor="crosshair"
       onHover={(info) => onHover(positionOf(info))}
       onClick={(info) => {
         const position = positionOf(info)

@@ -16,6 +16,31 @@ export function reticuleRadiusPx(mapWidth: number, mapHeight: number): number {
 }
 
 /**
+ * Pathways selection radius as a fraction of the map's shorter side. This is
+ * the one number to tune: it is both the ring drawn at the pointer and the
+ * area drifters are picked from.
+ */
+export const PATHWAYS_RADIUS_FRACTION = 0.075
+/** Small enough for a narrow channel, large enough to hit with a finger */
+export const PATHWAYS_MIN_RADIUS_PX = 28
+/** So a fullscreen map does not select half a basin */
+export const PATHWAYS_MAX_RADIUS_PX = 48
+
+/**
+ * On-screen radius in pixels of the pathways pages' reticule: about 36 px on
+ * a desktop map (roughly 480 px wide), growing a little with the map.
+ */
+export function pathwaysRadiusPx(mapWidth: number, mapHeight: number): number {
+  return Math.min(
+    PATHWAYS_MAX_RADIUS_PX,
+    Math.max(
+      PATHWAYS_MIN_RADIUS_PX,
+      Math.min(mapWidth, mapHeight) * PATHWAYS_RADIUS_FRACTION
+    )
+  )
+}
+
+/**
  * Great-circle distance between two [lat, lng] points, in miles (Haversine).
  */
 export function getDistanceInMiles(

@@ -188,6 +188,17 @@ function DrifterMap({
     }
   }, [])
 
+  // During playback a drifter moves out from under a still pointer. Drop the
+  // hover then (cursor and tooltip would be stale), but don't pick up the
+  // next drifter to pass by: that would flicker without the pointer moving.
+  const onHoverRefresh = useCallback((info: PickingInfo) => {
+    setHovered((current) =>
+      current && info.layer?.id === "drifters" && info.index === current.id
+        ? current
+        : null
+    )
+  }, [])
+
   const onClick = useCallback(
     (info: PickingInfo) => {
       if (info.layer?.id === "drifters" && info.index >= 0) {
@@ -391,7 +402,9 @@ function DrifterMap({
         setReticule(null)
         setHovered(null)
       }}
-      cursor={hovered ? "pointer" : "crosshair"}
+      hoverTarget={hovered ? "clickable" : "none"}
+      hoverRefreshKey={safeFrame}
+      onHoverRefresh={onHoverRefresh}
       controls={controls}
       overlay={
         hovered && (

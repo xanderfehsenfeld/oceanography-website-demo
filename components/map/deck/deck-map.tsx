@@ -21,7 +21,7 @@ import {
   Viewport,
   WebMercatorViewport,
 } from "@deck.gl/core"
-import DeckGL from "@deck.gl/react"
+import DeckGL, { DeckGLRef } from "@deck.gl/react"
 import { useTheme } from "next-themes"
 import { LuBox, LuCompass } from "react-icons/lu"
 import {
@@ -69,6 +69,10 @@ export const DEFAULT_3D_PITCH = 45
  * but don't write to it, so overlaps always follow the fixed draw order.
  */
 export const SEA_LEVEL_OVERLAY = { depthWriteEnabled: false } as const
+
+const PICKING_RADIUS = 2
+/** At most this often is the hover re-picked while the pointer is still */
+const HOVER_REFRESH_MS = 250
 
 const MAP_VIEW = new MapView({ id: "map", repeat: false })
 
@@ -124,10 +128,23 @@ export interface DeckMapProps {
   onHover?: (info: PickingInfo) => void
   onClick?: (info: PickingInfo) => void
   /**
-   * Cursor when not dragging. Note deck's `isHovering` is always true over
-   * the (pickable) terrain, so decide from your own hover state instead.
+   * What the pointer is over, decided by the page from its own hover state.
+   * It picks the cursor: `grab` at rest, `pointer` over something clickable,
+   * `grabbing` while dragging. (deck.gl's own `isHovering` cannot be used:
+   * it is always true, because the terrain is pickable.)
    */
-  cursor?: string
+  hoverTarget?: "none" | "clickable"
+  /**
+   * When this changes while the pointer rests on the map, the map picks
+   * again at the pointer and calls `onHoverRefresh`. deck.gl only reports
+   * hover on pointer movement, so without this a drifter that moves out
+   * from under a still pointer during playback leaves a stale cursor and
+   * tooltip. Use it to drop a hover that is no longer true, not to start a
+   * new one: things passing under a still pointer would make the cursor
+   * flicker.
+   */
+  hoverRefreshKey?: unknown
+  onHoverRefresh?: (info: PickingInfo) => void
   /** Called when the user starts/stops dragging, zooming or rotating. */
   onInteractingChange?: (isInteracting: boolean) => void
   onPointerLeave?: () => void
@@ -181,7 +198,9 @@ function DeckMap({
   layers,
   onHover,
   onClick,
-  cursor = "grab",
+  hoverTarget = "none",
+  hoverRefreshKey,
+  onHoverRefresh,
   onInteractingChange,
   onPointerLeave,
   onViewStateChange,
@@ -305,6 +324,35 @@ function DeckMap({
 
   const extraLayers = layers?.({ isDark, viewState }) ?? []
 
+  // ── hover ─────────────────────────────────────────────────────────────────
+  const deckRef = useRef<DeckGLRef>(null)
+  /** Where the pointer rests on the map; null when it is not over it */
+  const pointer = useRef<{ x: number; y: number } | null>(null)
+  const isInteracting = useRef(false)
+  const refreshTimer = useRef<number | undefined>(undefined)
+
+  const handleHover = useCallback(
+    (info: PickingInfo) => {
+      pointer.current = info.x >= 0 ? { x: info.x, y: info.y } : null
+      onHover?.(info)
+    },
+    [onHover]
+  )
+
+  const refreshHover = useEffectEvent(() => {
+    refreshTimer.current = undefined
+    const at = pointer.current
+    if (!at || isInteracting.current) return
+    const info = deckRef.current?.pickObject({ ...at, radius: PICKING_RADIUS })
+    if (info) onHoverRefresh?.(info)
+  })
+  useEffect(() => {
+    // Trailing throttle: the last change is always picked up
+    if (pointer.current && refreshTimer.current === undefined)
+      refreshTimer.current = window.setTimeout(refreshHover, HOVER_REFRESH_MS)
+  }, [hoverRefreshKey])
+  useEffect(() => () => window.clearTimeout(refreshTimer.current), [])
+
   const handleInteractionStateChange = useCallback(
     (state: {
       isDragging?: boolean
@@ -312,14 +360,14 @@ function DeckMap({
       isRotating?: boolean
       isZooming?: boolean
     }) => {
-      onInteractingChange?.(
-        Boolean(
-          state.isDragging ||
-            state.isPanning ||
-            state.isRotating ||
-            state.isZooming
-        )
+      const interacting = Boolean(
+        state.isDragging ||
+          state.isPanning ||
+          state.isRotating ||
+          state.isZooming
       )
+      isInteracting.current = interacting
+      onInteractingChange?.(interacting)
     },
     [onInteractingChange]
   )
@@ -336,7 +384,13 @@ function DeckMap({
         }}
         id="map"
         data-testid="deck-map"
-        onPointerLeave={onPointerLeave}
+        onPointerLeave={(e) => {
+          // A touch pointer "leaves" whenever the finger lifts, which is not
+          // leaving the map: what a tap placed stays until the next tap
+          if (e.pointerType === "touch") return
+          pointer.current = null
+          onPointerLeave?.()
+        }}
         className={`not-prose relative z-10 h-full min-h-[80vh] w-full overflow-hidden ${
           isDark
             ? "bg-gradient-to-b from-[#0b0f17] to-[#1b1f27]"
@@ -344,6 +398,7 @@ function DeckMap({
         }`}
       >
         <DeckGL
+          ref={deckRef}
           views={MAP_VIEW}
           viewState={viewState}
           onViewStateChange={({ viewState: next }) => {
@@ -360,10 +415,17 @@ function DeckMap({
           }}
           effects={effects}
           layers={[terrainLayer, ...basemap, ...extraLayers]}
-          onHover={onHover}
+          onHover={handleHover}
           onClick={onClick}
-          getCursor={({ isDragging }) => (isDragging ? "grabbing" : cursor)}
-          pickingRadius={2}
+          // The one place the map's cursor is decided, for every page
+          getCursor={({ isDragging }) =>
+            isDragging
+              ? "grabbing"
+              : hoverTarget === "clickable"
+                ? "pointer"
+                : "grab"
+          }
+          pickingRadius={PICKING_RADIUS}
         />
 
         {/* top-left: fullscreen + 2D/3D */}

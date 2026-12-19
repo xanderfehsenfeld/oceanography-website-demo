@@ -123,9 +123,19 @@ function PathwaysStatus({
 
   return (
     <p>
-      <strong>{selection.count}</strong>{" "}
-      {selection.count === 1 ? "drifter" : "drifters"} within {radius} at the
-      drift start.{" "}
+      {selection.total > selection.count ? (
+        // More drifters in the ring than are drawn
+        <>
+          Showing the nearest <strong>{selection.count}</strong> of{" "}
+          {selection.total} drifters
+        </>
+      ) : (
+        <>
+          <strong>{selection.count}</strong>{" "}
+          {selection.count === 1 ? "drifter" : "drifters"}
+        </>
+      )}{" "}
+      within {radius} at the drift start.{" "}
       {selection.isComplete
         ? `Showing ${formatDuration(durationHours)} of drift.`
         : `Drifting for ${formatDuration(selection.elapsedFrames * hoursPerFrame)}…`}

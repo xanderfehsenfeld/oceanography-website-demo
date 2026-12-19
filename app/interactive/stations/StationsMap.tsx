@@ -45,7 +45,7 @@ function StationsMap() {
       zoom={8}
       onHover={onHover}
       onClick={onClick}
-      cursor={hovered ? "pointer" : "grab"}
+      hoverTarget={hovered ? "clickable" : "none"}
       layers={() => [
         new ScatterplotLayer<Station>({
           id: "stations",
