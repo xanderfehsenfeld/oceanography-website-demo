@@ -29,6 +29,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gdal-bin
 
       - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"  # same as the Docker image
 
       - name: Install dependencies
         run: uv sync --locked
@@ -48,3 +50,12 @@ jobs:
 
       - name: Run tests
         run: uv run python manage.py test
+
+  # Catch image problems (e.g. a dependency that can't install) before they
+  # reach the deploy pipeline.
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the production image
+        run: docker build .

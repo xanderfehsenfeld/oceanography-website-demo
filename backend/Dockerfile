@@ -1,4 +1,4 @@
-FROM python:3.12-slim-trixie
+FROM python:3.14-slim-trixie
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
@@ -13,6 +13,11 @@ COPY . /app
 
 # Disable development dependencies
 ENV UV_NO_DEV=1
+# Use the image's Python 3.14. Without this, uv downloads the newest Python
+# allowed by requires-python (>=3.14), e.g. 3.15, for which some
+# dependencies (psycopg2-binary) have no prebuilt wheels.
+ENV UV_PYTHON=python3.14
+ENV UV_PYTHON_DOWNLOADS=never
 
 
 
