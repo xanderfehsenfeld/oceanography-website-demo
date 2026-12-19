@@ -118,6 +118,10 @@ export const Documents: Paths[] = [
         href: "/ocean/sections",
       },
       {
+        title: "Surface Currents: Monthly Mean Flow",
+        href: "/ocean/currents",
+      },
+      {
         title: "Observation Viewer",
         href: "/observationsviewer",
       },

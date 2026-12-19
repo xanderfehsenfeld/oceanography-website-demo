@@ -109,6 +109,10 @@ export const Documents = [
                 href: "/ocean/sections",
             },
             {
+                title: "Surface Currents: Monthly Mean Flow",
+                href: "/ocean/currents",
+            },
+            {
                 title: "Observation Viewer",
                 href: "/observationsviewer",
             },
