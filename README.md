@@ -98,7 +98,7 @@ through the `/api/cas7/` proxy.
 |---|---|---|
 | `BACKEND_URL` | the deployed Cloud Run service | Backend that `/api/forecast/drifters/…` is proxied to |
 | `NEXT_PUBLIC_OCEAN_DATA_BASE` | the `oceanography-gis-ocean-data` bucket | Where the ocean pipeline's output is read from; `/data/ocean` for output generated locally |
-| `NEXT_PUBLIC_TERRAIN_TILES_URL` | self-hosted bare-earth tiles | Elevation tiles for the maps (`aws` for the AWS Terrain Tiles) |
+| `NEXT_PUBLIC_TERRAIN_TILES_URL` | self-hosted bare-earth tiles | Another copy of our own elevation tiles (`…/{z}/{x}/{y}.png`), such as a local build of the tile set; a production build ignores other hosts |
 
 ### Tests
 
