@@ -38,7 +38,7 @@ import MapScale, { MapBounds } from "../map-scale"
 import { basemapColors, basemapLayers } from "./basemap"
 import {
   ELEVATION_DECODER,
-  ELEVATION_TILE_URL,
+  ELEVATION_SOURCE,
   terrainFetch,
 } from "./terrain"
 
@@ -244,7 +244,7 @@ function DeckMap({
       new TerrainLayer({
         id: "terrain",
         minZoom: 0,
-        maxZoom: 14,
+        maxZoom: ELEVATION_SOURCE.maxZoom,
         extent: [
           MAX_BOUNDS.west,
           MAX_BOUNDS.south,
@@ -253,7 +253,7 @@ function DeckMap({
         ],
         strategy: "no-overlap",
         elevationDecoder: ELEVATION_DECODER,
-        elevationData: ELEVATION_TILE_URL,
+        elevationData: ELEVATION_SOURCE.url,
         meshMaxError: 3,
         fetch: terrainFetch as never,
         // Draw the mesh in the land colour; the vector basemap is draped on it

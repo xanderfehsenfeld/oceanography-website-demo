@@ -5,10 +5,12 @@ import { TerrainLoader } from "@loaders.gl/terrain"
 /**
  * Terrain for the deck.gl maps.
  *
- * Elevation comes from the public AWS Terrain Tiles (Terrarium encoding). The
- * vector basemap (see basemap.ts) is draped over it.
+ * Elevation comes as Terrarium-encoded PNG tiles, either our own bare-earth
+ * tiles (USGS 3DEP + NRCan MRDEM, built by the terrain-tiles repo) or the
+ * public AWS Terrain Tiles. The vector basemap (see basemap.ts) is draped
+ * over it.
  *
- * The Terrarium tiles include bathymetry, which would sink the water hundreds
+ * The AWS tiles include bathymetry, which would sink the water hundreds
  * of metres below sea level. We clamp every at-or-below-sea-level pixel to a
  * flat surface slightly below the drifters, so:
  *   - the water surface is flat,
@@ -30,8 +32,44 @@ const WATER_LEVEL_M = -2
  */
 const SEA_LEVEL_CLAMP_M = 3
 
-export const ELEVATION_TILE_URL =
-  "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+interface ElevationSource {
+  url: string
+  /** Highest zoom with tiles; deck.gl stretches these when zoomed further. */
+  maxZoom: number
+  /** Smooth the land on tiles at or below this zoom (SRTM noise). */
+  smoothMaxZoom: number
+  /** A missing tile (404) is open water rather than an error. */
+  missingIsWater: boolean
+  attribution: { label: string; href: string }
+}
+
+/** Our own bare-earth tiles: no forest canopy or radar noise to hide. */
+const SELF_HOSTED_TILES = process.env.NEXT_PUBLIC_TERRAIN_TILES_URL
+
+export const ELEVATION_SOURCE: ElevationSource = SELF_HOSTED_TILES
+  ? {
+      url: SELF_HOSTED_TILES,
+      maxZoom: 11,
+      smoothMaxZoom: -1,
+      missingIsWater: true,
+      attribution: {
+        label: "USGS 3DEP / NRCan MRDEM",
+        href: "https://github.com/xanderfehsenfeld/terrain-tiles#sources",
+      },
+    }
+  : {
+      url: "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+      maxZoom: 14,
+      // Zoom <= 10 tiles come from SRTM, a radar surface model that includes
+      // the forest canopy and radar noise, which renders as a pebbly texture
+      // of "bumps". Zoom >= 11 comes from bare-earth USGS 3DEP.
+      smoothMaxZoom: 10,
+      missingIsWater: false,
+      attribution: {
+        label: "Mapzen / AWS Terrain Tiles",
+        href: "https://github.com/tilezen/joerd/blob/master/docs/attribution.md",
+      },
+    }
 
 /** Terrarium decoder: height = (R * 256 + G + B / 256) - 32768, then exaggerated. */
 export const ELEVATION_DECODER = {
@@ -52,31 +90,35 @@ async function loadClampedElevation(
   signal?: AbortSignal
 ) {
   const response = await fetch(url, { signal })
-  if (!response.ok) throw new Error(`Elevation tile ${url}: ${response.status}`)
-  const bitmap = await createImageBitmap(await response.blob(), {
-    premultiplyAlpha: "none",
-    colorSpaceConversion: "none",
-  })
-
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!
-  ctx.drawImage(bitmap, 0, 0)
-  bitmap.close()
-
-  const width = canvas.width
-  const height = canvas.height
-  const px = ctx.getImageData(0, 0, width, height).data
-
-  let heights = despike(decodeTerrarium(px), width, height)
-
-  // Zoom <= 10 tiles come from SRTM, a radar surface model that includes the
-  // forest canopy and radar noise, which renders as a pebbly texture of
-  // "bumps". Zoom >= 11 comes from bare-earth USGS 3DEP. Smooth the land on
-  // the low-zoom tiles to hide it.
-  const tileZoom = Number(url.match(/\/(\d+)\/\d+\/\d+\.png/)?.[1])
-  if (tileZoom <= SRTM_MAX_ZOOM) {
-    heights = smoothLand(heights, width, height, SRTM_SMOOTHING_PASSES)
+  let width = TILE_PX
+  let height = TILE_PX
+  let heights: Float32Array
+  if (response.status === 404 && ELEVATION_SOURCE.missingIsWater) {
+    heights = new Float32Array(width * height).fill(WATER_LEVEL_M)
+  } else {
+    if (!response.ok)
+      throw new Error(`Elevation tile ${url}: ${response.status}`)
+    const bitmap = await createImageBitmap(await response.blob(), {
+      premultiplyAlpha: "none",
+      colorSpaceConversion: "none",
+    })
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!
+    ctx.drawImage(bitmap, 0, 0)
+    bitmap.close()
+    width = canvas.width
+    height = canvas.height
+    heights = despike(
+      decodeTerrarium(ctx.getImageData(0, 0, width, height).data),
+      width,
+      height
+    )
+    const tileZoom = Number(url.match(/\/(\d+)\/\d+\/\d+\.png/)?.[1])
+    if (tileZoom <= ELEVATION_SOURCE.smoothMaxZoom) {
+      heights = smoothLand(heights, width, height, SMOOTHING_PASSES)
+    }
   }
+  const px = new Uint8ClampedArray(width * height * 4)
 
   // Near or below sea level -> flat water surface
   for (let i = 0; i < heights.length; i++) {
@@ -172,9 +214,8 @@ function despike(h: Float32Array, width: number, height: number) {
   return out
 }
 
-/** Highest tile zoom that the AWS tiles source from SRTM in this region. */
-const SRTM_MAX_ZOOM = 10
-const SRTM_SMOOTHING_PASSES = 2
+const SMOOTHING_PASSES = 2
+const TILE_PX = 256
 
 /**
  * Blur land heights using only land pixels, so the coastline stays put and
