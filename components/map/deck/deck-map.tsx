@@ -70,6 +70,8 @@ export const DEFAULT_3D_PITCH = 45
  */
 export const SEA_LEVEL_OVERLAY = { depthWriteEnabled: false } as const
 
+/** Gap kept between a fullscreen scale and the controls at its ends, px */
+const SCALE_CLEARANCE = 16
 const PICKING_RADIUS = 2
 /** At most this often is the hover re-picked while the pointer is still */
 const HOVER_REFRESH_MS = 250
@@ -225,7 +227,6 @@ function DeckMap({
 
   // ── fullscreen ────────────────────────────────────────────────────────────
   const mapContainerRef = useRef<HTMLDivElement>(null)
-  const [mapContainer, setMapContainer] = useState<HTMLDivElement | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
 
   useEffect(() => {
@@ -254,6 +255,49 @@ function DeckMap({
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
+
+  // ── fullscreen scales: only as long as the space between the controls ─────
+  const topLeftRef = useRef<HTMLDivElement>(null)
+  const topRightRef = useRef<HTMLDivElement>(null)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const [scaleInsets, setScaleInsets] = useState<{
+    horizontal: { insetStart: number; insetEnd: number }
+    vertical: { insetStart: number; insetEnd: number }
+  } | null>(null)
+  const showFullscreenScale = isFullscreen && fullscreenScale
+
+  useEffect(() => {
+    const container = mapContainerRef.current
+    if (!showFullscreenScale || !container) return
+    const measure = () => {
+      const map = container.getBoundingClientRect()
+      const topLeft = topLeftRef.current?.getBoundingClientRect()
+      const topRight = topRightRef.current?.getBoundingClientRect()
+      const bottom = bottomRef.current?.getBoundingClientRect()
+      setScaleInsets({
+        horizontal: {
+          insetStart: (topLeft ? topLeft.right - map.left : 0) + SCALE_CLEARANCE,
+          insetEnd: (topRight ? map.right - topRight.left : 0) + SCALE_CLEARANCE,
+        },
+        vertical: {
+          insetStart: (topLeft ? topLeft.bottom - map.top : 0) + SCALE_CLEARANCE,
+          insetEnd: (bottom ? map.bottom - bottom.top : 0) + SCALE_CLEARANCE,
+        },
+      })
+    }
+    // Also fires when the controls block changes height (it wraps on narrow
+    // maps) and when the map is resized
+    const observer = new ResizeObserver(measure)
+    for (const el of [
+      container,
+      topLeftRef.current,
+      topRightRef.current,
+      bottomRef.current,
+    ])
+      if (el) observer.observe(el)
+    measure()
+    return () => observer.disconnect()
+  }, [showFullscreenScale])
 
   const axisBounds = useMemo(
     () => getAxisBounds(viewState, size),
@@ -374,14 +418,12 @@ function DeckMap({
 
   return (
     <div className="md:h-inherit relative max-h-[80vh] min-h-[80vh] flex-1 md:pl-5">
-      {/* Scales sit outside the map normally and overlay it in fullscreen */}
+      {/* Scales sit outside the map normally and are drawn inside it, between
+          the controls, in fullscreen */}
       {!isFullscreen && <MapScale isHorizontal bounds={axisBounds} />}
 
       <div
-        ref={(el) => {
-          mapContainerRef.current = el
-          setMapContainer(el)
-        }}
+        ref={mapContainerRef}
         id="map"
         data-testid="deck-map"
         onPointerLeave={(e) => {
@@ -429,7 +471,10 @@ function DeckMap({
         />
 
         {/* top-left: fullscreen + 2D/3D */}
-        <div className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-2">
+        <div
+          ref={topLeftRef}
+          className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-2"
+        >
           <Button
             variant="map"
             size="icon"
@@ -468,7 +513,7 @@ function DeckMap({
 
         {/* top-right: theme toggle (only in fullscreen, like before) */}
         {isFullscreen && (
-          <div className="absolute top-2.5 right-2.5 z-20">
+          <div ref={topRightRef} className="absolute top-2.5 right-2.5 z-20">
             <Button
               variant="map"
               size="icon"
@@ -489,24 +534,22 @@ function DeckMap({
             })
           : overlay}
 
-        <div className="absolute right-0 bottom-0 left-0 z-20">
+        <div ref={bottomRef} className="absolute right-0 bottom-0 left-0 z-20">
           <Attribution />
           {controls}
         </div>
 
-        {isFullscreen && fullscreenScale && mapContainer && (
+        {showFullscreenScale && scaleInsets && (
           <>
             <MapScale
               isHorizontal
               bounds={axisBounds}
-              isFullscreen
-              container={mapContainer}
+              fullscreen={{ totalPx: size.width, ...scaleInsets.horizontal }}
             />
             <MapScale
               isHorizontal={false}
               bounds={axisBounds}
-              isFullscreen
-              container={mapContainer}
+              fullscreen={{ totalPx: size.height, ...scaleInsets.vertical }}
             />
           </>
         )}
