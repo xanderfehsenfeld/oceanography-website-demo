@@ -60,6 +60,13 @@ const MIN_ZOOM = toDeckZoom(7)
 const MAX_ZOOM = toDeckZoom(15)
 const MAX_PITCH = 60
 export const DEFAULT_3D_PITCH = 45
+/**
+ * Depth settings for things drawn at sea level (drifters, tracks). Overlaps
+ * between them have equal depth and z-fight, so which is on top flickers
+ * frame to frame. Test against the depth buffer (so land still hides them)
+ * but don't write to it, so overlaps always follow the fixed draw order.
+ */
+export const SEA_LEVEL_OVERLAY = { depthWriteEnabled: false } as const
 
 const MAP_VIEW = new MapView({ id: "map", repeat: false })
 

@@ -15,7 +15,11 @@ import {
   cumulativeMeters,
   metersPerPixel,
 } from "./ants-layer"
-import DeckMap, { DeckMapRenderContext, toSiteZoom } from "./deck-map"
+import DeckMap, {
+  DeckMapRenderContext,
+  SEA_LEVEL_OVERLAY,
+  toSiteZoom,
+} from "./deck-map"
 import {
   pointsInReticule,
   reticuleAt,
@@ -279,6 +283,7 @@ function DrifterMap({
         (antsActive
           ? antsLayer({
               id: "background-tracks-ants",
+              parameters: SEA_LEVEL_OVERLAY,
               data: backgroundData,
               _pathType: "open",
               positionFormat: "XY",
@@ -290,6 +295,7 @@ function DrifterMap({
             })
           : new PathLayer({
               id: "background-tracks",
+              parameters: SEA_LEVEL_OVERLAY,
               data: backgroundData,
               _pathType: "open",
               positionFormat: "XY",
@@ -301,6 +307,7 @@ function DrifterMap({
       antsActive
         ? antsLayer<Track>({
             id: "highlighted-tracks-ants",
+            parameters: SEA_LEVEL_OVERLAY,
             data: highlighted,
             positionFormat: "XY",
             getPath: (d) => d.path as unknown as number[],
@@ -314,6 +321,7 @@ function DrifterMap({
           })
         : new PathLayer<Track>({
             id: "highlighted-tracks",
+            parameters: SEA_LEVEL_OVERLAY,
             data: highlighted,
             positionFormat: "XY",
             getPath: (d) => d.path as unknown as number[],
@@ -325,6 +333,7 @@ function DrifterMap({
       // Ring marking where each highlighted track starts
       new ScatterplotLayer<Track>({
         id: "track-starts",
+        parameters: SEA_LEVEL_OVERLAY,
         data: highlighted,
         getPosition: (d) => [d.path[0], d.path[1]],
         getRadius: width * 2,
@@ -341,6 +350,7 @@ function DrifterMap({
 
       new ScatterplotLayer({
         id: "drifters",
+        parameters: SEA_LEVEL_OVERLAY,
         data: {
           length: drifterCount,
           attributes: { getPosition: { value: positions, size: 2 } },

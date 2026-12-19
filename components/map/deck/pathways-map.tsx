@@ -22,7 +22,7 @@ import {
 } from "@/app/interactive/drifters/_pathways/trailIndex"
 
 import { getDistanceInMiles } from "../map-utils"
-import DeckMap from "./deck-map"
+import DeckMap, { SEA_LEVEL_OVERLAY } from "./deck-map"
 import MapTextBox, { MapTextBoxPlacement } from "./map-text-box"
 
 /** Hover search radius, in screen pixels (constant regardless of zoom) */
@@ -256,6 +256,8 @@ export default function PathwaysMap({
       initialLat={initialLat}
       initialLong={initialLong}
       zoom={zoom}
+      // Pathways start flat (2D); the 3D button tilts the map
+      initialPitch={0}
       cursor="crosshair"
       onHover={onHover}
       onClick={onClick}
@@ -269,6 +271,7 @@ export default function PathwaysMap({
         return [
           new TripsLayer<Trail>({
             id: "pathways",
+            parameters: SEA_LEVEL_OVERLAY,
             data: trails,
             positionFormat: "XY",
             getPath: (d) => d.path as unknown as number[],
@@ -283,6 +286,7 @@ export default function PathwaysMap({
           }),
           new ScatterplotLayer<Trail>({
             id: "pathway-heads",
+            parameters: SEA_LEVEL_OVERLAY,
             data: trails,
             getPosition: (d) => {
               const i = Math.min(headFrame - startFrame, d.timestamps.length - 1)
