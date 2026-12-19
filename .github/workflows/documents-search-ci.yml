@@ -7,9 +7,15 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
   pull_request:
     branches:
       - main
+    paths-ignore:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
 
 jobs:
   build:

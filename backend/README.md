@@ -55,11 +55,13 @@ After ensuring the database is instance is up and running, run the following com
 
 # CI/CD
 
-- **CI** (GitHub Actions, `.github/workflows/ci.yml`): on every pull request
-  and push to `main`, runs the tests against a throwaway PostGIS database and
+- **CI** (GitHub Actions, `.github/workflows/backend-ci.yml` at the repository
+  root): on every pull request and push to `main` that changes `backend/`,
+  builds the production image and runs the tests against a throwaway PostGIS database and
   fails if a model change is missing its migration.
-- **CD** (Cloud Build, `cloudmigrate.yaml`): every push to `main` triggers the
-  `Continuous-Delivery` trigger in Google Cloud project `oceanography-gis`. It
+- **CD** (Cloud Build, `backend/cloudmigrate.yaml`): every push to `main` that
+  changes `backend/` runs the `backend-continuous-delivery` trigger in Google
+  Cloud project `oceanography-gis`. It
   builds the Docker image, pushes it to Artifact Registry
   (`us-west1-docker.pkg.dev/oceanography-gis/cloud-run-source-deploy/liveocean-data-service`,
   tagged with the build ID and `latest`), deploys it to the `oceanography-gis`
@@ -71,8 +73,9 @@ So deploying is: merge a pull request into `main`.
 Useful commands:
 
 ```shell
-# Deploy the current checkout by hand (same pipeline as the trigger)
-gcloud builds submit --config cloudmigrate.yaml --project oceanography-gis
+# Deploy the current checkout by hand (same pipeline as the trigger),
+# from the repository root
+gcloud builds submit --config backend/cloudmigrate.yaml --project oceanography-gis
 
 # Recent builds, and the logs of one
 gcloud builds list --project oceanography-gis --limit 5

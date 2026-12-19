@@ -1,16 +1,18 @@
 # Continuous delivery: build, push and deploy the data service.
 #
-# Runs automatically on every push to main (Cloud Build trigger
-# "Continuous-Delivery" in project oceanography-gis). To run it by hand from
-# a checkout:
+# Runs automatically on every push to main that changes backend/ (Cloud
+# Build trigger "backend-continuous-delivery" in project oceanography-gis,
+# connected to the oceanography-website-demo repository). To run it by hand
+# from the repository root:
 #
-#   gcloud builds submit --config cloudmigrate.yaml --project oceanography-gis
+#   gcloud builds submit --config backend/cloudmigrate.yaml --project oceanography-gis
 #
 # Database migrations run when the container starts (see entrypoint.sh).
 
 steps:
   - id: "Build container image"
     name: "gcr.io/cloud-builders/docker"
+    dir: backend
     args:
       - build
       - "--tag=${_IMAGE}:${BUILD_ID}"
