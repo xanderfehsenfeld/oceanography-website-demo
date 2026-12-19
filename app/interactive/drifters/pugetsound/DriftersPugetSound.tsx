@@ -44,7 +44,6 @@ function DriftersPugetSound({ children }: { children: ReactNode }) {
   const timeDeltaMS = useMemo(() => {
     const start = new Date(times[0])
     const end = new Date(times[1])
-    console.log(end.getTime() - start.getTime())
 
     return end.getTime() - start.getTime()
   }, [times])

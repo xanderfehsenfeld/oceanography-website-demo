@@ -77,8 +77,16 @@ export const Documents = [
                 href: "/drifters/pugetsound",
             },
             {
+                title: "Drifter Pathways: Puget Sound",
+                href: "/drifters/pugetsoundpathways",
+            },
+            {
                 title: "Drifters: Willapa & Grays",
                 href: "/drifters/willapaandgrays",
+            },
+            {
+                title: "Drifter Pathways: Willapa & Grays",
+                href: "/drifters/willapaandgrayspathways",
             },
             {
                 title: "Drifters: Willapa 2025 Custom",
