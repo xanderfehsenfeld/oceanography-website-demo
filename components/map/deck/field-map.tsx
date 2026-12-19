@@ -9,8 +9,8 @@ import type { ColorScale } from "@/lib/ocean/colormap"
 import type { OceanGrid } from "@/lib/ocean/grid"
 import type { Box } from "@/lib/ocean/types"
 
-import DeckMap, { SEA_LEVEL_OVERLAY } from "./deck-map"
-import { fieldLayer } from "./field-layer"
+import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
+import { fieldLayer, type FieldContour } from "./field-layer"
 import { waterMaskLayer } from "./water-mask"
 
 export interface MapPin {
@@ -27,6 +27,11 @@ export interface MapPosition {
   lng: number
 }
 
+export interface MapCamera extends MapPosition {
+  /** in the site's (Leaflet) zoom scale */
+  zoom: number
+}
+
 export interface FieldMapProps {
   initialLat: number
   initialLong: number
@@ -36,15 +41,24 @@ export interface FieldMapProps {
   /** One value per grid cell (NaN = no data), or null while loading */
   values: Float32Array | null
   scale: ColorScale
+  /** The next time step and how far towards it to draw (0..1), for playback */
+  valuesNext?: Float32Array | null
+  blend?: number
+  /** Outline the area below a value; drawn from the same values as the colours */
+  contour?: FieldContour | null
   pins: MapPin[]
   /** Return false to refuse the move (e.g. dropped on land). */
   onMovePin: (id: number, lat: number, lng: number) => boolean
   /** Dashed outline of the area being averaged */
   regionBox: Box | null
+  /** [lng, lat] corners of a region that isn't a box; drawn instead of `regionBox` */
+  regionOutline?: [number, number][] | null
   onHover: (position: MapPosition | null) => void
   onClick: (position: MapPosition) => void
   /** Called with the visible area after every move. */
   onViewChange?: (view: Box) => void
+  /** Called with the camera after every move (e.g. to keep it in the URL). */
+  onCameraChange?: (camera: MapCamera) => void
   /** Colour bar etc., shown at the top of the map */
   legend?: ReactNode
   controls: ReactNode
@@ -59,6 +73,14 @@ const DRAG_THRESHOLD_PX = 3
 
 const positionOf = (info: PickingInfo): MapPosition | null =>
   info.coordinate ? { lng: info.coordinate[0], lat: info.coordinate[1] } : null
+
+const boxPath = (b: Box): [number, number][] => [
+  [b.west, b.south],
+  [b.east, b.south],
+  [b.east, b.north],
+  [b.west, b.north],
+  [b.west, b.south],
+]
 
 interface Drag {
   id: number
@@ -83,12 +105,17 @@ function FieldMap({
   grid,
   values,
   scale,
+  valuesNext,
+  blend,
+  contour,
   pins,
   onMovePin,
   regionBox,
+  regionOutline,
   onHover,
   onClick,
   onViewChange,
+  onCameraChange,
   legend,
   controls,
 }: FieldMapProps) {
@@ -171,10 +198,15 @@ function FieldMap({
       }}
       onPointerLeave={() => onHover(null)}
       onViewportChange={
-        onViewChange &&
+        (onViewChange || onCameraChange) &&
         ((viewport) => {
           const [west, south, east, north] = viewport.getBounds()
-          onViewChange({ west, south, east, north })
+          onViewChange?.({ west, south, east, north })
+          onCameraChange?.({
+            lat: viewport.latitude,
+            lng: viewport.longitude,
+            zoom: toSiteZoom(viewport.zoom),
+          })
         })
       }
       layers={({ isDark }) => [
@@ -193,6 +225,9 @@ function FieldMap({
             grid,
             values,
             scale,
+            valuesNext,
+            blend,
+            contour,
             opacity: 0.92,
             extensions: maskedByWater,
             maskId: WATER_MASK_ID,
@@ -200,17 +235,15 @@ function FieldMap({
             // hills in front of the water hide it
             parameters: SEA_LEVEL_OVERLAY,
           } as never),
-        regionBox &&
-          new PathLayer<Box>({
+        (regionOutline || regionBox) &&
+          new PathLayer<[number, number][]>({
             id: "region-outline",
-            data: [regionBox],
-            getPath: (b: Box) => [
-              [b.west, b.south],
-              [b.east, b.south],
-              [b.east, b.north],
-              [b.west, b.north],
-              [b.west, b.south],
+            data: [
+              regionOutline
+                ? [...regionOutline, regionOutline[0]]
+                : boxPath(regionBox!),
             ],
+            getPath: (path: [number, number][]) => path,
             getColor: isDark ? [239, 239, 239] : [25, 25, 25],
             getWidth: 2,
             widthUnits: "pixels",

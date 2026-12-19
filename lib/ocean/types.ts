@@ -21,6 +21,8 @@ export interface RegionDefinition {
   label: string
   /** null for "Whole map" */
   box: Box | null
+  /** [lng, lat] corners, for regions a box can't describe (then `box` is its extent) */
+  polygon?: [number, number][]
 }
 
 export interface GridJson {
@@ -44,6 +46,32 @@ export interface SstAnomalyManifest {
   anomaly: { encoding: Encoding; files: string[] }
   climatology: { encoding: Encoding; file: string }
   regionSeries: Record<string, { anomaly: number[]; temperature: number[] }>
+}
+
+export interface HypoxiaManifest {
+  title: string
+  model: string
+  /** units of the decoded frames (mg/L) */
+  units: string
+  /** the model's own units, as read from the source files */
+  sourceUnits: string
+  start: { year: number; month: number }
+  monthCount: number
+  framesPerFile: number
+  oxygen: { encoding: Encoding; files: string[] }
+  /** one frame: depth of the sea floor */
+  depth: { encoding: Encoding; file: string; units: string }
+  /** mg/L; every one is a bin edge of the oxygen encoding */
+  thresholds: number[]
+  regions: RegionDefinition[]
+  areas: string
+}
+
+export interface HypoxiaAreas {
+  units: string
+  thresholds: number[]
+  /** by region id; `below[threshold]` has one area per month */
+  regions: Record<string, { totalKm2: number; below: Record<string, number[]> }>
 }
 
 export interface SurfaceManifest {

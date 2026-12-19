@@ -2,7 +2,13 @@ import { gunzipIfNeeded } from "./bytes"
 import { decodeBytes, deltaDecode } from "./encoding"
 import { buildGrid, type OceanGrid } from "./grid"
 import { loadChunkOffThread } from "./surface-decoder"
-import type { GridJson, SstAnomalyManifest, SurfaceManifest } from "./types"
+import type {
+  GridJson,
+  HypoxiaAreas,
+  HypoxiaManifest,
+  SstAnomalyManifest,
+  SurfaceManifest,
+} from "./types"
 
 /**
  * Where the pipeline's output is served from: the bucket the `ocean-pipeline`
@@ -74,6 +80,28 @@ export const fetchSstClimatology = () =>
   once("sst-climatology", async () => {
     const manifest = await fetchSstManifest()
     return fetchBinary(`sst-anomaly/${manifest.climatology.file}`)
+  })
+
+// ---------------------------------------------------------- bottom oxygen
+
+export const fetchHypoxiaManifest = () =>
+  fetchJson<HypoxiaManifest>("hypoxia/manifest.json")
+
+export const fetchHypoxiaAreas = async () =>
+  fetchJson<HypoxiaAreas>(`hypoxia/${(await fetchHypoxiaManifest()).areas}`)
+
+/** One year's 12 bottom-oxygen frames, quantized. */
+export const fetchHypoxiaYear = (fileIndex: number) =>
+  once(`hypoxia-year/${fileIndex}`, async () => {
+    const manifest = await fetchHypoxiaManifest()
+    return fetchBinary(`hypoxia/${manifest.oxygen.files[fileIndex]}`)
+  })
+
+/** Depth of the sea floor at each cell, quantized. */
+export const fetchHypoxiaDepth = () =>
+  once("hypoxia-depth", async () => {
+    const manifest = await fetchHypoxiaManifest()
+    return fetchBinary(`hypoxia/${manifest.depth.file}`)
   })
 
 // --------------------------------------------------------- daily surface
@@ -191,6 +219,10 @@ export type OceanKey =
   | readonly ["ocean", "sst-year", number]
   | readonly ["ocean", "sst-all"]
   | readonly ["ocean", "sst-climatology"]
+  | readonly ["ocean", "hypoxia-manifest"]
+  | readonly ["ocean", "hypoxia-areas"]
+  | readonly ["ocean", "hypoxia-year", number]
+  | readonly ["ocean", "hypoxia-depth"]
   | readonly ["ocean", "surface-manifest"]
   | readonly ["ocean", "point-series", string, number, number]
   /** cells as "row,col;row,col" */
@@ -209,6 +241,14 @@ export function oceanFetcher(key: OceanKey): Promise<unknown> {
       return fetchSstAnomalyAll()
     case "sst-climatology":
       return fetchSstClimatology()
+    case "hypoxia-manifest":
+      return fetchHypoxiaManifest()
+    case "hypoxia-areas":
+      return fetchHypoxiaAreas()
+    case "hypoxia-year":
+      return fetchHypoxiaYear(key[2])
+    case "hypoxia-depth":
+      return fetchHypoxiaDepth()
     case "surface-manifest":
       return fetchSurfaceManifest()
     case "point-series":

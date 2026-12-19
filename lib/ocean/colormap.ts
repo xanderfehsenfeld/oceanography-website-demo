@@ -52,6 +52,12 @@ export function sequential(name: SequentialName): Interpolator {
   return (t: number) => base(0.12 + t * 0.83)
 }
 
+/** The same ramp with its ends swapped: dark for low values. */
+export const reversed =
+  (interpolate: Interpolator): Interpolator =>
+  (t: number) =>
+    interpolate(1 - t)
+
 export interface ColorScale {
   domain: [number, number]
   /** "log1p" spaces colours evenly in log(1 + value), for skewed quantities */

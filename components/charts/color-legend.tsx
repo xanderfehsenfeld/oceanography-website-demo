@@ -13,12 +13,15 @@ export default function ColorLegend({
   units,
   format,
   marker,
+  marks,
   className = "",
 }: {
   scale: ColorScale
   units: string
   format: (v: number) => string
   marker?: number | null
+  /** fixed values to notch on the bar (e.g. a threshold) */
+  marks?: number[]
   className?: string
 }) {
   const stops = Array.from({ length: 11 }, (_, i) => scale.interpolate(i / 10))
@@ -33,6 +36,14 @@ export default function ColorLegend({
         className="relative h-2.5 rounded-sm"
         style={{ background: `linear-gradient(to right, ${stops.join(",")})` }}
       >
+        {marks?.map((m) => (
+          <div
+            key={m}
+            aria-hidden
+            className="absolute top-0 h-full w-[3px] -translate-x-1/2 border-x border-black bg-white"
+            style={{ left: `${scalePosition(scale, m) * 100}%` }}
+          />
+        ))}
         {markerAt !== null && (
           <div
             aria-hidden
