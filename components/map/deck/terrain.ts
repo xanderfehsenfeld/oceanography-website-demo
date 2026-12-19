@@ -43,12 +43,19 @@ interface ElevationSource {
   attribution: { label: string; href: string }
 }
 
-/** Our own bare-earth tiles: no forest canopy or radar noise to hide. */
-const SELF_HOSTED_TILES = process.env.NEXT_PUBLIC_TERRAIN_TILES_URL
+/**
+ * Our own bare-earth tiles (github.com/xanderfehsenfeld/terrain-tiles): no
+ * forest canopy or radar noise to hide. NEXT_PUBLIC_TERRAIN_TILES_URL can
+ * point somewhere else (e.g. a local copy), or be "aws" for the AWS tiles.
+ */
+const TERRAIN_TILES_URL =
+  process.env.NEXT_PUBLIC_TERRAIN_TILES_URL ||
+  "https://xanderfehsenfeld.github.io/terrain-tiles/{z}/{x}/{y}.png"
 
-export const ELEVATION_SOURCE: ElevationSource = SELF_HOSTED_TILES
+export const ELEVATION_SOURCE: ElevationSource =
+  TERRAIN_TILES_URL !== "aws"
   ? {
-      url: SELF_HOSTED_TILES,
+      url: TERRAIN_TILES_URL,
       maxZoom: 11,
       smoothMaxZoom: -1,
       missingIsWater: true,
