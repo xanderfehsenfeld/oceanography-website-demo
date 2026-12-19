@@ -229,9 +229,30 @@ def along_section(u_west, u_east, v_south, v_north, east, north) -> np.ndarray:
     on the west and east faces of a cell and v (northward) on the south and
     north faces, at the same s-level. The value at the cell's centre is the
     mean of the two faces; a face against land carries no flow."""
-    u = 0.5 * (np.nan_to_num(u_west) + np.nan_to_num(u_east))
-    v = 0.5 * (np.nan_to_num(v_south) + np.nan_to_num(v_north))
+    u = face_mean(u_west, u_east)
+    v = face_mean(v_south, v_north)
     return u * east[:, None] + v * north[:, None]
+
+
+def face_mean(a, b) -> np.ndarray:
+    """Velocity at a cell's centre from its two opposite faces. A face
+    against land (NaN) carries no flow. Shared with the currents step."""
+    return 0.5 * (np.nan_to_num(a) + np.nan_to_num(b))
+
+
+def unrotated_axes(f) -> tuple[np.ndarray, np.ndarray]:
+    """(lon of each column, lat of each row) of a model file, after checking
+    that u is east and v is north. That holds only on an unrotated grid:
+    every row one latitude, every column one longitude, no rotation angle in
+    the file, and the u and v points on the cell faces."""
+    lon2, lat2 = f["lon_rho"][:], f["lat_rho"][:]
+    assert np.ptp(lon2, axis=0).max() == 0 and np.ptp(lat2, axis=1).max() == 0, "grid is not plaid"
+    assert "angle" not in f or np.abs(f["angle"][:]).max() < 1e-6, "grid is rotated"
+    lon, lat = lon2[0], lat2[:, 0]
+    # u and v points sit on the cell faces, half a cell from the centres
+    assert np.allclose(f["lon_u"][0], (lon[:-1] + lon[1:]) / 2) and np.allclose(f["lat_u"][:, 0], lat)
+    assert np.allclose(f["lat_v"][:, 0], (lat[:-1] + lat[1:]) / 2) and np.allclose(f["lon_v"][0], lon)
+    return lon, lat
 
 
 # ------------------------------------------------------------------ reading
@@ -403,16 +424,8 @@ def main() -> None:
     months = [(y, m) for y in YEARS for m in range(1, 13)][: args.months]
     first = open_remote(month_path(*months[0]))
 
-    lon2, lat2 = first["lon_rho"][:], first["lat_rho"][:]
-    # Velocities are projected with u as east and v as north, which holds
-    # only on an unrotated grid: every row one latitude, every column one
-    # longitude, and no rotation angle in the file.
-    assert np.ptp(lon2, axis=0).max() == 0 and np.ptp(lat2, axis=1).max() == 0, "grid is not plaid"
-    assert "angle" not in first or np.abs(first["angle"][:]).max() < 1e-6, "grid is rotated"
-    lon, lat = lon2[0], lat2[:, 0]
-    # u and v points sit on the cell faces, half a cell from the centres
-    assert np.allclose(first["lon_u"][0], (lon[:-1] + lon[1:]) / 2) and np.allclose(first["lat_u"][:, 0], lat)
-    assert np.allclose(first["lat_v"][:, 0], (lat[:-1] + lat[1:]) / 2) and np.allclose(first["lon_v"][0], lon)
+    # Velocities are projected with u as east and v as north
+    lon, lat = unrotated_axes(first)
 
     sections = [build_section(spec, lon, lat, first["mask_rho"][:] > 0, first["h"][:]) for spec in load_definitions()]
     vtransform = int(first["Vtransform"][()])

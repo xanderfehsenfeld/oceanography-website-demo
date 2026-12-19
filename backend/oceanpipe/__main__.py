@@ -14,6 +14,7 @@ STEPS = [
     ["oceanpipe.surface", "series"],
     ["oceanpipe.hypoxia"],
     ["oceanpipe.sections"],
+    ["oceanpipe.currents"],
 ]
 
 

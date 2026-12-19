@@ -29,11 +29,14 @@ uv run --group pipeline python -m oceanpipe.hypoxia
 
 # Water-column sections along three lines, monthly 2014-2024 (~7 min, ~23 GB streamed, writes ~11 MB)
 uv run --group pipeline python -m oceanpipe.sections
+
+# Monthly mean surface currents 2014-2024 (~1.5 min, ~5 GB streamed, writes ~29 MB)
+uv run --group pipeline python -m oceanpipe.currents
 ```
 
-`pnpm run ocean:data` at the repository root runs all five.
+`pnpm run ocean:data` at the repository root runs all six.
 
-`series`, `hypoxia` and `sections` cache their progress in `backend/.cache/oceanpipe/`
+`series`, `hypoxia`, `sections` and `currents` cache their progress in `backend/.cache/oceanpipe/`
 (git-ignored) and pick up where they left off if interrupted. Use
 `--vars temp --days 30 --allow-partial` for a quick test run.
 
@@ -50,9 +53,10 @@ So the pipeline is not a scheduled job and is not part of the site's build
 
 - once, to produce the data;
 - again when the pipeline's output changes: new steps, regions, encodings or
-  variables, or source files extended with more years. (The Hypoxia Tracker
-  and Cross-sections pages have no data on the deployed site until the job
-  has run with the `hypoxia` and `sections` steps.)
+  variables, or source files extended with more years. (The Hypoxia Tracker,
+  Cross-sections and Surface Currents pages have no data on the deployed
+  site until the job has run with the `hypoxia`, `sections` and `currents`
+  steps.)
 
 ### In the cloud: the `ocean-pipeline` job
 
@@ -61,7 +65,7 @@ The deployed site's data is produced by a Cloud Run job in the
 
 | | |
 |---|---|
-| Job | `ocean-pipeline` (region `us-west1`), running `python -m oceanpipe` (all five steps) |
+| Job | `ocean-pipeline` (region `us-west1`), running `python -m oceanpipe` (all six steps) |
 | Image | the data service's image; every deploy points the job at the new image (`backend/cloudmigrate.yaml`) |
 | Output | bucket `oceanography-gis-ocean-data`, mounted in the job at `/mnt/ocean-data` (`OCEAN_DATA_OUT=/mnt/ocean-data/ocean`) |
 | Served from | `https://storage.googleapis.com/oceanography-gis-ocean-data/ocean` (public read) |
@@ -134,6 +138,7 @@ These cover the encodings the site's readers mirror, and need no network.
 | `surface/regions/` | Daily averages over the preset regions |
 | `hypoxia/` | 132 monthly maps of bottom oxygen in mg/L (one file per year), bottom depth, and `areas.json`: the area below 2, 3 and 5 mg/L in each of the Hypoxia Tracker's regions, each month |
 
+| `currents/` | Monthly mean surface currents, eastward and northward, at every grid cell: 132 months (one file per year) and the 12 climatological months, for the Surface Currents page |
 | `sections/` | Temperature, salinity, oxygen (mg/L) and along-line velocity in all 30 layers at stations ~1 km apart along three lines (Juan de Fuca to South Sound, Hood Canal, the shelf at 46.5°N): 132 months and 12 climatological months per file, with each station's layer depths and sea-floor depth, for the Cross-sections page |
 
 ## Format
@@ -171,6 +176,17 @@ These cover the encodings the site's readers mirror, and need no network.
   reads every chunk of five variables: 175 MB of each ~800 MB file. It ends
   by comparing what it wrote with values read point by point from a source
   file.
+- **Surface currents** are the top layer (`s_rho` index 29) of the model's
+  `u` and `v`, averaged from the cell's faces to its centre like the section
+  velocity. A frame is the eastward byte of every cell, then the northward
+  byte of every cell. The bytes are on a square-root scale
+  (`currents.py`): 127 is zero, and a component of size `v` m/s is
+  `127 ± 127 * sqrt(|v| / 3)`. Monthly means are mostly a few cm/s but
+  reach 2.7 m/s in the Columbia River, and a linear byte over that range
+  would step by 2.4 cm/s; on this scale the step is 0.4 cm/s at 2 cm/s and
+  2 cm/s at 50. The surface sits in 4 of the 8 chunks of each variable, so
+  the step reads 40 MB of each ~800 MB file. It ends by comparing what it
+  wrote with single faces read one at a time from two source files.
 - **Compression.** `*.bin.gz` files are gzipped by the pipeline. The site
   unzips them itself, so it works whether or not the host adds
   `Content-Encoding`.

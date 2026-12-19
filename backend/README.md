@@ -61,7 +61,7 @@ Run the following command to build and run the docker container. May take awhile
 
 [`oceanpipe/`](oceanpipe/README.md) extracts web-sized subsets of LiveOcean
 model output for the website's Marine Heatwaves, Daily Ocean Surface
-Explorer and Hypoxia Tracker pages. It is a set of command-line scripts, not part of the Django
+Explorer, Hypoxia Tracker, Cross-sections and Surface Currents pages. It is a set of command-line scripts, not part of the Django
 service, though it ships in the same image (its packages are the `pipeline`
 dependency group). In the cloud it runs as the `ocean-pipeline` Cloud Run
 job, started by hand; see [oceanpipe/README.md](oceanpipe/README.md). To run
@@ -73,6 +73,7 @@ uv run --group pipeline python -m oceanpipe.surface index
 uv run --group pipeline python -m oceanpipe.surface series
 uv run --group pipeline python -m oceanpipe.hypoxia
 uv run --group pipeline python -m oceanpipe.sections
+uv run --group pipeline python -m oceanpipe.currents
 ```
 
 # CI/CD
