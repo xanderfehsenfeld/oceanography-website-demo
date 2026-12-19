@@ -84,7 +84,8 @@ export default function MonthMatrix({
                   className={
                     "h-5 cursor-pointer rounded-[2px] outline-none focus-visible:ring-2 focus-visible:ring-sky-500 " +
                     (selected
-                      ? "ring-2 ring-[#191919] ring-offset-1 ring-offset-white dark:ring-[#efefef] dark:ring-offset-[#191919]"
+                      ? // above its neighbours, which would cover the ring
+                        "relative z-10 ring-2 ring-[#191919] ring-offset-1 ring-offset-white dark:ring-[#efefef] dark:ring-offset-[#191919]"
                       : "")
                   }
                   style={{ background: v === v ? colorFor(v) : "transparent" }}

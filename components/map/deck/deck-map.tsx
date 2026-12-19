@@ -129,6 +129,11 @@ export interface DeckMapProps {
   onViewStateChange?: (viewState: MapViewState) => void
   /** Called with the current viewport after every move or resize. */
   onViewportChange?: (viewport: WebMercatorViewport) => void
+  /**
+   * Draw the latitude/longitude scales over the map in fullscreen. Turn off
+   * for maps with their own overlays along the edges (e.g. a colour bar).
+   */
+  fullscreenScale?: boolean
   /** Panel docked to the bottom of the map (time slider, etc). */
   controls?: ReactNode
   /**
@@ -176,6 +181,7 @@ function DeckMap({
   onPointerLeave,
   onViewStateChange,
   onViewportChange,
+  fullscreenScale = true,
   controls,
   overlay,
 }: DeckMapProps) {
@@ -416,7 +422,7 @@ function DeckMap({
           {controls}
         </div>
 
-        {isFullscreen && mapContainer && (
+        {isFullscreen && fullscreenScale && mapContainer && (
           <>
             <MapScale
               isHorizontal

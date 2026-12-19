@@ -40,5 +40,5 @@ Dataset filenames (hardcoded in feature components): `PS_tracks.json`/`PS_times.
 
 - `backend/oceanpipe/` (Python) writes the data to `public/data/ocean/` (git-ignored; `pnpm run ocean:data`)
 - `lib/ocean/` reads it in the browser; daily fields are fetched and decoded in a Web Worker (`surface-worker.ts`)
-- `components/map/deck/field-layer.ts` colours a field on the GPU; `field-map.tsx` adds pins, hover and a region outline
+- `components/map/deck/field-layer.ts` colours a field on the GPU; `water-mask.ts` keeps it off the land (masked by the basemap's water polygons); `field-map.tsx` adds pins, hover and a region outline
 - `components/charts/` holds the d3 charts (`TimeSeriesChart`, `TimelineStrip`, `MonthMatrix`, `ColorLegend`)

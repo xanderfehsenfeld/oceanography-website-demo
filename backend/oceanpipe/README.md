@@ -36,6 +36,34 @@ Output goes to `public/data/ocean/` at the repository root (set
 serve it from somewhere else, such as a bucket, set
 `NEXT_PUBLIC_OCEAN_DATA_BASE`.
 
+## When to run it
+
+The source is a hindcast: fixed files covering 2013–2024 that don't change.
+So the pipeline is not a scheduled job and is not part of the site's build
+(`series` alone streams ~24 GB over ~15 minutes). Run it:
+
+- once, to produce the data;
+- again when the pipeline's output changes: new regions, encodings or
+  variables, or source files extended with more years.
+
+Today it is run by hand and the output sits in `public/data/ocean/`, which is
+git-ignored, so a deployed site has no data until the output is hosted
+somewhere and `NEXT_PUBLIC_OCEAN_DATA_BASE` points at it.
+
+**Planned (not built yet):** run it in the cloud next to the data service, as
+a Cloud Run job like `process-upstream-data`, writing to a Cloud Storage
+bucket that the site reads. It would be started by hand, or by Cloud Build
+when `backend/oceanpipe/` changes, rather than on a timer. That needs an
+image with the `pipeline` dependency group, a bucket, and
+`OCEAN_DATA_OUT` support for writing to it.
+
+## Known limitations
+
+- **Regions are hand-drawn boxes** (`regions.py`), written without a
+  reference. They should be replaced with a defensible source, such as
+  published basin polygons or masks built from the model's bathymetry. See
+  the note at the top of `regions.py`.
+
 ## Tests
 
 ```bash

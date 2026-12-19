@@ -23,10 +23,9 @@ import type { OceanGrid } from "@/lib/ocean/grid"
  * So changing the colour range or the theme re-uploads nothing but a few
  * numbers, and a new time step is a single 2.5 MB texture upload.
  *
- * The coastline is not drawn by this layer. The field is flat at sea level
- * and overshoots the model's own blocky coast; the terrain, which rises
- * above sea level on land, hides the overshoot through the depth buffer, the
- * same way it hides drifters on land (see terrain.ts).
+ * The coastline is not drawn by this layer. The field overshoots the model's
+ * own blocky coast, and the map masks it with the basemap's water polygons
+ * (see field-map.tsx), so it never paints over land.
  */
 
 type Texture = ReturnType<

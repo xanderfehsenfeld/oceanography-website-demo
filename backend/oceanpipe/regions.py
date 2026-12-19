@@ -1,6 +1,15 @@
 """Preset regions for area averages. Boxes are deliberately simple (and
 labelled approximate on the site); each region is the water cells inside its
-box that also meet its depth limits."""
+box that also meet its depth limits.
+
+TODO: replace these with a defensible source. The boxes and depth limits
+were written by hand, without a reference: a rectangle catches neighbouring
+water (the Puget Sound box includes Admiralty Inlet and part of Hood Canal),
+and the Columbia plume box is fixed although the plume moves with the
+seasons. Better: published basin polygons (for example the Salish Sea basin
+definitions used in LiveOcean's own analyses), or masks built from the
+model's bathymetry and sills. The averages are precomputed, so changing the
+regions means re-running `sst_anomaly` and `surface series`."""
 
 from __future__ import annotations
 

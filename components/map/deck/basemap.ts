@@ -8,8 +8,17 @@ import { MVTLayer } from "@deck.gl/geo-layers"
  * styles (public/data/alidade_smooth*.json), drawn by deck.gl instead.
  */
 
-const TILEJSON_URL =
-  "https://xanderfehsenfeld.github.io/openmap-tiles-demo/metadata.json"
+const TILES_BASE = "https://xanderfehsenfeld.github.io/openmap-tiles-demo"
+const TILEJSON_URL = `${TILES_BASE}/metadata.json`
+
+/** The same tiles, for layers that fetch them directly (see water-mask.ts). */
+export const BASEMAP_TILES = {
+  url: `${TILES_BASE}/{z}/{x}/{y}.pbf`,
+  minZoom: 6,
+  maxZoom: 13,
+  /** west, south, east, north: the tileset has nothing outside this */
+  bounds: [-129.08, 45.11, -118.48, 52.02] as [number, number, number, number],
+}
 
 type RGBA = [number, number, number, number]
 
