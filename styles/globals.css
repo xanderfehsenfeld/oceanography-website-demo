@@ -4,6 +4,9 @@
 
 @plugin "@tailwindcss/typography";
 
+/* backend/ holds binary data (shapefiles) that the class scanner chokes on */
+@source not "../backend";
+
 @custom-variant dark (&:is(.dark *));
 
 :root {
