@@ -107,6 +107,26 @@ class LiveOceanDrifterForecastViewTests(TestCase):
 
     @responses.activate
     @mock.patch('world.views.datetime')
+    def test_compresses_and_allows_caching(self, mocked_datetime):
+        """
+        gzips the forecast for clients that accept it, and lets them cache it
+        """
+
+        mocked_datetime.now.return_value = datetime.combine(
+            self.test_forecast.date_of_query, datetime.now().time())
+
+        api_endpoint = "/api/forecast/drifters/{}-{}".format(
+            self.tracks_file,  self.times_file,)
+
+        result = self.client.get(api_endpoint, HTTP_ACCEPT_ENCODING="gzip")
+
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result["Content-Encoding"], "gzip")
+        self.assertIn("public", result["Cache-Control"])
+        self.assertIn("max-age=300", result["Cache-Control"])
+
+    @responses.activate
+    @mock.patch('world.views.datetime')
     def test_requests_upstream_when_cache_miss(self, mocked_datetime):
         """
         Correctly misses cache when not present in the database. Creates a new forecast.

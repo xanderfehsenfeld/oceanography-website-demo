@@ -37,11 +37,11 @@ export default function DrifterTracks({
   const {
     isLoading: isLoadingTracks,
     times,
-    points,
+    tracks,
   } = useFetchData(dataFilenames.tracks, dataFilenames.times)
 
   const [playbackSpeed, setPlaybackSpeed] = useState(0)
-  const maxSliderValue = points.length - 1
+  const maxSliderValue = tracks.frameCount - 1
 
   const [sliderValue, setSliderValue] = usePlayback(
     playbackSpeed,
@@ -78,7 +78,7 @@ export default function DrifterTracks({
         initialLat={initialLat}
         initialLong={initialLong}
         zoom={initialZoomLevel}
-        allPoints={points}
+        tracks={tracks}
         isPlaying={playbackSpeed !== 0}
         showAllLines={showAllLines}
         controls={

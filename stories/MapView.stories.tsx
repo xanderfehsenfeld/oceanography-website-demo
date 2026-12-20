@@ -2,11 +2,29 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite"
 import { fn } from "storybook/test"
 
 import DrifterMap from "@/components/map/deck/drifter-map"
-import { IPoints } from "@/app/interactive/fetchData"
+import { TrackBuffer } from "@/app/interactive/fetchData"
 
-import points from "./sample-points.json"
+import samplePoints from "./sample-points.json"
 
-const typedPoints = points as unknown as IPoints[]
+/** The sample is one GeoJSON FeatureCollection per frame */
+interface SampleFrame {
+  features: { geometry: { coordinates: unknown[] } }[]
+}
+
+const toTracks = (frames: SampleFrame[]): TrackBuffer => {
+  const frameCount = frames.length
+  const drifterCount = frameCount ? frames[0].features.length : 0
+  const positions = new Float32Array(drifterCount * frameCount * 2)
+  frames.forEach(({ features }, f) =>
+    features.forEach(({ geometry: { coordinates: [lng, lat] } }, d) => {
+      positions[(d * frameCount + f) * 2] = Number(lng)
+      positions[(d * frameCount + f) * 2 + 1] = Number(lat)
+    })
+  )
+  return { frameCount, drifterCount, positions }
+}
+
+const sampleTracks = toTracks(samplePoints as SampleFrame[])
 
 const initialZoomLevel = 12
 const initialLat = 46.48
@@ -37,7 +55,7 @@ type Story = StoryObj<typeof meta>
 export const MapViewComponent: Story = {
   args: {
     zoom: initialZoomLevel,
-    allPoints: typedPoints,
+    tracks: sampleTracks,
     initialLat,
     initialLong,
   },
@@ -47,36 +65,22 @@ export const ShowLines: Story = {
   args: {
     zoom: initialZoomLevel,
     showAllLines: true,
-    allPoints: typedPoints,
+    tracks: sampleTracks,
     initialLat,
     initialLong,
   },
 }
 
-const singleDrifterData: IPoints[] = [
-  {
-    type: "FeatureCollection",
-    features: [
-      {
-        type: "Feature",
-        properties: {
-          latitude: initialLat,
-          longitude: initialLong,
-          id: "0",
-        },
-        geometry: {
-          type: "Point",
-          coordinates: [initialLong, initialLat],
-        },
-      },
-    ],
-  },
-]
+const singleDrifterData: TrackBuffer = {
+  frameCount: 1,
+  drifterCount: 1,
+  positions: Float32Array.of(initialLong, initialLat),
+}
 
 export const Drifter: Story = {
   args: {
     zoom: initialZoomLevel,
-    allPoints: singleDrifterData,
+    tracks: singleDrifterData,
     initialLat,
     initialLong,
   },

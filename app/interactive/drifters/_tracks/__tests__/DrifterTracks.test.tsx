@@ -1,27 +1,18 @@
 import { render, screen } from "@testing-library/react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-import { fetchData, fetchPoints, fetchTimes } from "@/app/interactive/fetchData"
+import { EMPTY_TRACKS, fetchData } from "@/app/interactive/fetchData"
 
 import DrifterTracks from "../DrifterTracks"
 
-vi.mock(import("@/app/interactive/fetchData"), () => ({
-  fetchPoints: vi.fn(),
-  fetchTimes: vi.fn(),
+vi.mock(import("@/app/interactive/fetchData"), async (importOriginal) => ({
+  ...(await importOriginal()),
   fetchData: vi.fn(),
 }))
 
 beforeEach(() => {
-  vi.mocked(fetchPoints).mockReturnValue(
-    Promise.resolve([{ type: "FeatureCollection", features: [] }])
-  )
-  vi.mocked(fetchTimes).mockReturnValue(Promise.resolve(["time"]))
-
   vi.mocked(fetchData).mockReturnValue(
-    Promise.resolve({
-      times: ["time"],
-      points: [{ type: "FeatureCollection", features: [] }],
-    })
+    Promise.resolve({ times: ["time"], tracks: EMPTY_TRACKS })
   )
 })
 

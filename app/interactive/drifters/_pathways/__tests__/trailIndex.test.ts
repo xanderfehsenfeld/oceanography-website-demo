@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 
-import { IPoints } from "../../../fetchData"
+import { EMPTY_TRACKS, TrackBuffer } from "../../../fetchData"
 import {
   buildTrailIndex,
   pathEndFrame,
@@ -9,19 +9,14 @@ import {
   queryDriftersAt,
 } from "../trailIndex"
 
-/** Build frames from per-drifter [lat, lng] tracks (all tracks same length). */
-const toPoints = (tracks: [number, number][][]): IPoints[] =>
-  tracks[0].map((_, f) => ({
-    type: "FeatureCollection",
-    features: tracks.map((track, id) => {
-      const [latitude, longitude] = track[f]
-      return {
-        type: "Feature",
-        properties: { latitude, longitude, id: id.toString() },
-        geometry: { type: "Point", coordinates: [longitude, latitude] },
-      }
-    }),
-  }))
+/** Build a track buffer from per-drifter [lat, lng] tracks (all the same length). */
+const toTracks = (tracks: [number, number][][]): TrackBuffer => ({
+  frameCount: tracks[0].length,
+  drifterCount: tracks.length,
+  positions: Float32Array.from(
+    tracks.flatMap((track) => track.flatMap(([lat, lng]) => [lng, lat]))
+  ),
+})
 
 describe("projectToLayer", () => {
   const size = 256 * 2 ** PROJECTION_ZOOM
@@ -53,12 +48,12 @@ describe("queryDriftersAt", () => {
   // Drifters 0 and 1 cross paths: 0 sits at A at frame 0, 1 reaches A at frame 3.
   // Drifter 2 stays far away.
   const A: [number, number] = [48.0, -123.0]
-  const points = toPoints([
+  const tracks = toTracks([
     [A, [48.0, -122.99], [48.0, -122.98], [48.0, -122.97]],
     [[48.001, -123.03], [48.001, -123.02], [48.001, -123.01], [48.001, -123.0]],
     [[47.5, -123.0], [47.5, -122.99], [47.5, -122.98], [47.5, -122.97]],
   ])
-  const index = buildTrailIndex(points)
+  const index = buildTrailIndex(tracks)
   const a = projectToLayer(...A)
 
   test("only matches drifters at the point at the given frame", () => {
@@ -78,7 +73,7 @@ describe("queryDriftersAt", () => {
   test("returns nothing for out-of-range frames or empty data", () => {
     expect(queryDriftersAt(index, -1, a.x, a.y, 10)).toEqual([])
     expect(queryDriftersAt(index, 4, a.x, a.y, 10)).toEqual([])
-    expect(queryDriftersAt(buildTrailIndex([]), 0, 0, 0, 10)).toEqual([])
+    expect(queryDriftersAt(buildTrailIndex(EMPTY_TRACKS), 0, 0, 0, 10)).toEqual([])
   })
 })
 
