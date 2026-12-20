@@ -32,11 +32,15 @@ uv run --group pipeline python -m oceanpipe.sections
 
 # Monthly mean surface currents 2014-2024 (~1.5 min, ~5 GB streamed, writes ~29 MB)
 uv run --group pipeline python -m oceanpipe.currents
+
+# Spring bloom start date per cell and year, 2013-2024 (~3 min, ~5.3 GB streamed, writes ~1 MB)
+# needs `surface index` to have run
+uv run --group pipeline python -m oceanpipe.bloom
 ```
 
-`pnpm run ocean:data` at the repository root runs all six.
+`pnpm run ocean:data` at the repository root runs all seven.
 
-`series`, `hypoxia`, `sections` and `currents` cache their progress in `backend/.cache/oceanpipe/`
+`series`, `hypoxia`, `sections`, `currents` and `bloom` cache their progress in `backend/.cache/oceanpipe/`
 (git-ignored) and pick up where they left off if interrupted. Use
 `--vars temp --days 30 --allow-partial` for a quick test run.
 
@@ -54,9 +58,9 @@ So the pipeline is not a scheduled job and is not part of the site's build
 - once, to produce the data;
 - again when the pipeline's output changes: new steps, regions, encodings or
   variables, or source files extended with more years. (The Hypoxia Tracker,
-  Cross-sections and Surface Currents pages have no data on the deployed
-  site until the job has run with the `hypoxia`, `sections` and `currents`
-  steps.)
+  Cross-sections, Surface Currents and Spring Bloom Timing pages have no
+  data on the deployed site until the job has run with the `hypoxia`,
+  `sections`, `currents` and `bloom` steps.)
 
 ### In the cloud: the `ocean-pipeline` job
 
@@ -65,7 +69,7 @@ The deployed site's data is produced by a Cloud Run job in the
 
 | | |
 |---|---|
-| Job | `ocean-pipeline` (region `us-west1`), running `python -m oceanpipe` (all six steps) |
+| Job | `ocean-pipeline` (region `us-west1`), running `python -m oceanpipe` (all seven steps) |
 | Image | the data service's image; every deploy points the job at the new image (`backend/cloudmigrate.yaml`) |
 | Output | bucket `oceanography-gis-ocean-data`, mounted in the job at `/mnt/ocean-data` (`OCEAN_DATA_OUT=/mnt/ocean-data/ocean`) |
 | Served from | `https://storage.googleapis.com/oceanography-gis-ocean-data/ocean` (public read) |
@@ -119,13 +123,110 @@ running the job.
   mean of the model's velocity at each station, projected on the line's
   direction. It shows which way each layer moves, not how much water.
 
+- **Bloom start dates depend on the definition**, most of all on the
+  shelf and offshore. See "Bloom start" below before reading anything into
+  them.
+
+## Bloom start
+
+`bloom.py` dates the start of the spring bloom in each cell and year from
+the daily surface `phytoplankton` (the model's phytoplankton nitrogen,
+`millimole_nitrogen meter-3`, top layer, tidally averaged; the units are
+read from the file). The definition is one set of constants, `DEFINITION`
+at the top of `bloom.py`:
+
+> The start is the first day between 1 January and 31 July on which the
+> 7-day running mean rises above the cell's own median for that calendar
+> year plus 5%, and then stays above it for 14 days in a row.
+
+This is the threshold method of Siegel et al. (2002, *Science* 296,
+730-733), who dated bloom initiation as the first rise of chlorophyll 5%
+above its annual median; it is the most used definition in the phenology
+literature (Henson et al. 2009; Cole et al. 2012; Racault et al. 2012;
+Brody et al. 2013 compare it with the others). It needs no fitted curve and
+no absolute concentration, so it does not depend on the model's biomass
+being right, only on its timing. The smoothing, the persistence and the
+search window are the usual additions for daily data; satellite studies
+get the same effect from 8-day composites. A cell with no such rise is
+stored as "no start" (byte 254), never as a day.
+
+The site's owner listed the definition as an open question, so it was
+checked on the model's output rather than assumed (all 259 000 water cells,
+all 12 years unless noted):
+
+- **It gives plausible dates.** Regional medians: Puget Sound 19 March to
+  17 April (mean 4 April), Hood Canal 17 March to 22 April, Strait of
+  Georgia 27 February to 14 April, Strait of Juan de Fuca 17 March to 15
+  April, shelf 9 March to 17 April, open ocean 17 February to 22 March.
+  Year-to-year standard deviation of a regional median is 8 to 14 days.
+- **Few cells have no start**: 0.2% (0.3% in 2022), nearly all of them
+  the Columbia and Fraser river channels, where the model has almost no
+  phytoplankton, and some very shallow cells (1 to 4% of cells shallower
+  than 10 m).
+- **It is not dominated by noise.** Fewer than 1% of cells differ by more
+  than two weeks from the median of their eight neighbours (1 to 2.5% in
+  Puget Sound and the Strait of Georgia, about 2% in the Columbia plume in
+  2019).
+- **Persistence matters most.** With 3 or 7 days instead of 14, short
+  late-winter events are taken as the start: in 2015 and 2022, 7 to 16% of
+  cells would "start" in January, and the shelf's median for 2015 moves
+  from 2 April to 20 February. With 21 days little changes (9 to 18% of
+  cells move by more than two weeks, mostly on the shelf). Inside the
+  Salish Sea 7 or more days gives the same regional medians within a few
+  days in two of the three years checked, and up to two weeks earlier in
+  2022.
+- **The threshold matters less, within limits.** 0%, 5% and 10% above the
+  median agree within a few days inside the Salish Sea; at 20% the dates
+  jump by weeks in some years, and at 50% a fifth of cells have no start.
+- **Where it is fragile: the shelf and the open ocean.** The model's
+  surface phytoplankton there rises in two steps, a modest one in late
+  winter and a larger one when upwelling starts in May or June. The
+  year's median lies between them, so in a given year either one can be
+  the first persistent rise: the shelf's median moves by up to six weeks
+  with the persistence or the threshold (2019: 17 March at 5%, 28 April
+  at 10%). Offshore the surface is poor in summer, which lowers the
+  median, and the start falls in late February or March.
+- **What it dates.** In the Salish Sea the model's phytoplankton climbs
+  steeply from mid-February and then levels off for the summer. The
+  year's median is close to that level, so the date marks the water
+  reaching the growing season's typical concentration, two to four weeks
+  after the first visible rise. This is how the method behaves, not an
+  error (Brody et al. 2013 make the same point), but it should not be
+  read as "the first day anything grew".
+
+Alternatives tried on the same data, and why they were not used:
+
+| Method | Result |
+| --- | --- |
+| Threshold at a fraction of each year's range (winter minimum + 15%, 25% or 50% of the rise) | Dates the first rise (Puget Sound early to mid March at 15-25%), but more cells without a start, and the shelf swings between February and May from year to year (standard deviation 24 days at 25%) |
+| Day the cumulative sum reaches 15% of the year's total (Brody et al. 2013) | Very stable (standard deviation 5 to 7 days) because it integrates over months; late (Puget Sound 22 April) and barely moves between years, so it would hide the variation the page is about |
+| Day of the fastest increase (Sharples et al. 2006) | Picks summer events as often as the spring rise (Puget Sound anywhere from 11 April to 10 July); unusable on daily model output |
+| Median + 5% on unsmoothed values, no persistence (Siegel's original, made for 8-day data) | A quarter of cells start in January |
+
+The step also runs the detection on the 8 × 8-cell block averages that
+`surface/series/` holds (`blocks/`), so the page's click-a-point chart can
+mark a start and a threshold computed by the same function as the map's,
+on the series it actually draws. `regions.json` has, per region and year,
+the median and quartiles of the cells' start days (cells without a start
+are counted, not averaged in) and an ordinary least-squares trend of the
+medians with the 95% confidence interval of its slope. Twelve points give
+wide intervals: no region's trend is distinguishable from zero. The step
+ends by recomputing these statistics from the frames it wrote.
+
+`--keep-daily` caches each year's daily values (390 MB a year) so a changed
+definition can be re-run in seconds without downloading; the scratch
+analysis behind the numbers above was done that way. Without it the cache
+holds only each year's result, keyed by the definition.
+
 ## Tests
 
 ```bash
 uv run --group pipeline python -m unittest discover -s oceanpipe/tests
 ```
 
-These cover the encodings the site's readers mirror, and need no network.
+These cover the encodings the site's readers mirror and the bloom-start
+detection (made-up series: a clear bloom, none, a noisy one, an early spike
+that does not last, a bloom outside the search window), and need no network.
 
 ## What it produces
 
@@ -137,7 +238,7 @@ These cover the encodings the site's readers mirror, and need no network.
 | `surface/series/` | Daily time series of 8 × 8-cell block averages, in tiles, for clicking points on the map |
 | `surface/regions/` | Daily averages over the preset regions |
 | `hypoxia/` | 132 monthly maps of bottom oxygen in mg/L (one file per year), bottom depth, and `areas.json`: the area below 2, 3 and 5 mg/L in each of the Hypoxia Tracker's regions, each month |
-
+| `bloom/` | Day of the year the spring bloom starts in each cell, one map per year 2013-2024 (`start/`), each cell's median over the years, the same detection on 8 × 8-cell block averages with its thresholds (`blocks/`), and `regions.json`: median, quartiles and trend per region, for the Spring Bloom Timing page |
 | `currents/` | Monthly mean surface currents, eastward and northward, at every grid cell: 132 months (one file per year) and the 12 climatological months, for the Surface Currents page |
 | `sections/` | Temperature, salinity, oxygen (mg/L) and along-line velocity in all 30 layers at stations ~1 km apart along three lines (Juan de Fuca to South Sound, Hood Canal, the shelf at 46.5°N): 132 months and 12 climatological months per file, with each station's layer depths and sea-floor depth, for the Cross-sections page |
 
@@ -187,6 +288,10 @@ These cover the encodings the site's readers mirror, and need no network.
   2 cm/s at 50. The surface sits in 4 of the 8 chunks of each variable, so
   the step reads 40 MB of each ~800 MB file. It ends by comparing what it
   wrote with single faces read one at a time from two source files.
+- **Bloom start** frames hold the day of the year as the byte itself
+  (1 = 1 January; the encoding in the manifest is the identity), 254 for
+  water where no start was found and 255 for land. `blocks/threshold.bin.gz`
+  is little-endian float32 in the model's units, years × blocks.
 - **Compression.** `*.bin.gz` files are gzipped by the pipeline. The site
   unzips them itself, so it works whether or not the host adds
   `Content-Encoding`.

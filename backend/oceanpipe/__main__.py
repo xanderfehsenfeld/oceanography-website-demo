@@ -15,6 +15,8 @@ STEPS = [
     ["oceanpipe.hypoxia"],
     ["oceanpipe.sections"],
     ["oceanpipe.currents"],
+    # after `surface index`, which finds the days it reads
+    ["oceanpipe.bloom"],
 ]
 
 
