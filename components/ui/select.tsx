@@ -31,13 +31,25 @@ function SelectTrigger({
   )
 }
 
+const subscribeToFullscreen = (onChange: () => void) => {
+  document.addEventListener("fullscreenchange", onChange)
+  return () => document.removeEventListener("fullscreenchange", onChange)
+}
+
 function SelectContent({
   className,
   children,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
+  // In fullscreen (a map with a select in its panel) only the fullscreen
+  // element's subtree is displayed, so the list has to go inside it
+  const fullscreenElement = React.useSyncExternalStore(
+    subscribeToFullscreen,
+    () => document.fullscreenElement,
+    () => null
+  )
   return (
-    <SelectPrimitive.Portal>
+    <SelectPrimitive.Portal container={fullscreenElement ?? undefined}>
       <SelectPrimitive.Content
         data-slot="select-content"
         className={cn(
