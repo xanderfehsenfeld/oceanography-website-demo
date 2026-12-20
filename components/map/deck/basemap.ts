@@ -17,7 +17,7 @@ export const BASEMAP_TILES = {
   minZoom: 6,
   maxZoom: 13,
   /** west, south, east, north: the tileset has nothing outside this */
-  bounds: [-129.08, 45.11, -118.48, 52.02] as [number, number, number, number],
+  bounds: [-129.08, 43.5, -118.48, 52.02] as [number, number, number, number],
 }
 
 type RGBA = [number, number, number, number]
