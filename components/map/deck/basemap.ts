@@ -100,6 +100,15 @@ const drape = [new TerrainExtension()]
  * that cut and would show as a soft water-coloured fringe on the shore.
  * Lakes and rivers are always draped.
  */
+/**
+ * The tile set has no file where there is nothing to draw (open ocean, and
+ * everything outside its bounds, which wide maps reach): a 404 there is
+ * the expected answer, not an error to report. Anything else still is.
+ */
+const reportTileError = (error: Error) => {
+  if (!/\(404\)/.test(String(error?.message))) console.error(error)
+}
+
 export function basemapLayers(
   isDark: boolean,
   zoom: number,
@@ -116,6 +125,7 @@ export function basemapLayers(
     stroked: false,
     lineWidthUnits: "pixels" as const,
     extensions: drape,
+    onTileError: reportTileError,
   }
 
   return [
