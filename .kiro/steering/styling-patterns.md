@@ -37,7 +37,7 @@ Read the theme as `resolvedTheme` from `useTheme()`, never `theme`: `theme` is `
 
 ### Controls on the map
 
-Anything drawn on the map is the opposite of the page: dark on the light map, light on the dark map. Do not wrap such content in a `dark` class or a nested theme. Use the map surface:
+Anything drawn on the map follows the theme: light on the light map, dark on the dark map, on its own translucent surface. Do not wrap such content in a `dark` class or a nested theme. Use the map surface:
 
 ```tsx
 import { MapPanel } from "@/components/map/map-panel"
@@ -47,9 +47,9 @@ import { MapPanel } from "@/components/map/map-panel"
 </MapPanel>
 ```
 
-`MapPanel` is a div with the `.map-surface` class (use the class directly for a legend, tooltip or other small box). `.map-surface` takes its colours from the `--map-panel*` tokens and re-points the ordinary tokens (`--background`, `--foreground`, `--border`, `--muted`, `--ring`, `--control-selected`, ...) for its subtree, so any component styled with the semantic tokens gets the inverted colours without knowing it is on the map. Buttons on the map use `<Button variant="map">`.
+`MapPanel` is a div with the `.map-surface` class (use the class directly for a legend, tooltip or other small box). `.map-surface` takes its colours from the `--map-panel*` tokens and re-points the ordinary tokens (`--background`, `--foreground`, `--border`, `--muted`, `--ring`, `--control-selected`, ...) for its subtree, so any component styled with the semantic tokens gets the map colours without knowing it is on the map. Buttons on the map use `<Button variant="map">`.
 
-Because of this, do not use the `dark:` variant in a component that can sit on a map panel: `dark:` follows the page, and the panel is the opposite. Use a token.
+Because of this, do not use the `dark:` variant in a component that can sit on a map panel: the panel's colours come from the `--map-panel*` tokens, which are not the page's. Use a token.
 
 Two tokens exist only for controls: `--control-accent` (the blue of the slider fill and of a highlighted option, the same in both themes) and `--control-selected` (the selected item of a segmented control).
 

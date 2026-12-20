@@ -1,8 +1,8 @@
 import type { ButtonHTMLAttributes } from "react"
 
 /**
- * Button for the map's controls panel, which is the opposite of the page
- * theme, so it is coloured from the map-panel tokens. (Radix Themes' soft
+ * Button for the map's controls panel, coloured from the map-panel tokens
+ * like the rest of the panel. (Radix Themes' soft
  * buttons turn dim blue-on-black there.)
  */
 export default function PanelButton({

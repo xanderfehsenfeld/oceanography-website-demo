@@ -63,7 +63,7 @@ A feature of a new kind gets its own `"use client"` component. `_tracks/DrifterT
 />
 ```
 
-`MapPanel` (`components/map/map-panel.tsx`) gives the controls the map's inverted surface; `Skeleton`, `Slider`, `ToggleGroup` and `Select` come from `components/ui/` (see `styling-patterns.md`).
+`MapPanel` (`components/map/map-panel.tsx`) gives the controls the map's control surface; `Skeleton`, `Slider`, `ToggleGroup` and `Select` come from `components/ui/` (see `styling-patterns.md`).
 
 `ClientMapView` is the `ssr: false` dynamic import of `components/map/deck/drifter-map.tsx`; its props are `DrifterMapProps`. A feature that needs a different map (like `app/interactive/drifters/_pathways/DrifterPathways.tsx` → `pathways-map.tsx`) declares its own `dynamic(() => import(...), { ssr: false, loading: ClientMapViewLoadingSkeleton })`.
 

@@ -131,9 +131,9 @@ export function FullscreenMapScale({
     <svg
       data-testid={`map-scale-${isHorizontal ? "x" : "y"}`}
       aria-hidden
-      // Line and ticks in the control colour (dark on the light map, light
-      // on the dark map)
-      className="pointer-events-none absolute z-10 hidden overflow-visible text-map-panel md:block"
+      // Line and ticks in the controls' text colour (dark on the light map,
+      // light on the dark map)
+      className="pointer-events-none absolute z-10 hidden overflow-visible text-map-panel-foreground md:block"
       style={
         isHorizontal
           ? { top: BUTTON_MIDPOINT, left: insetStart, width: length, height: 1 }
@@ -160,7 +160,7 @@ export function FullscreenMapScale({
             {...(isHorizontal ? { y2: TICK_LENGTH } : { x2: TICK_LENGTH })}
             stroke="currentColor"
           />
-          {/* A halo in the control colour keeps the label readable over
+          {/* A halo in the controls' surface colour keeps the label readable over
               both the land and the water */}
           <text
             {...(isHorizontal
