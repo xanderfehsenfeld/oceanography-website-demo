@@ -94,24 +94,12 @@
 }
 
 /*
- * Controls drawn on the map are the opposite of the map: dark on the light
- * map, light on the dark map (see .map-surface below). The dark values are
- * keyed on the root element only, not on any `.dark`: a `dark` class
- * further down the page must not flip these back.
+ * Controls drawn on the map follow the theme: light on the light map, dark
+ * on the dark map (see .map-surface below). They are keyed on the root
+ * element only, not on any `.dark`: a `dark` class further down the page
+ * must not change them.
  */
 :root {
-  --map-panel: oklch(0.19 0 0 / 0.9);
-  --map-panel-foreground: oklch(0.985 0 0);
-  --map-panel-border: oklch(1 0 0 / 0.22);
-  --map-panel-hover: oklch(0.4 0 0 / 0.95);
-  --map-panel-ring: oklch(0.72 0.15 237);
-  --map-panel-warm: oklch(0.83 0.09 22);
-  --map-panel-cool: oklch(0.82 0.08 250);
-  --map-panel-selected: oklch(1 0 0 / 0.08);
-  --map-panel-scheme: dark;
-}
-
-:root.dark {
   --map-panel: oklch(0.97 0 0 / 0.92);
   --map-panel-foreground: oklch(0.205 0 0);
   --map-panel-border: oklch(0 0 0 / 0.3);
@@ -121,6 +109,18 @@
   --map-panel-cool: oklch(0.48 0.15 255);
   --map-panel-selected: oklch(1 0 0);
   --map-panel-scheme: light;
+}
+
+:root.dark {
+  --map-panel: oklch(0.19 0 0 / 0.9);
+  --map-panel-foreground: oklch(0.985 0 0);
+  --map-panel-border: oklch(1 0 0 / 0.22);
+  --map-panel-hover: oklch(0.4 0 0 / 0.95);
+  --map-panel-ring: oklch(0.72 0.15 237);
+  --map-panel-warm: oklch(0.83 0.09 22);
+  --map-panel-cool: oklch(0.82 0.08 250);
+  --map-panel-selected: oklch(1 0 0 / 0.08);
+  --map-panel-scheme: dark;
 }
 
 @theme inline {
@@ -346,7 +346,7 @@
  * The one surface for everything drawn on the map (panels, popups, tooltip,
  * attribution). It also re-points the ordinary tokens for its subtree, so
  * content styled with bg-background, text-foreground, border etc. gets the
- * inverted colours without knowing it sits on the map.
+ * map colours without knowing it sits on the map.
  */
 .map-surface {
   --background: var(--map-panel);

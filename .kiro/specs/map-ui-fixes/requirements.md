@@ -50,12 +50,11 @@ Acceptance criteria:
 1. All controls drawn on the map (buttons, time-controls panel, legend, tooltip,
    text box, popups, attribution) use one shared surface style, so they always match
    each other.
-2. The rule for that style is: **map controls are the opposite of the map**
-   (decided). On the light map, controls are dark with light icons and text. On the
-   dark map, controls are light with dark icons and text. This applies to every
-   control alike, so the buttons and the time-controls panel always match each other.
-   Today the buttons already invert but the panel is dark in both themes; the panel
-   is the part that changes.
+2. The rule for that style is: **map controls match the theme** (decided
+   2026-12-20, reversing the earlier "opposite of the map" rule). On the light
+   map, controls are light with dark icons and text. On the dark map, controls are
+   dark with light icons and text. This applies to every control alike, so the
+   buttons and the time-controls panel always match each other.
 3. Icons and text on every control meet WCAG AA contrast against their surface, and
    every control is distinguishable from the map behind it (border or shadow) in both
    themes.
@@ -154,7 +153,7 @@ Acceptance criteria:
 
 ## Decisions recorded
 
-- Controls are the opposite of the map theme (section 2).
+- ~~Controls are the opposite of the map theme (section 2).~~ Reversed on 2026-12-20: controls match the theme (dark controls in dark mode).
 - Pathways pages get a reticule, slightly larger than the current selection area, in
   place of the crosshair cursor (sections 4 and 5).
 - Fullscreen scales are kept, shortened to fit between the controls (section 3).
