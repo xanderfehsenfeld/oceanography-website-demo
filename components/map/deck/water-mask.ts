@@ -26,9 +26,12 @@ import { BASEMAP_TILES } from "./basemap"
  * tile-local coordinates, which the mask effect can't place, so the mask
  * comes out empty. Here the tiles are loaded as longitude/latitude GeoJSON.
  *
- * The basemap tiles stop at 45.11 N and 129.08 W. Outside them there are no
- * water polygons. The all-water mask leaves that area unmasked
- * (`beyondTiles`), and the terrain's depth is what hides land there.
+ * The basemap tiles stop at 43.5 N and 129.08 W. Outside them there are no
+ * water polygons, so there is no telling land from sea. Both masks cover
+ * that area (`beyondTiles`): the data is not clipped there, and the terrain
+ * is cut away rather than drawn as land over what may be sea (its coarse
+ * tiles reach past the bounds). West of the tiles the flat water shows
+ * through (it is all Pacific there); elsewhere the map's background does.
  */
 export type MaskedWater = "all" | "sea"
 
@@ -67,14 +70,6 @@ export function beyondTiles(
 /** Far more than any map shows; the masks only need "everywhere" */
 const EVERYWHERE: [number, number, number, number] = [-179, -80, 179, 80]
 const BEYOND_TILES = beyondTiles(EVERYWHERE)
-/**
- * West of the tile set there is only the Pacific: it counts as sea, so the
- * terrain (whose coarse tiles reach past the bounds) is cut away there too
- * and a wide map shows water, not a blank block of land.
- */
-const OPEN_OCEAN: Ring[] = [
-  rectangle(EVERYWHERE[0], EVERYWHERE[1], BASEMAP_TILES.bounds[0], EVERYWHERE[3]),
-]
 const CORNERS: [number, number][] = [
   [EVERYWHERE[0], EVERYWHERE[1]],
   [EVERYWHERE[2], EVERYWHERE[3]],
@@ -176,7 +171,7 @@ class WaterMaskLayer extends CompositeLayer<WaterMaskProps> {
       new SolidPolygonLayer<Ring>(
           this.getSubLayerProps({
             id: "beyond-tiles",
-            data: water === "all" ? BEYOND_TILES : OPEN_OCEAN,
+            data: BEYOND_TILES,
             getPolygon: (ring: Ring) => ring,
             pickable: false,
           })
