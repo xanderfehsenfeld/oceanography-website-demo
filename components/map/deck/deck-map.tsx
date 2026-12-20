@@ -23,8 +23,9 @@ import {
 } from "@deck.gl/core"
 import { SolidPolygonLayer } from "@deck.gl/layers"
 import DeckGL, { DeckGLRef } from "@deck.gl/react"
+import { useSearchParams } from "next/navigation"
 import { useTheme } from "next-themes"
-import { LuBox, LuCompass, LuWaves } from "react-icons/lu"
+import { LuBox, LuCompass, LuType, LuWaves } from "react-icons/lu"
 import {
   RxEnterFullScreen,
   RxExitFullScreen,
@@ -44,12 +45,14 @@ import {
   SEA_FLOOR_MIN_M,
   WATER_TINT,
 } from "./bathymetry"
+import { effectiveZoom, placeLabelLayers } from "./place-labels"
 import {
   ELEVATION_SOURCE,
   LOW_GROUND_Z,
   TERRAIN_EXAGGERATION,
   TerrainTilesLayer,
 } from "./terrain"
+import { usePlaceLabels, usePlaceNamesChoice } from "./use-places"
 import { useSeaFloorChoice, useTerrainMode } from "./use-terrain-mode"
 import { stackLayers, waterMaskLayer } from "./water-mask"
 
@@ -205,6 +208,12 @@ export interface DeckMapProps {
    */
   bathymetry?: BathymetryMode
   /**
+   * Names of the water bodies on the map (see place-labels.ts), with the
+   * button that hides them. On by default; `false` for a map that has no
+   * room for them.
+   */
+  placeLabels?: boolean
+  /**
    * Draw the latitude/longitude scales over the map in fullscreen. Turn off
    * for maps with their own overlays along the edges (e.g. a colour bar).
    */
@@ -229,6 +238,32 @@ const clampViewState = (viewState: MapViewState): MapViewState => ({
     Math.max(MAX_BOUNDS.south, viewState.latitude)
   ),
 })
+
+/**
+ * The camera a link asks for with `lat`, `lng` and (optionally) `zoom`, the
+ * zoom in the site's scale; null when the link has none, or nonsense.
+ */
+export function linkedView(params: { get(name: string): string | null }) {
+  const number = (name: string) => {
+    const value = params.get(name)
+    return value === null || value.trim() === "" ? NaN : Number(value)
+  }
+  const latitude = number("lat")
+  const longitude = number("lng")
+  if (
+    !(latitude >= MAX_BOUNDS.south && latitude <= MAX_BOUNDS.north) ||
+    !(longitude >= MAX_BOUNDS.west && longitude <= MAX_BOUNDS.east)
+  )
+    return null
+  const zoom = number("zoom")
+  return {
+    latitude,
+    longitude,
+    zoom: Number.isFinite(zoom)
+      ? Math.min(toSiteZoom(MAX_ZOOM), Math.max(toSiteZoom(MIN_ZOOM), zoom))
+      : undefined,
+  }
+}
 
 /** Visible bounds for the scale axes; null when the camera is tilted/rotated. */
 const getAxisBounds = (
@@ -260,6 +295,7 @@ function DeckMap({
   onViewStateChange,
   onViewportChange,
   bathymetry = "on",
+  placeLabels = true,
   fullscreenScale = true,
   controls,
   overlay,
@@ -267,16 +303,37 @@ function DeckMap({
   const { resolvedTheme, setTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
 
+  // A link can say where the map opens (?lat=47.6&lng=-122.95&zoom=10, zoom
+  // in the site's scale): search results for places are such links
+  const linked = linkedView(useSearchParams())
   const [viewState, setViewState] = useState<MapViewState>({
-    latitude: initialLat,
-    longitude: initialLong,
-    zoom: toDeckZoom(zoom),
+    latitude: linked?.latitude ?? initialLat,
+    longitude: linked?.longitude ?? initialLong,
+    zoom: toDeckZoom(linked?.zoom ?? zoom),
     pitch: initialPitch,
     bearing: 0,
     minZoom: MIN_ZOOM,
     maxZoom: MAX_ZOOM,
     maxPitch: MAX_PITCH,
   })
+
+  // Following such a link while already on the map moves it there
+  const linkedKey = linked
+    ? `${linked.latitude},${linked.longitude},${linked.zoom}`
+    : null
+  const [followedLink, setFollowedLink] = useState(linkedKey)
+  if (linkedKey !== followedLink) {
+    setFollowedLink(linkedKey)
+    if (linked)
+      setViewState((vs) => ({
+        ...vs,
+        latitude: linked.latitude,
+        longitude: linked.longitude,
+        zoom: toDeckZoom(linked.zoom ?? toSiteZoom(vs.zoom)),
+        transitionDuration: 1200,
+        transitionInterpolator: new FlyToInterpolator(),
+      }))
+  }
 
   // ── fullscreen ────────────────────────────────────────────────────────────
   const mapContainerRef = useRef<HTMLDivElement>(null)
@@ -492,6 +549,32 @@ function DeckMap({
 
   const effects = useMemo(() => [makeLighting(lighting)], [lighting])
 
+  // Place names: above the data and the coast, under the page's own
+  // furniture (reticule, outlines)
+  const [wantsPlaceNames, togglePlaceNames] = usePlaceNamesChoice()
+  const labels = usePlaceLabels(
+    placeLabels && wantsPlaceNames,
+    viewState.zoom,
+    viewState.pitch
+  )
+  // Built again only when the camera or the theme changes: while drifters
+  // play on a still map deck.gl is handed the same layers, and skips them
+  const labelZoom = effectiveZoom(viewState.zoom, viewState.pitch)
+  const { bearing, pitch } = viewState
+  const placeLayers = useMemo(
+    () =>
+      placeLabelLayers({
+        ...labels,
+        isDark,
+        // the zoom the selection was made for, so a rank fades in as it
+        // is chosen
+        zoom: labelZoom,
+        bearing,
+        pitch,
+      }),
+    [labels, isDark, labelZoom, bearing, pitch]
+  )
+
   const context = { isDark, viewState }
   const allLayers = stackLayers({
     masks,
@@ -502,7 +585,7 @@ function DeckMap({
       ...basemap,
     ],
     data: layers?.(context) ?? [],
-    overlay: overlayLayers?.(context) ?? [],
+    overlay: [...placeLayers, ...(overlayLayers?.(context) ?? [])],
     waterMaskId: hasWaterMasks ? WATER_MASK_ID : null,
   })
 
@@ -660,6 +743,19 @@ function DeckMap({
               <LuWaves className="h-[1.1rem] w-[1.1rem]" />
             </Button>
           )}
+          {placeLabels && (
+            <Button
+              variant="map"
+              size="icon"
+              title={wantsPlaceNames ? "Hide place names" : "Show place names"}
+              aria-label="Place names"
+              aria-pressed={wantsPlaceNames}
+              className={`h-11 w-11 cursor-pointer ${wantsPlaceNames ? "" : "opacity-60"}`}
+              onClick={togglePlaceNames}
+            >
+              <LuType className="h-[1.1rem] w-[1.1rem]" />
+            </Button>
+          )}
         </div>
 
         {/* top-right: theme toggle (only in fullscreen, like before) */}
@@ -686,7 +782,10 @@ function DeckMap({
           : overlay}
 
         <div ref={bottomRef} className="absolute right-0 bottom-0 left-0 z-20">
-          <Attribution sources={terrain.manifest?.attribution} />
+          <Attribution
+            sources={terrain.manifest?.attribution}
+            placeNames={placeLabels}
+          />
           {controls}
         </div>
 

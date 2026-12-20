@@ -25,11 +25,34 @@ export function terrainSources(sources: TerrainAttribution[]) {
     })
 }
 
+/**
+ * The gazetteers behind the place names (public/data/places.json). GNIS is
+ * public domain; the Canadian names come under the Open Government Licence
+ * - Canada, which asks for this statement and a link to the licence.
+ */
+const PLACE_NAME_SOURCES = [
+  {
+    label: "USGS GNIS",
+    url: "https://www.usgs.gov/tools/geographic-names-information-system-gnis",
+    title:
+      "U.S. Geological Survey, Geographic Names Information System. Public domain.",
+  },
+  {
+    label: "NRCan CGNDB",
+    url: "https://open.canada.ca/en/open-government-licence-canada",
+    title:
+      "Canadian Geographical Names Database, Natural Resources Canada. Contains information licensed under the Open Government Licence - Canada.",
+  },
+]
+
 export const Attribution = ({
   sources,
+  placeNames = false,
 }: {
   /** From the terrain tile set's manifest; without it, the built-in credit */
   sources?: TerrainAttribution[]
+  /** Whether the map can show place names, whose sources are then credited */
+  placeNames?: boolean
 }) => {
   const listed = sources ? terrainSources(sources) : []
   return (
@@ -64,6 +87,20 @@ export const Attribution = ({
               </a>
             </span>
           ))
+        )}
+        {placeNames && (
+          <>
+            {" "}
+            · Names:{" "}
+            {PLACE_NAME_SOURCES.map((source, i) => (
+              <span key={source.label}>
+                {i > 0 && ", "}
+                <a href={source.url} target="_blank" title={source.title}>
+                  {source.label}
+                </a>
+              </span>
+            ))}
+          </>
         )}
       </div>
     </div>

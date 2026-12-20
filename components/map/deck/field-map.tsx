@@ -161,6 +161,9 @@ function FieldMap({
       initialPitch={0}
       // the field covers the water
       bathymetry="off"
+      // Lettering in the water's own tone has nothing to sit on here: over
+      // a colour scale it would need a strong outline, and compete with it
+      placeLabels={false}
       fullscreenScale={false}
       onHover={(info) => onHover(positionOf(info))}
       onClick={(info) => {

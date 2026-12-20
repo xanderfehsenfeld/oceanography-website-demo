@@ -128,6 +128,7 @@ the Web app is built using the following:
 pnpm run dev            # dev server on http://localhost:3000
 pnpm run lint           # ESLint
 pnpm run test -- --run  # Vitest, single run
+pnpm run places:build   # rebuild public/data/places.json (map place names)
 pnpm run storybook      # Storybook on http://localhost:6006
 ```
 
@@ -143,6 +144,14 @@ pnpm run storybook      # Storybook on http://localhost:6006
 - Marine Heatwaves: monthly sea surface temperature anomalies, 2014–2024
 - Daily Ocean Surface Explorer: daily surface temperature, salinity, oxygen, phytoplankton and nitrate, 2013–2024
 - Observation Viewer: bottle observations compared with the model
+
+Every drifter, pathways and stations map names the water bodies on it (Strait of Juan de Fuca, Hood Canal, Budd Inlet, …) in quiet atlas-style lettering, more of them as you zoom in; the "Place names" button on the map hides them. The same names are search results that open the map at that place.
+
+#### Place names
+
+The names are in `public/data/places.json`, built by `pnpm run places:build` from the hand-kept list in `scripts/places/curation.ts` (which features, how prominent, where the label sits). The build takes spellings and starting points from two gazetteers, moves each label to the middle of its water and fails if one would sit on land, judged by the basemap's coastline. Downloads are cached in `.cache/places` (not committed).
+
+Sources: U.S. Geological Survey, Geographic Names Information System (public domain); Natural Resources Canada, Canadian Geographical Names Database. Contains information licensed under the [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada). The informal basin names (Main Basin, Whidbey Basin, South Sound) and the undersea canyons and banks were added by hand. Indigenous place names are not included yet; that needs consultation first.
 
 ### Content Management
 
@@ -225,7 +234,7 @@ query never leaves the device.
 Requirements and design notes for upcoming features are in [`.kiro/specs/`](.kiro/specs/README.md):
 
 - **Map UI fixes**: theme-switch glitch on the map, control colours, fullscreen scales, cursor, a visible reticule on the pathways pages
-- **Map layers**: land always drawn above ocean data, named water bodies (straits, inlets, basins) as unobtrusive labels, sharp detail at maximum zoom without terrain spikes, and subtle bathymetry under semi-transparent water
+- **Map layers**: land always drawn above ocean data, sharp detail at maximum zoom without terrain spikes, and subtle bathymetry under semi-transparent water
 - **Visualizations**: an interactive forecast explorer to replace the embedded forecast movies, animated currents, water-column cross-sections, a hypoxia tracker and bloom timing
 - **Site search**: typo-tolerant and meaning-based search across every page, running in the browser
 - **Design system**: one component approach (shadcn/ui on Radix primitives) and a visual refresh

@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react"
 
 import { BATHYMETRY_STORAGE_KEY } from "./bathymetry"
+import { createSessionChoice } from "./session-choice"
 import { ELEVATION_SOURCE } from "./terrain"
 import {
   getServerTerrainMode,
@@ -22,40 +23,9 @@ export function useTerrainMode() {
   )
 }
 
-// The reader's choice, when sessionStorage cannot hold it
-let unstored: boolean | null = null
-const choiceListeners = new Set<() => void>()
-const subscribeChoice = (listener: () => void) => {
-  choiceListeners.add(listener)
-  return () => {
-    choiceListeners.delete(listener)
-  }
-}
-const readChoice = () => {
-  if (unstored !== null) return unstored
-  try {
-    return sessionStorage.getItem(BATHYMETRY_STORAGE_KEY) !== "off"
-  } catch {
-    // storage unavailable (private mode, sandboxed frame)
-    return true
-  }
-}
-const toggleChoice = () => {
-  const next = !readChoice()
-  try {
-    sessionStorage.setItem(BATHYMETRY_STORAGE_KEY, next ? "on" : "off")
-  } catch {
-    unstored = next
-  }
-  choiceListeners.forEach((listener) => listener())
-}
-
 /**
  * The reader's choice to see the sea floor (the default) or the plain sea,
  * kept for the browser session so that it holds from one map page to the
  * next. Returns the choice and a function that flips it.
  */
-export function useSeaFloorChoice(): [boolean, () => void] {
-  // the server cannot know the choice, and renders the default
-  return [useSyncExternalStore(subscribeChoice, readChoice, () => true), toggleChoice]
-}
+export const useSeaFloorChoice = createSessionChoice(BATHYMETRY_STORAGE_KEY)
