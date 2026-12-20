@@ -60,6 +60,7 @@ A feature of a new kind gets its own `"use client"` component. `_tracks/DrifterT
 - Prefer a small table of all regions for the time on the map over a region selector plus a chart. Add a selector only when the page has no point without it.
 - Anything with a play button **plays when the page opens**, unless the link names a time or the reader prefers reduced motion (`useMonthClock`'s `autoplay`, `_shared/useReducedMotion.ts`). Playback moves a fractional playhead every animation frame and blends between steps (`valuesNext` + `blend`); it never steps on a timer.
 - Values that belong to the sea floor (bottom oxygen) are drawn on it: `surface="sea-floor"` on `FieldMap`.
+- Pass a field's typed arrays between components held: `values={hold(field)}` (`lib/ocean/held.ts`). A bare typed array as a prop costs React's development build about 250 ms every time it changes.
 - Choose the default camera for a wide map (about 1100 x 620 px on a 1440 x 900 window), so the data fills it.
 
 ```tsx
