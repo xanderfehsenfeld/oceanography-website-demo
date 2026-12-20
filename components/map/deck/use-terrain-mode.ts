@@ -29,3 +29,9 @@ export function useTerrainMode() {
  * next. Returns the choice and a function that flips it.
  */
 export const useSeaFloorChoice = createSessionChoice(BATHYMETRY_STORAGE_KEY)
+
+/**
+ * The reader's choice to have a map's legend and charts on the land (the
+ * default) or at their usual places, kept for the browser session.
+ */
+export const useLandPanelsChoice = createSessionChoice("map:land-panels")

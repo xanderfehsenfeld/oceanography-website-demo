@@ -6,7 +6,6 @@ import dynamic from "next/dynamic"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Slider } from "@/components/ui/slider"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
-import type { MapTextBoxPlacement } from "@/components/map/deck/map-text-box"
 import { MapPanel } from "@/components/map/map-panel"
 import ExplorerLayout from "@/app/interactive/ocean/_shared/ExplorerLayout"
 import type { PathwaysSelection } from "@/components/map/deck/pathways-map"
@@ -86,15 +85,12 @@ export default function DrifterPathways({
   initialLat,
   initialLong,
   initialZoomLevel,
-  textBox,
 }: {
   children: ReactNode
   dataFilenames: IDataFileNames
   initialLat: number
   initialLong: number
   initialZoomLevel: number
-  /** Where on the map to place the description/status box (over land) */
-  textBox: MapTextBoxPlacement
 }) {
   const {
     isLoading: isLoadingTracks,
@@ -179,24 +175,32 @@ export default function DrifterPathways({
             </Skeleton>
           </MapPanel>
         }
-        textBox={textBox}
-        textBoxContent={
-          <div
-            className="map-surface border p-2 text-[11px] leading-snug shadow-sm"
-            data-testid="pathways-status"
-          >
-            <p className="mb-1 text-[12px] font-semibold">Drifter Pathways</p>
-            {isLoading ? (
-              <p>Loading drifter tracks…</p>
-            ) : (
-              <PathwaysStatus
-                selection={selection}
-                hoursPerFrame={hoursPerFrame}
-                durationHours={durationHours}
-              />
-            )}
-          </div>
-        }
+        landPanels={[
+          {
+            id: "status",
+            // A fixed size: the text changes with every drifter pointed
+            // at, and the box must not move about the land with it
+            content: (
+              <div
+                className="min-h-28 w-44 text-[11px] leading-snug"
+                data-testid="pathways-status"
+              >
+                <p className="mb-1 text-[12px] font-semibold">
+                  Drifter Pathways
+                </p>
+                {isLoading ? (
+                  <p>Loading drifter tracks…</p>
+                ) : (
+                  <PathwaysStatus
+                    selection={selection}
+                    hoursPerFrame={hoursPerFrame}
+                    durationHours={durationHours}
+                  />
+                )}
+              </div>
+            ),
+          },
+        ]}
       />
       }
     >

@@ -7,6 +7,7 @@ import { PathLayer, ScatterplotLayer } from "@deck.gl/layers"
 import { nearestStation } from "@/lib/ocean/sections"
 import type { SectionDefinition } from "@/lib/ocean/types"
 import DeckMap, { toSiteZoom } from "@/components/map/deck/deck-map"
+import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 
 import { PIN_COLORS } from "../_shared/pins"
 
@@ -44,9 +45,11 @@ export interface SectionMapProps {
   /** Called with the selected section's station under the pointer, or null */
   onHoverStation: (station: number | null) => void
   onCameraChange: (camera: { lat: number; lng: number; zoom: number }) => void
-  /** The card at the top of the map: which line */
+  /** Which line: the first land panel, at the top of the map without land */
   legend?: ReactNode
   controls: ReactNode
+  /** Legend, switches, charts: on the land when there is room (see DeckMap) */
+  landPanels?: LandPanel[]
 }
 
 /**
@@ -63,6 +66,7 @@ export default function SectionMap({
   onCameraChange,
   legend,
   controls,
+  landPanels,
 }: SectionMapProps) {
   // The line under the pointer, for the cursor
   const [near, setNear] = useState<string | null>(null)
@@ -183,11 +187,6 @@ export default function SectionMap({
       }}
       overlay={({ viewport }) => (
         <>
-          {legend && (
-            <div className="absolute top-2.5 left-[4.25rem] z-10 max-w-[calc(100%-5rem)]">
-              {legend}
-            </div>
-          )}
           {/* Which end is which: the plot's left edge is 0 km */}
           {selected &&
             [0, selected.lon.length - 1].map((i) => {
@@ -206,6 +205,10 @@ export default function SectionMap({
         </>
       )}
       controls={controls}
+      landPanels={[
+        ...(legend ? [{ id: "legend", content: legend }] : []),
+        ...(landPanels ?? []),
+      ]}
     />
   )
 }

@@ -385,6 +385,32 @@
     color-scheme: var(--map-panel-scheme);
     backdrop-filter: blur(6px);
   }
+
+  /*
+   * A panel the map has put on the land (land/land-overlay.tsx): quiet,
+   * the relief showing through, until the reader points at it or tabs
+   * into it. At its home on the map it is an ordinary card.
+   */
+  .land-surface {
+    box-shadow: 0 1px 3px oklch(0 0 0 / 0.2);
+    transition:
+      transform 300ms ease,
+      opacity 200ms ease,
+      background-color 200ms ease,
+      border-color 200ms ease,
+      box-shadow 200ms ease;
+  }
+  .land-surface[data-placement="land"]:not(:hover, :focus-within) {
+    background-color: color-mix(in oklab, var(--map-panel) 55%, transparent);
+    border-color: color-mix(in oklab, var(--map-panel-border) 45%, transparent);
+    box-shadow: none;
+    backdrop-filter: blur(2px);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .land-surface {
+      transition: none;
+    }
+  }
 }
 
 .typography {

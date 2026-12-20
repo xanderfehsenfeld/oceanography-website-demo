@@ -26,7 +26,13 @@ import { SolidPolygonLayer } from "@deck.gl/layers"
 import DeckGL, { DeckGLRef } from "@deck.gl/react"
 import { useSearchParams } from "next/navigation"
 import { useTheme } from "next-themes"
-import { LuBox, LuCompass, LuType, LuWaves } from "react-icons/lu"
+import {
+  LuBox,
+  LuCompass,
+  LuPanelsTopLeft,
+  LuType,
+  LuWaves,
+} from "react-icons/lu"
 import { RxEnterFullScreen, RxExitFullScreen } from "react-icons/rx"
 
 import type { Held } from "@/lib/ocean/held"
@@ -45,6 +51,7 @@ import {
   WATER_TINT,
 } from "./bathymetry"
 import { fieldLayer, type FieldSpec } from "./field-layer"
+import LandOverlay, { type LandPanel } from "./land/land-overlay"
 import { effectiveZoom, placeLabelLayers } from "./place-labels"
 import {
   ELEVATION_SOURCE,
@@ -54,7 +61,11 @@ import {
   TerrainTilesLayer,
 } from "./terrain"
 import { usePlaceLabels, usePlaceNamesChoice } from "./use-places"
-import { useSeaFloorChoice, useTerrainMode } from "./use-terrain-mode"
+import {
+  useLandPanelsChoice,
+  useSeaFloorChoice,
+  useTerrainMode,
+} from "./use-terrain-mode"
 import { stackLayers, waterMaskLayer } from "./water-mask"
 
 export const MAX_BOUNDS = {
@@ -258,7 +269,18 @@ export interface DeckMapProps {
    * function to position things using the current viewport.
    */
   overlay?: ReactNode | ((context: { viewport: Viewport }) => ReactNode)
+  /**
+   * Legend, switches, charts: things that go with the map but are not its
+   * main controls. Each is drawn on the land, where it covers no data, when
+   * the view has a free place for it, and at its home otherwise
+   * (see land/land-overlay.tsx). In order of importance: the first has the
+   * pick of the land.
+   */
+  landPanels?: LandPanel[]
 }
+
+/** A map narrower than this keeps its land panels at home, px */
+const LAND_PANELS_MIN_WIDTH = 340
 
 const clampViewState = (viewState: MapViewState): MapViewState => ({
   ...viewState,
@@ -334,6 +356,7 @@ function DeckMap({
   controls,
   heightClassName = "max-h-[80vh] min-h-[80vh]",
   overlay,
+  landPanels,
 }: DeckMapProps) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
@@ -466,6 +489,10 @@ function DeckMap({
       transitionInterpolator: new FlyToInterpolator(),
     }))
   }
+
+  // ── panels on the land ────────────────────────────────────────────────────
+  const [wantsLandPanels, toggleLandPanels] = useLandPanelsChoice()
+  const hasLandPanels = Boolean(landPanels?.length)
 
   // ── layers ────────────────────────────────────────────────────────────────
   const floorValues = heldFloorField?.values
@@ -778,6 +805,7 @@ function DeckMap({
         {/* top-left: fullscreen + 2D/3D */}
         <div
           ref={topLeftRef}
+          data-land-avoid
           className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-2"
         >
           <MapButton
@@ -823,13 +851,41 @@ function DeckMap({
               <LuType />
             </MapButton>
           )}
+          {hasLandPanels && (
+            <MapButton
+              title={
+                wantsLandPanels
+                  ? "Keep the legend and charts off the land"
+                  : "Put the legend and charts on the land"
+              }
+              aria-label="Panels on the land"
+              aria-pressed={wantsLandPanels}
+              onClick={toggleLandPanels}
+            >
+              <LuPanelsTopLeft />
+            </MapButton>
+          )}
         </div>
 
         {/* top-right: theme toggle (only in fullscreen, like before) */}
         {isFullscreen && (
-          <div ref={topRightRef} className="absolute top-2.5 right-2.5 z-20">
+          <div
+            ref={topRightRef}
+            data-land-avoid
+            className="absolute top-2.5 right-2.5 z-20"
+          >
             <ModeToggle variant="map" className="h-11 w-11" />
           </div>
+        )}
+
+        {landPanels && hasLandPanels && (
+          <LandOverlay
+            panels={landPanels}
+            viewState={viewState}
+            size={size}
+            active={wantsLandPanels && size.width >= LAND_PANELS_MIN_WIDTH}
+            container={mapContainerRef}
+          />
         )}
 
         {typeof overlay === "function"
@@ -839,7 +895,11 @@ function DeckMap({
             })
           : overlay}
 
-        <div ref={bottomRef} className="absolute right-0 bottom-0 left-0 z-20">
+        <div
+          ref={bottomRef}
+          data-land-avoid
+          className="absolute right-0 bottom-0 left-0 z-20"
+        >
           <Attribution
             sources={terrain.manifest?.attribution}
             placeNames={placeLabels}

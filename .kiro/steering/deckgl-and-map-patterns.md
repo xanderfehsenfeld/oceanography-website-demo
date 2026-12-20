@@ -34,6 +34,7 @@ page.tsx (server)
 | `controls` | ReactNode docked to the bottom of the map (time slider etc.) |
 | `overlay` | ReactNode, or `({ viewport }) => ReactNode` for HTML positioned with a `WebMercatorViewport` |
 | `placeLabels` | Place names and their toggle button; default `true` |
+| `landPanels` | `LandPanel[]`: legend, switches, charts. Drawn on the land when the view (flat or tilted) has room, at their home otherwise (see "Land panels") |
 
 ### Zoom scale
 
@@ -158,12 +159,25 @@ Everything inside the map container (`#map`, `data-testid="deck-map"`, `relative
 
 | Element | z-index | Where |
 |---|---|---|
-| `MapTextBox` | `z-10` | `components/map/deck/map-text-box.tsx` — `pointer-events-none`, laid flat on the ground with a CSS `matrix3d` |
+| Land panels (`LandOverlay`) | `z-10` | `components/map/deck/land/land-overlay.tsx`: legend, switches and charts, on the land when there is room |
 | Fullscreen / 2D-3D / theme buttons | `z-20` | `deck-map.tsx` |
 | Attribution + `controls` panel | `z-20` | bottom of `deck-map.tsx` |
 | `Tooltip` | `600` | `components/ui/tooltip.tsx`, passed via `overlay` |
 
 Controls inside the map should call `e.stopPropagation()` on `onPointerMove` so slider drags do not pan the map (see `time-controls.tsx`). In fullscreen the scale axes are portalled into the map container (`FullscreenMapScale`) and the theme toggle appears.
+
+## Land panels (`components/map/deck/land/`)
+
+The data is only ever in the sea, so the land is free space. Things that go with a map but are not its main controls (legend, secondary switches, small charts, a status box) are given to `DeckMap` as `landPanels` and it puts them on the land. The time controls stay in `controls`, docked at the bottom.
+
+- `LandPanel`: `{ id, content, home?, size?, narrow? }`, in order of importance. `home: "map"` (default) is a card at the top left of the map when there is no land for it; `home: <element>` is a place on the page (usually in the panel under the map: `<div ref={setHome} />`), where the content is drawn without a card through a portal, and then `size` gives its width and a first guess of its height on the land. `narrow` is a second, smaller width the content can also be drawn at.
+- `FieldMap` and `CurrentsMap` turn their `legend` prop into the first land panel (with `narrow: 184`), so every explorer's legend is one; `SectionMap` does the same with the section chooser. The explorers also give their region table and their pin chart (`home` in the panel beside the map): beside the map there is seldom land for them, in fullscreen there is, and there they are otherwise not on screen at all. `MapLegend` leaves its own card off inside a panel (`InLandPanelCard`, `land/in-card.ts`).
+- Finding land (`occupancy.ts`): when the camera has been still for 180 ms, the basemap's sea and river polygons for the view (`holdsData`) (`waterFeaturesIn` in `water-mask.ts`, the masks' own tile cache) are drawn with the 2D canvas into a flat, north-up picture of everything in view (`rasterizeWater`, one pixel per 6 px of map). Then each 8 px cell of the map is looked up in it: the ground seen at the cell's corners (`viewport.unproject` at sea level) says which part of the picture the cell covers (`sampleWater`). The sea is at sea level, so this is right for a tilted or turned map too; about 30–50 ms a time. Taken cells: sea, the area outside the basemap tiles, the map's edges, and every element marked `data-land-avoid` (the button column, the bottom dock, the fullscreen theme button). Lakes and ponds count as land: the model has no data there (it does run up the Columbia and the Fraser, so rivers do not). Put `data-land-avoid` on any new control inside the map.
+- Placing (`place.ts`, pure, unit-tested): a panel keeps its spot while that is still land; otherwise it takes the free spot nearest where it was. New panels stack in a column from the map's top right corner. Spots one cell clear of the shore are preferred. A panel is tried as it is, at its `narrow` width, and then each of those shrunk to 85% (a CSS scale). No spot at any of them: the panel is at home. When the map changes size (fullscreen) the panels are laid out afresh.
+- While the camera moves the panels stay put, faded and without pointer events, and glide to their new spots when it rests. Everything is at home when the map is narrower than 340 px or the reader has switched the "Panels on the land" button off (`map:land-panels` in `sessionStorage`).
+- Look: `.land-surface` in `globals.css`: half-transparent on the land, an ordinary card on hover, focus or at home.
+- Inside a panel, restyle for the land with `in-data-[placement=land]:` (e.g. smaller headings). A panel's content should keep a steady size: text that changes length re-measures the panel.
+- `?landdebug` in the address draws the grid (sea blue, other taken cells red) and logs how long each placement took.
 
 ## Adding a New Layer
 

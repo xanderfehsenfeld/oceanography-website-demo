@@ -1,73 +1,43 @@
-"use client"
+"use client";
 
-import {
-  ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
-import { hold } from "@/lib/ocean/held"
-import { useTheme } from "next-themes"
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTheme } from "next-themes";
 
-import {
-  blockIndex,
-  describeDefinition,
-  describeTrend,
-  differenceField,
-  formatDayOfYear,
-  startDay,
-  startField,
-} from "@/lib/ocean/bloom"
-import {
-  dateRamp,
-  divergingEarlyLate,
-  makeColorScale,
-} from "@/lib/ocean/colormap"
-import { NO_DATA } from "@/lib/ocean/encoding"
-import { fetchBloomYear } from "@/lib/ocean/fetchers"
-import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture"
-import {
-  cellIndex,
-  formatLatLng,
-  nearestDataCell,
-  type Cell,
-  type OceanGrid,
-} from "@/lib/ocean/grid"
-import type {
-  BloomManifest,
-  BloomStats,
-  BloomTrend,
-  SurfaceManifest,
-} from "@/lib/ocean/types"
-import {
-  mapCamera,
-  numberLists,
-  oneOf,
-  text,
-  useUrlState,
-} from "@/lib/url-state"
-import { Skeleton } from "@/components/ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import ColorLegend from "@/components/charts/color-legend"
-import TimelineStrip from "@/components/charts/timeline-strip"
-import ClientFieldMap from "@/components/map/client-field-map"
-import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
-import { NO_VALUE } from "@/components/map/deck/field-layer"
 
-import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout"
-import MapLegend from "../_shared/MapLegend"
-import PinList from "../_shared/PinList"
-import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins"
-import TimeDock from "../_shared/TimeDock"
-import { useMonthClock } from "../_shared/useMonthClock"
-import { useOcean } from "../_shared/useOcean"
-import { useReducedMotion } from "../_shared/useReducedMotion"
-import { useYearFiles } from "../_shared/useYearFiles"
-import DateLegend from "./DateLegend"
-import ModelNote from "./ModelNote"
-import PinSeries from "./PinSeries"
+
+import { blockIndex, describeDefinition, describeTrend, differenceField, formatDayOfYear, startDay, startField } from "@/lib/ocean/bloom";
+import { dateRamp, divergingEarlyLate, makeColorScale } from "@/lib/ocean/colormap";
+import { NO_DATA } from "@/lib/ocean/encoding";
+import { fetchBloomYear } from "@/lib/ocean/fetchers";
+import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture";
+import { cellIndex, formatLatLng, nearestDataCell, type Cell, type OceanGrid } from "@/lib/ocean/grid";
+import { hold } from "@/lib/ocean/held";
+import type { BloomManifest, BloomStats, BloomTrend, SurfaceManifest } from "@/lib/ocean/types";
+import { mapCamera, numberLists, oneOf, text, useUrlState } from "@/lib/url-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import ColorLegend from "@/components/charts/color-legend";
+import TimelineStrip from "@/components/charts/timeline-strip";
+import ClientFieldMap from "@/components/map/client-field-map";
+import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view";
+import { NO_VALUE } from "@/components/map/deck/field-layer";
+import type { LandPanel } from "@/components/map/deck/land/land-overlay";
+
+
+
+import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout";
+import MapLegend from "../_shared/MapLegend";
+import PinList from "../_shared/PinList";
+import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins";
+import TimeDock from "../_shared/TimeDock";
+import { useMonthClock } from "../_shared/useMonthClock";
+import { useOcean } from "../_shared/useOcean";
+import { useReducedMotion } from "../_shared/useReducedMotion";
+import { useYearFiles } from "../_shared/useYearFiles";
+import DateLegend from "./DateLegend";
+import ModelNote from "./ModelNote";
+import PinSeries from "./PinSeries";
+
 
 const VIEWS = ["date", "diff"] as const
 type View = (typeof VIEWS)[number]
@@ -430,72 +400,103 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
     }
   }, [hover, shownBytes, hoverStart, hoverDiff, hoverUsual, shownYear])
 
+  // On the map's land when it has room for them, at these places in the
+  // panel beside the map when it has not
+  const [regionsHome, setRegionsHome] = useState<HTMLElement | null>(null)
+  const regionSummary = useMemo(
+    () => (
+      <div>
+        <h3 className="text-lg font-semibold in-data-[placement=land]:text-xs">
+          When the bloom started in {shownYear}
+        </h3>
+        {stats && regions ? (
+          <table
+            className="mt-2 w-full text-sm in-data-[placement=land]:mt-1 in-data-[placement=land]:text-xs"
+            data-testid="region-summary"
+          >
+            <thead>
+              <tr className="border-b text-left text-xs text-[#666666] dark:text-[#9c9c9c]">
+                <th scope="col" className="py-1 pr-2 font-normal">
+                  Region
+                </th>
+                <th scope="col" className="py-1 pr-2 font-normal">
+                  {shownYear}
+                </th>
+                <th scope="col" className="py-1 font-normal">
+                  Trend per decade
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {regions.map((r) => {
+                const s = stats.regions[r.id]
+                if (!s) return null
+                const day = s.median[shownIndex]
+                return (
+                  <tr key={r.id} className="border-b last:border-0">
+                    <th scope="row" className="py-1 pr-2 text-left font-normal">
+                      {r.label}
+                    </th>
+                    <td className="py-1 pr-2 whitespace-nowrap tabular-nums">
+                      {day !== null && day !== undefined ? (
+                        <strong>{formatDayOfYear(day, shownYear, true)}</strong>
+                      ) : (
+                        "no start"
+                      )}
+                    </td>
+                    <td className="py-1 tabular-nums">{shortTrend(s.trend)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <p className="mt-2 text-sm">
+            {missing ? "No regional data." : "Loading regional dates…"}
+          </p>
+        )}
+        <p className="mt-1 text-xs text-[#666666] in-data-[placement=land]:hidden dark:text-[#9c9c9c]">
+          The median start of each region&rsquo;s grid cells in the model, and
+          the straight-line trend through the years with its 95% confidence
+          interval. A trend smaller than its ± cannot be told apart from no
+          trend.
+        </p>
+      </div>
+    ),
+    // the panel's own list: what any part of it shows
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      regionStats,
+      stats,
+      shownIndex,
+      shownYear,
+      region,
+      regions,
+      missing,
+      manifest,
+      pins,
+      hasPins,
+      pinValues,
+      pinsLoading,
+      pinError,
+      blocksError,
+      surfaceError,
+      blocks,
+      surface,
+      grid,
+      shownBytes,
+      noBloom,
+      units,
+      remove,
+    ]
+  )
+
   const panel = useMemo(() => {
     const seriesStart = surface ? Date.parse(`${surface.start}T00:00:00Z`) : 0
 
     return (
       <section className="not-prose space-y-4" aria-label="Investigate">
-        <div>
-          <h3 className="text-lg font-semibold">
-            When the bloom started in {shownYear}
-          </h3>
-          {stats && regions ? (
-            <table className="mt-2 w-full text-sm" data-testid="region-summary">
-              <thead>
-                <tr className="border-b text-left text-xs text-[#666666] dark:text-[#9c9c9c]">
-                  <th scope="col" className="py-1 pr-2 font-normal">
-                    Region
-                  </th>
-                  <th scope="col" className="py-1 pr-2 font-normal">
-                    {shownYear}
-                  </th>
-                  <th scope="col" className="py-1 font-normal">
-                    Trend per decade
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {regions.map((r) => {
-                  const s = stats.regions[r.id]
-                  if (!s) return null
-                  const day = s.median[shownIndex]
-                  return (
-                    <tr key={r.id} className="border-b last:border-0">
-                      <th
-                        scope="row"
-                        className="py-1 pr-2 text-left font-normal"
-                      >
-                        {r.label}
-                      </th>
-                      <td className="py-1 pr-2 whitespace-nowrap tabular-nums">
-                        {day !== null && day !== undefined ? (
-                          <strong>
-                            {formatDayOfYear(day, shownYear, true)}
-                          </strong>
-                        ) : (
-                          "no start"
-                        )}
-                      </td>
-                      <td className="py-1 tabular-nums">
-                        {shortTrend(s.trend)}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          ) : (
-            <p className="mt-2 text-sm">
-              {missing ? "No regional data." : "Loading regional dates…"}
-            </p>
-          )}
-          <p className="mt-1 text-xs text-[#666666] dark:text-[#9c9c9c]">
-            The median start of each region&rsquo;s grid cells in the model,
-            and the straight-line trend through the years with its 95%
-            confidence interval. A trend smaller than its ± cannot be told
-            apart from no trend.
-          </p>
-        </div>
+        <div ref={setRegionsHome} />
 
         {regionStats && (
           <div>
@@ -575,12 +576,9 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
     )
   }, [
     regionStats,
-    stats,
     shownIndex,
     shownYear,
     region,
-    regions,
-    missing,
     manifest,
     pins,
     hasPins,
@@ -597,6 +595,19 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
     units,
     remove,
   ])
+
+  const landPanels = useMemo<LandPanel[]>(
+    () => [
+      {
+        id: "regionSummary",
+        content: regionSummary,
+        home: regionsHome,
+        size: { width: 290, height: 200 },
+        narrow: 236,
+      },
+    ],
+    [regionSummary, regionsHome]
+  )
 
   const mapPins = useMemo(
     () =>
@@ -670,6 +681,7 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
                 record({ camera: moved ? [lat, lng, zoom] : null })
               }}
               legend={legend}
+              landPanels={landPanels}
               readout={readout}
               controls={controls}
             />
