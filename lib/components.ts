@@ -10,7 +10,6 @@ import { Step, StepItem } from "@/components/markdown/step"
 import { Video } from "@/components/video"
 
 import Script from 'next/script'
-import { Slider } from "@/components/slider"
 import Image from "next/image"
 import { HorizontalLayout } from "@/components/ui/horizontal-layout"
 
@@ -36,7 +35,6 @@ export const components = {
   TabsTrigger,
   Video,
   Script,
-  Slider,
   Image,
   HorizontalLayout
 }
