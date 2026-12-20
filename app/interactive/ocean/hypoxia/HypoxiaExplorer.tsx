@@ -351,12 +351,12 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
   )
 
   const readout = useMemo(() => {
-    if (!hover) return null
-    const known = hoverValue !== null && hoverValue === hoverValue
+    // Nothing over land: a card there would only be in the way
+    if (!hover || hoverValue === null || hoverValue !== hoverValue) return null
     return {
       lat: hover.lat,
       lng: hover.lng,
-      content: known ? (
+      content: (
         <>
           <strong>{fmtOxygen(hoverValue)}</strong> (
           {hoverValue < thresholdValue ? "below" : "not below"} {threshold}{" "}
@@ -371,8 +371,6 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
             {formatLatLng(hover.lat, hover.lng)}
           </span>
         </>
-      ) : (
-        <>No ocean data here</>
       ),
     }
   }, [
@@ -559,6 +557,8 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
               blend={blend}
               contour={contour}
               scale={scale}
+              // Bottom oxygen: drawn on the sea floor it was computed for
+              surface="sea-floor"
               pins={mapPins}
               onMovePin={move}
               regionBox={null}

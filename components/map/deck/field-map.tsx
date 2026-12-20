@@ -1,6 +1,6 @@
 "use client"
 
-import { ReactNode, useState } from "react"
+import { ReactNode, useMemo, useState } from "react"
 import type { PickingInfo, Viewport } from "@deck.gl/core"
 import { PathStyleExtension } from "@deck.gl/extensions"
 import { PathLayer } from "@deck.gl/layers"
@@ -74,6 +74,12 @@ export interface FieldMapProps {
   controls: ReactNode
   /** See DeckMap: min-h and max-h classes for the map */
   heightClassName?: string
+  /**
+   * `sea-floor` for a field of bottom values: it is drawn on the sea
+   * floor's relief where the map has it (see DeckMap's `floorField`), with
+   * the button that switches the floor off, which lays the field flat.
+   */
+  surface?: "sea-level" | "sea-floor"
 }
 
 const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
@@ -131,7 +137,16 @@ function FieldMap({
   readout,
   controls,
   heightClassName,
+  surface = "sea-level",
 }: FieldMapProps) {
+  const onFloor = surface === "sea-floor"
+  const field = useMemo(
+    () =>
+      grid
+        ? { grid, values, scale, valuesNext, blend, contour, noValue }
+        : null,
+    [grid, values, scale, valuesNext, blend, contour, noValue]
+  )
   const [drag, setDrag] = useState<Drag | null>(null)
 
   const renderPins = (viewport: Viewport) =>
@@ -202,8 +217,9 @@ function FieldMap({
       initialLong={initialLong}
       zoom={zoom}
       initialPitch={0}
-      // the field covers the water
-      bathymetry="off"
+      // the field covers the water, unless it lies on the floor itself
+      bathymetry={onFloor ? "on" : "off"}
+      floorField={onFloor ? field : null}
       // Lettering in the water's own tone has nothing to sit on here: over
       // a colour scale it would need a strong outline, and compete with it
       placeLabels={false}
@@ -229,16 +245,11 @@ function FieldMap({
       layers={() => [
         // DeckMap draws this only where the basemap has water, so land is
         // never painted over and the coastline is the basemap's own.
-        grid &&
+        field &&
+          !onFloor &&
           fieldLayer({
             id: "ocean-field",
-            grid,
-            values,
-            scale,
-            valuesNext,
-            blend,
-            contour,
-            noValue,
+            ...field,
             opacity: 0.92,
             // Also tested against the terrain's depth, so in the 3D view
             // hills in front of the water hide it

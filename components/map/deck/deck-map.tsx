@@ -43,6 +43,7 @@ import {
   SEA_FLOOR_MIN_M,
   WATER_TINT,
 } from "./bathymetry"
+import { fieldLayer, type FieldSpec } from "./field-layer"
 import { effectiveZoom, placeLabelLayers } from "./place-labels"
 import {
   ELEVATION_SOURCE,
@@ -211,6 +212,13 @@ export interface DeckMapProps {
    */
   bathymetry?: BathymetryMode
   /**
+   * A field that belongs to the sea floor (bottom oxygen, say). Where the
+   * tile set has the floor and the reader has it switched on, the field is
+   * drawn on the floor's relief; otherwise flat on the water like any other
+   * field. Needs `bathymetry` on.
+   */
+  floorField?: FieldSpec | null
+  /**
    * Names of the water bodies on the map (see place-labels.ts), with the
    * button that hides them. On by default; `false` for a map that has no
    * room for them.
@@ -303,6 +311,7 @@ function DeckMap({
   onViewStateChange,
   onViewportChange,
   bathymetry = "on",
+  floorField,
   placeLabels = true,
   fullscreenScale = true,
   controls,
@@ -510,6 +519,7 @@ function DeckMap({
           MAX_BOUNDS.north,
         ],
         material: TERRAIN_MATERIAL,
+        floorField,
         seaFloor: {
           floorColor: isDark ? SEA_FLOOR_COLOR.dark : SEA_FLOOR_COLOR.light,
           waterColor: waterColor.map((c) =>
@@ -519,7 +529,7 @@ function DeckMap({
         },
         pickable: false,
       }),
-    [seaFloorTint, terrainMode, isDark, waterColor]
+    [seaFloorTint, terrainMode, isDark, waterColor, floorField]
   )
 
   // See needsSharperCover in terrain.ts
@@ -587,15 +597,33 @@ function DeckMap({
   )
 
   const context = { isDark, viewState }
+  // The floor's field, flat: all of it when there is no floor to draw it
+  // on. With a floor it goes under it, and shows only where a floor tile is
+  // missing or still loading; nothing is written to the depth buffer, so
+  // the floor and the land simply paint over it.
+  const flatFloorField =
+    floorField &&
+    fieldLayer({
+      ...floorField,
+      id: "floor-field-flat",
+      opacity: 0.92,
+      parameters: seaFloorLayer
+        ? { depthWriteEnabled: false, depthCompare: "always" }
+        : SEA_LEVEL_OVERLAY,
+    } as never)
   const allLayers = stackLayers({
     masks,
     base: [
       waterSurface,
+      ...(seaFloorLayer && flatFloorField ? [flatFloorField] : []),
       ...(seaFloorLayer ? [seaFloorLayer] : []),
       terrainLayer,
       ...basemap,
     ],
-    data: layers?.(context) ?? [],
+    data: [
+      ...(!seaFloorLayer && flatFloorField ? [flatFloorField] : []),
+      ...(layers?.(context) ?? []),
+    ],
     overlay: [...placeLayers, ...(overlayLayers?.(context) ?? [])],
     waterMaskId: hasWaterMasks ? WATER_MASK_ID : null,
   })

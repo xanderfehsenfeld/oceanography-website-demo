@@ -56,15 +56,16 @@ export interface WaterTint {
 }
 
 /**
- * How much of the floor shows through the water. Never 0 at the shore: a
- * tidal flat (Willapa Bay, Grays Harbor) is centimetres deep in the data
- * and must still read as water, not as beach. Never 1 at depth, or the deep
- * basins would lose the relief that tells them from the flat sea of old.
- * `subtle` is for maps whose data needs a quieter background.
+ * How much of the floor shows through the water. `on` lets most of it
+ * through: the floor is what the reader asked to see, so the water over it
+ * is a depth cue (pale shallows, darker basins), not a cover. Never 0 at
+ * the shore: a tidal flat (Willapa Bay, Grays Harbor) is centimetres deep
+ * in the data and must still read as water, not as beach. `subtle` is for
+ * maps whose data needs a quieter background.
  */
 export const WATER_TINT: Record<Exclude<BathymetryMode, "off">, WaterTint> = {
-  on: { shallow: 0.35, deep: 0.88, fadeDepthM: 90 },
-  subtle: { shallow: 0.65, deep: 0.95, fadeDepthM: 70 },
+  on: { shallow: 0.1, deep: 0.6, fadeDepthM: 160 },
+  subtle: { shallow: 0.45, deep: 0.8, fadeDepthM: 90 },
 }
 
 /** Share of water colour over a floor `depth` metres down */
@@ -78,19 +79,22 @@ type RGB = [number, number, number]
  * The bare floor's colour, before lighting and water, and how the water
  * over the deepest floor is shaded relative to the plain sea's colour.
  *
- * The data must keep at least the contrast it had on the plain sea. In the
- * light theme the data is dark, so the floor only ever makes the water
- * lighter: shallows brighten towards the shore, as they do from the air,
- * and deep water is the old water colour. In the dark theme the data is
- * bright, so it goes the other way: deep water is darker than the old sea
- * and the shallows come back up to about where it was. In both, the floor
- * stays well short of the land colour, so that a tidal flat is still water.
+ * Shallows are pale and deep water darker in both themes, as from the
+ * air, strongly enough to read at a glance. The floor stays short of the
+ * land colour, so that a tidal flat is still water.
  */
 export const SEA_FLOOR_COLOR: { light: RGB; dark: RGB } = {
-  light: [210, 217, 218],
-  dark: [54, 60, 66],
+  light: [228, 234, 235],
+  dark: [72, 80, 90],
 }
-export const DEEP_WATER_SHADE = { light: 1, dark: 0.7 }
+export const DEEP_WATER_SHADE = { light: 0.68, dark: 0.45 }
+
+/**
+ * The floor's slopes are multiplied by this for shading only. Its relief is
+ * drawn compressed and at half height (above), which would leave canyons
+ * and sills too faint to see under the water colour.
+ */
+export const FLOOR_SHADING_BOOST = 3
 
 /** sessionStorage key of the reader's choice to hide the sea floor */
 export const BATHYMETRY_STORAGE_KEY = "map:sea-floor"

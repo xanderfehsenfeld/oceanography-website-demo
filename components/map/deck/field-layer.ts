@@ -93,7 +93,7 @@ layout(std140) uniform fieldUniforms {
 } field;
 `
 
-const fieldUniforms = {
+export const fieldUniforms = {
   name: "field",
   vs: uniformBlock,
   fs: uniformBlock,
@@ -112,22 +112,19 @@ const fieldUniforms = {
   },
 } as const
 
-const fs = `\
-#version 300 es
-#define SHADER_NAME field-layer-fragment-shader
-
-precision highp float;
-
+/**
+ * The field's colour at a point, as GLSL: declarations to put before
+ * `main`. `fieldColor(uv, color)` gives the colour at `uv` (0..1 across the
+ * grid's rectangle, v running south) and is false where there is nothing
+ * to draw. Shared by the flat layer below and by the sea floor's mesh
+ * (terrain.ts), which draws the same field on its relief.
+ */
+export const FIELD_GLSL = `\
 uniform highp sampler2D valuesTexture;
 uniform highp sampler2D nextValuesTexture;
 uniform highp sampler2D colLookupTexture;
 uniform highp sampler2D rowLookupTexture;
 uniform sampler2D lutTexture;
-
-in vec2 vTexCoord;
-in vec2 vTexPos;
-
-out vec4 fragColor;
 
 const int FILL = ${LAND_FILL_CELLS};
 
@@ -167,8 +164,7 @@ float cellValue(ivec2 cell) {
   return v;
 }
 
-void main(void) {
-  vec2 uv = vTexCoord;
+bool fieldColor(vec2 uv, out vec4 color) {
   // Cell centres sit at integer + 0.5, so shift to blend between centres
   vec2 p = vec2(
     cellCoordinate(colLookupTexture, uv.x),
@@ -218,7 +214,7 @@ void main(void) {
       }
     }
     if (!isData(value)) {
-      discard;
+      return false;
     }
   }
 
@@ -229,7 +225,7 @@ void main(void) {
     0.0,
     1.0
   );
-  vec4 color = texture(lutTexture, vec2((t * 255.0 + 0.5) / 256.0, 0.5));
+  color = texture(lutTexture, vec2((t * 255.0 + 0.5) / 256.0, 0.5));
   if (isNoValue(value)) {
     // Flat, with thin lines the other way from the contour's hatching, so
     // "nothing to show" doesn't rest on colour alone
@@ -258,9 +254,31 @@ void main(void) {
     color.rgb = mix(color.rgb, vec3(1.0), 1.0 - smoothstep(0.6 * px, 1.2 * px, edge));
   }
 
+  return true;
+}
+`
+
+const fs = `\
+#version 300 es
+#define SHADER_NAME field-layer-fragment-shader
+
+precision highp float;
+
+in vec2 vTexCoord;
+in vec2 vTexPos;
+
+out vec4 fragColor;
+
+${FIELD_GLSL}
+
+void main(void) {
+  vec4 color;
+  if (!fieldColor(vTexCoord, color)) {
+    discard;
+  }
   fragColor = vec4(color.rgb, color.a * layer.opacity);
 
-  geometry.uv = uv;
+  geometry.uv = vTexCoord;
   DECKGL_FILTER_COLOR(fragColor, geometry);
 }
 `
@@ -280,17 +298,158 @@ interface Slot {
   source: Float32Array | null
 }
 
-interface FieldState {
+type Device = NonNullable<BitmapLayer["context"]>["device"]
+
+/** What of a field's props decides its textures and uniforms */
+export type FieldSpec = Pick<
+  FieldLayerProps,
+  "grid" | "values" | "scale" | "valuesNext" | "blend" | "contour" | "noValue"
+>
+
+/**
+ * A field on the GPU: its textures, and the uniforms that go with them.
+ * Owned by whichever layer draws the field.
+ */
+export class FieldTextures {
   /** two, so one can hold the step being blended towards */
-  slots?: [Slot, Slot]
-  valuesTexture?: Texture
-  nextValuesTexture?: Texture
-  colLookupTexture?: Texture
-  rowLookupTexture?: Texture
-  lutTexture?: Texture
-  lookupSize?: number
-  scratch?: Float32Array
-  hasValues?: boolean
+  private slots?: [Slot, Slot]
+  private valuesTexture?: Texture
+  private nextValuesTexture?: Texture
+  private colLookupTexture?: Texture
+  private rowLookupTexture?: Texture
+  private lutTexture?: Texture
+  private lookupSize = 0
+  private scratch?: Float32Array
+  private grid?: OceanGrid
+  private scale?: ColorScale
+  private values?: Float32Array | null
+  private valuesNext?: Float32Array | null
+  /** false until there is a field to draw */
+  hasValues = false
+
+  /** Bring the textures up to date with `spec`; cheap when nothing changed. */
+  update(device: Device, { grid, values, scale, valuesNext }: FieldSpec) {
+    const gridChanged = grid !== this.grid || !this.slots
+    if (gridChanged) {
+      this.destroy()
+      this.grid = grid
+      const lookups = buildIndexLookups(grid)
+      const lookupTexture = (data: Float32Array) => {
+        const texture = device.createTexture({
+          format: "r32float",
+          width: lookups.size,
+          height: 1,
+          sampler: NEAREST,
+        })
+        texture.writeData(data)
+        return texture
+      }
+      this.colLookupTexture = lookupTexture(lookups.col)
+      this.rowLookupTexture = lookupTexture(lookups.row)
+      this.lookupSize = lookups.size
+      const slot = (): Slot => ({
+        texture: device.createTexture({
+          format: "r32float",
+          width: grid.cols,
+          height: grid.rows,
+          sampler: NEAREST,
+        }),
+        source: null,
+      })
+      this.slots = [slot(), slot()]
+      this.lutTexture = device.createTexture({
+        format: "rgba8unorm",
+        width: 256,
+        height: 1,
+        sampler: LINEAR,
+      })
+      this.scratch = new Float32Array(grid.rows * grid.cols)
+    }
+
+    if (
+      gridChanged ||
+      values !== this.values ||
+      (valuesNext ?? null) !== (this.valuesNext ?? null)
+    ) {
+      this.values = values
+      this.valuesNext = valuesNext
+      const cells = grid.rows * grid.cols
+      const slots = this.slots!
+      const upload = (slot: Slot, field: Float32Array) => {
+        if (slot.source !== field) {
+          slot.texture.writeData(toGpuValues(field, this.scratch))
+          slot.source = field
+        }
+        return slot.texture
+      }
+      this.hasValues = !!values && values.length === cells
+      if (this.hasValues && values) {
+        // During playback the step that was "next" becomes the current one:
+        // it is already in a slot, so only the new "next" is uploaded.
+        const held = slots.findIndex((s) => s.source === values)
+        const current =
+          held >= 0 ? held : slots[0].source === valuesNext ? 1 : 0
+        this.valuesTexture = upload(slots[current], values)
+        this.nextValuesTexture =
+          valuesNext && valuesNext.length === cells
+            ? upload(slots[1 - current], valuesNext)
+            : undefined
+      }
+    }
+
+    if (gridChanged || scale !== this.scale) {
+      this.scale = scale
+      // The scale's colours are RGBA bytes packed into little-endian words
+      this.lutTexture!.writeData(
+        new Uint8Array(scale.lut.buffer, scale.lut.byteOffset, 256 * 4)
+      )
+    }
+  }
+
+  /** The `field` shader inputs for `spec` (call `update` with it first) */
+  uniforms(
+    { grid, scale, blend, contour, noValue }: FieldSpec,
+    pixelRatio: number
+  ) {
+    const blending = !!this.nextValuesTexture && !!blend && blend > 0
+    const isLog = scale.transform === "log1p"
+    const transform = isLog ? Math.log1p : (v: number) => v
+    return {
+      valuesTexture: this.valuesTexture,
+      // A sampler must be bound to something even when it isn't read
+      nextValuesTexture: blending ? this.nextValuesTexture : this.valuesTexture,
+      colLookupTexture: this.colLookupTexture,
+      rowLookupTexture: this.rowLookupTexture,
+      lutTexture: this.lutTexture,
+      domain: [transform(scale.domain[0]), transform(scale.domain[1])],
+      gridSize: [grid.cols, grid.rows],
+      lookupSize: this.lookupSize,
+      logScale: isLog ? 1 : 0,
+      blend: blending ? Math.min(1, blend!) : 0,
+      contourOn: contour ? 1 : 0,
+      threshold: contour?.threshold ?? 0,
+      hatch: contour?.hatch ? 1 : 0,
+      // Line widths are in CSS pixels; gl_FragCoord counts device pixels
+      pixelRatio,
+      noValueOn: noValue ? 1 : 0,
+      noValueColor: (noValue?.color ?? [128, 128, 128]).map((c) => c / 255),
+    }
+  }
+
+  destroy() {
+    for (const slot of this.slots ?? []) slot.texture.destroy()
+    this.slots = undefined
+    this.valuesTexture = undefined
+    this.nextValuesTexture = undefined
+    this.colLookupTexture?.destroy()
+    this.rowLookupTexture?.destroy()
+    this.lutTexture?.destroy()
+    this.colLookupTexture = this.rowLookupTexture = this.lutTexture = undefined
+    this.hasValues = false
+    this.values = this.valuesNext = undefined
+    this.grid = undefined
+    this.scale = undefined
+  }
 }
 
 const defaultProps: DefaultProps<FieldLayerProps> = {
@@ -301,6 +460,14 @@ const defaultProps: DefaultProps<FieldLayerProps> = {
   blend: { type: "number", value: 0 },
   contour: { type: "object", value: null },
   noValue: { type: "object", value: null },
+}
+
+interface FieldState {
+  textures?: FieldTextures
+  model?: {
+    shaderInputs: { setProps: (props: Record<string, unknown>) => void }
+    draw: (renderPass: unknown) => void
+  }
 }
 
 class FieldBitmapLayer extends BitmapLayer<FieldLayerProps> {
@@ -314,101 +481,18 @@ class FieldBitmapLayer extends BitmapLayer<FieldLayerProps> {
 
   updateState(params: UpdateParameters<this>) {
     super.updateState(params)
-    const { props, oldProps } = params
     const state = this.state as unknown as FieldState
-    const { device } = this.context
-    const { grid, values, scale, valuesNext } =
-      props as unknown as FieldLayerProps
-    const old = oldProps as unknown as Partial<FieldLayerProps>
-
-    const gridChanged = grid !== old.grid || !state.slots
-    if (gridChanged) {
-      this.destroyTextures()
-      const lookups = buildIndexLookups(grid)
-      const lookupTexture = (data: Float32Array) => {
-        const texture = device.createTexture({
-          format: "r32float",
-          width: lookups.size,
-          height: 1,
-          sampler: NEAREST,
-        })
-        texture.writeData(data)
-        return texture
-      }
-      state.colLookupTexture = lookupTexture(lookups.col)
-      state.rowLookupTexture = lookupTexture(lookups.row)
-      state.lookupSize = lookups.size
-      const slot = (): Slot => ({
-        texture: device.createTexture({
-          format: "r32float",
-          width: grid.cols,
-          height: grid.rows,
-          sampler: NEAREST,
-        }),
-        source: null,
-      })
-      state.slots = [slot(), slot()]
-      state.lutTexture = device.createTexture({
-        format: "rgba8unorm",
-        width: 256,
-        height: 1,
-        sampler: LINEAR,
-      })
-      state.scratch = new Float32Array(grid.rows * grid.cols)
-    }
-
-    if (
-      gridChanged ||
-      values !== old.values ||
-      (valuesNext ?? null) !== (old.valuesNext ?? null)
-    ) {
-      const cells = grid.rows * grid.cols
-      const slots = state.slots!
-      const upload = (slot: Slot, field: Float32Array) => {
-        if (slot.source !== field) {
-          slot.texture.writeData(toGpuValues(field, state.scratch))
-          slot.source = field
-        }
-        return slot.texture
-      }
-      state.hasValues = !!values && values.length === cells
-      if (state.hasValues && values) {
-        // During playback the step that was "next" becomes the current one:
-        // it is already in a slot, so only the new "next" is uploaded.
-        const held = slots.findIndex((s) => s.source === values)
-        const current =
-          held >= 0 ? held : slots[0].source === valuesNext ? 1 : 0
-        state.valuesTexture = upload(slots[current], values)
-        state.nextValuesTexture =
-          valuesNext && valuesNext.length === cells
-            ? upload(slots[1 - current], valuesNext)
-            : undefined
-      }
-    }
-
-    if (gridChanged || scale !== old.scale) {
-      // The scale's colours are RGBA bytes packed into little-endian words
-      state.lutTexture!.writeData(
-        new Uint8Array(scale.lut.buffer, scale.lut.byteOffset, 256 * 4)
-      )
-    }
+    state.textures ??= new FieldTextures()
+    state.textures.update(
+      this.context.device,
+      params.props as unknown as FieldLayerProps
+    )
   }
 
   draw() {
-    const state = this.state as unknown as FieldState & {
-      model?: {
-        shaderInputs: { setProps: (props: Record<string, unknown>) => void }
-        draw: (renderPass: unknown) => void
-      }
-    }
-    const { grid, scale, blend, contour, noValue } = this
-      .props as unknown as FieldLayerProps
-    if (!state.model || !state.hasValues) return
-    const blending = !!state.nextValuesTexture && !!blend && blend > 0
-
-    const isLog = scale.transform === "log1p"
-    const transform = isLog ? Math.log1p : (v: number) => v
-    state.model.shaderInputs.setProps({
+    const { model, textures } = this.state as unknown as FieldState
+    if (!model || !textures?.hasValues) return
+    model.shaderInputs.setProps({
       // The vertex shader is BitmapLayer's and reads this
       bitmap: {
         bounds: [0, 0, 0, 0],
@@ -417,51 +501,17 @@ class FieldBitmapLayer extends BitmapLayer<FieldLayerProps> {
         tintColor: [1, 1, 1],
         transparentColor: [0, 0, 0, 0],
       },
-      field: {
-        valuesTexture: state.valuesTexture,
-        // A sampler must be bound to something even when it isn't read
-        nextValuesTexture: blending
-          ? state.nextValuesTexture
-          : state.valuesTexture,
-        colLookupTexture: state.colLookupTexture,
-        rowLookupTexture: state.rowLookupTexture,
-        lutTexture: state.lutTexture,
-        domain: [transform(scale.domain[0]), transform(scale.domain[1])],
-        gridSize: [grid.cols, grid.rows],
-        lookupSize: state.lookupSize,
-        logScale: isLog ? 1 : 0,
-        blend: blending ? Math.min(1, blend) : 0,
-        contourOn: contour ? 1 : 0,
-        threshold: contour?.threshold ?? 0,
-        hatch: contour?.hatch ? 1 : 0,
-        // Line widths are in CSS pixels; gl_FragCoord counts device pixels
-        pixelRatio: this.context.device.canvasContext?.cssToDeviceRatio() ?? 1,
-        noValueOn: noValue ? 1 : 0,
-        noValueColor: (noValue?.color ?? [128, 128, 128]).map((c) => c / 255),
-      },
+      field: textures.uniforms(
+        this.props as unknown as FieldLayerProps,
+        this.context.device.canvasContext?.cssToDeviceRatio() ?? 1
+      ),
     })
-    state.model.draw(this.context.renderPass)
+    model.draw(this.context.renderPass)
   }
 
   finalizeState(context: Parameters<BitmapLayer["finalizeState"]>[0]) {
-    this.destroyTextures()
+    ;(this.state as unknown as FieldState).textures?.destroy()
     super.finalizeState(context)
-  }
-
-  private destroyTextures() {
-    const state = this.state as unknown as FieldState
-    for (const slot of state.slots ?? []) slot.texture.destroy()
-    state.slots = undefined
-    state.valuesTexture = undefined
-    state.nextValuesTexture = undefined
-    for (const key of [
-      "colLookupTexture",
-      "rowLookupTexture",
-      "lutTexture",
-    ] as const) {
-      state[key]?.destroy()
-      state[key] = undefined
-    }
   }
 }
 

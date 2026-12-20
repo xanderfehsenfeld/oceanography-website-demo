@@ -67,9 +67,12 @@ describe("waterFraction", () => {
 
   test("a tidal flat is still water, and the deepest floor still shows", () => {
     for (const tint of [on, subtle]) {
-      expect(waterFraction(0, tint)).toBeGreaterThanOrEqual(0.3)
+      // some water colour even at the shore, so a flat is not a beach
+      expect(waterFraction(0, tint)).toBeGreaterThan(0)
       expect(waterFraction(11000, tint)).toBeLessThan(1)
     }
+    // the floor is what `on` is for: at least a third of it shows anywhere
+    expect(waterFraction(11000, on)).toBeLessThanOrEqual(0.67)
   })
 
   test("subtle shows less of the floor at every depth", () => {

@@ -10,7 +10,13 @@ import { MaskExtension } from "@deck.gl/extensions"
 import { TileLayer, _Tileset2D as Tileset2D } from "@deck.gl/geo-layers"
 import { SimpleMeshLayer } from "@deck.gl/mesh-layers"
 
-import { WaterTint } from "./bathymetry"
+import { FLOOR_SHADING_BOOST, WaterTint } from "./bathymetry"
+import {
+  FIELD_GLSL,
+  FieldSpec,
+  FieldTextures,
+  fieldUniforms,
+} from "./field-layer"
 import { loadTerrainTile } from "./terrain-client"
 import {
   FLOOR_RULES,
@@ -280,6 +286,9 @@ export interface SeaFloorLook {
   tint: WaterTint
 }
 
+/** How much of the floor's shading falls on a field drawn on it, 0 - 1 */
+const FIELD_RELIEF_SHADE = 0.7
+
 const seaFloorUniformBlock = `\
 layout(std140) uniform seaFloorUniforms {
   vec4 floorColor;
@@ -322,7 +331,8 @@ class SeaFloorMeshLayer extends SimpleMeshLayer<unknown, { look: SeaFloorLook }>
         "fs:#main-end": `\
 if (!bool(picking.isActive)) {
   float depth = max(vColor.r, 0.0);
-  vec3 bare = lighting_getLightColor(seaFloor.floorColor.rgb, cameraPosition, position_commonspace.xyz, normal);
+  vec3 steep = normalize(vec3(normal.xy * seaFloor.tint.w, normal.z));
+  vec3 bare = lighting_getLightColor(seaFloor.floorColor.rgb, cameraPosition, position_commonspace.xyz, steep);
   float water = mix(seaFloor.tint.y, seaFloor.tint.x, exp(-depth / seaFloor.tint.z));
   fragColor = vec4(mix(bare, seaFloor.waterColor.rgb, water), 1.0);
 }
@@ -344,7 +354,7 @@ if (!bool(picking.isActive)) {
       seaFloor: {
         floorColor: [...floorColor.map((c) => c / 255), 1],
         waterColor: [...waterColor.map((c) => c / 255), 1],
-        tint: [tint.shallow, tint.deep, tint.fadeDepthM, 0],
+        tint: [tint.shallow, tint.deep, tint.fadeDepthM, FLOOR_SHADING_BOOST],
       },
     })
     super.draw(opts)
@@ -352,6 +362,120 @@ if (!bool(picking.isActive)) {
 }
 
 // ─── the tiled layer ─────────────────────────────────────────────────────────
+
+const fieldPlaceBlock = `\
+layout(std140) uniform fieldPlaceUniforms {
+  vec4 extent;
+} fieldPlace;
+`
+
+const fieldPlaceUniforms = {
+  name: "fieldPlace",
+  vs: fieldPlaceBlock,
+  fs: fieldPlaceBlock,
+  uniformTypes: { extent: "vec4<f32>" },
+} as const
+
+/** A field for the sea floor to wear, and where its grid lies */
+export interface FloorField {
+  spec: FieldSpec
+  textures: FieldTextures
+  /** x of the west edge, y of the north edge, width, height: mesh units */
+  extent: [number, number, number, number]
+}
+
+/**
+ * The sea floor with a gridded field drawn on it in place of the bare
+ * floor: for values that belong to the bottom (oxygen in the deepest
+ * layer), which are then seen on the relief they lie on. The colours are
+ * the field layer's own (field-layer.ts), shaded by the floor's slopes at
+ * part strength so they can still be read against the colour bar. Where the
+ * field has no value the plain floor shows.
+ */
+class FieldFloorMeshLayer extends SimpleMeshLayer<
+  unknown,
+  { look: SeaFloorLook; field: FloorField }
+> {
+  static layerName = "FieldFloorMeshLayer"
+  static defaultProps = {
+    look: { type: "object", value: null },
+    field: { type: "object", value: null },
+  } as never
+
+  getShaders() {
+    const shaders = super.getShaders()
+    return {
+      ...shaders,
+      modules: [
+        ...shaders.modules,
+        seaFloorUniforms,
+        fieldUniforms,
+        fieldPlaceUniforms,
+      ],
+      inject: {
+        ...shaders.inject,
+        "vs:#decl": `out vec2 vFieldUv;`,
+        // The mesh's positions are Web Mercator, like the field's rectangle
+        "vs:#main-end": `\
+vFieldUv = vec2(
+  (positions.x - fieldPlace.extent.x) / fieldPlace.extent.z,
+  (fieldPlace.extent.y - positions.y) / fieldPlace.extent.w
+);
+`,
+        "fs:#decl": `in vec2 vFieldUv;\n${FIELD_GLSL}`,
+        "fs:#main-end": `\
+if (!bool(picking.isActive)) {
+  float depth = max(vColor.r, 0.0);
+  vec3 steep = normalize(vec3(normal.xy * seaFloor.tint.w, normal.z));
+  vec3 bare = lighting_getLightColor(seaFloor.floorColor.rgb, cameraPosition, position_commonspace.xyz, steep);
+  float water = mix(seaFloor.tint.y, seaFloor.tint.x, exp(-depth / seaFloor.tint.z));
+  fragColor = vec4(mix(bare, seaFloor.waterColor.rgb, water), 1.0);
+
+  vec4 data;
+  bool inside = vFieldUv.x >= 0.0 && vFieldUv.x <= 1.0 && vFieldUv.y >= 0.0 && vFieldUv.y <= 1.0;
+  if (inside && fieldColor(vFieldUv, data)) {
+    // Brightness of this slope relative to level ground
+    float lit = lighting_getLightColor(vec3(1.0), cameraPosition, position_commonspace.xyz, steep).g;
+    float level = lighting_getLightColor(vec3(1.0), cameraPosition, position_commonspace.xyz, vec3(0.0, 0.0, 1.0)).g;
+    float shade = mix(1.0, lit / max(level, 1e-3), ${FIELD_RELIEF_SHADE.toFixed(2)});
+    fragColor.rgb = mix(fragColor.rgb, clamp(data.rgb * shade, 0.0, 1.0), data.a);
+  }
+}
+`,
+      },
+    }
+  }
+
+  draw(opts: Parameters<SimpleMeshLayer["draw"]>[0]) {
+    const { look, field } = this.props
+    if (!field.textures.hasValues) return
+    const model = (
+      this.state as {
+        model?: {
+          shaderInputs: { setProps: (props: Record<string, unknown>) => void }
+        }
+      }
+    ).model
+    model?.shaderInputs.setProps({
+      seaFloor: {
+        floorColor: [...look.floorColor.map((c) => c / 255), 1],
+        waterColor: [...look.waterColor.map((c) => c / 255), 1],
+        tint: [
+          look.tint.shallow,
+          look.tint.deep,
+          look.tint.fadeDepthM,
+          FLOOR_SHADING_BOOST,
+        ],
+      },
+      field: field.textures.uniforms(
+        field.spec,
+        this.context.device.canvasContext?.cssToDeviceRatio() ?? 1
+      ),
+      fieldPlace: { extent: field.extent },
+    })
+    super.draw(opts)
+  }
+}
 
 export interface TerrainTilesLayerProps {
   /** Tile URL template */
@@ -380,6 +504,12 @@ export interface TerrainTilesLayerProps {
   seaFloor?: SeaFloorLook | null
   /** The land's heights are multiplied by this; see `reliefForZoom` */
   relief?: number
+  /**
+   * With `seaFloor`: a field to draw on the floor instead of leaving it
+   * bare (see FieldFloorMeshLayer). Give the same props a flat field layer
+   * would get.
+   */
+  floorField?: FieldSpec | null
 }
 
 /**
@@ -487,11 +617,49 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
   static layerName = "TerrainTilesLayer"
   static defaultProps = defaultProps
 
-  declare state: { zRange?: [number, number] | null }
+  declare state: { zRange?: [number, number] | null; floorField?: FloorField }
 
   updateState({ props, oldProps }: UpdateParameters<this>) {
     if (props.mode !== oldProps.mode || props.elevationData !== oldProps.elevationData)
       this.setState({ zRange: null })
+    this.updateFloorField()
+  }
+
+  /**
+   * The field's textures live here, once, for all the tiles. The tiles'
+   * layers hold this one object and read it when they draw, so a new time
+   * step or blend redraws them without rebuilding a layer.
+   */
+  private updateFloorField() {
+    const spec = this.props.seaFloor ? this.props.floorField : null
+    const current = this.state.floorField
+    if (!spec) {
+      if (current) {
+        current.textures.destroy()
+        this.setState({ floorField: undefined })
+      }
+      return
+    }
+    const { viewport } = this.context
+    const { west, south, east, north } = spec.grid.bounds
+    const [x0, y0] = viewport.projectFlat([west, south])
+    const [x1, y1] = viewport.projectFlat([east, north])
+    const extent: FloorField["extent"] = [x0, y1, x1 - x0, y1 - y0]
+    if (current) {
+      current.spec = spec
+      current.extent = extent
+    } else {
+      this.setState({
+        floorField: { spec, extent, textures: new FieldTextures() },
+      })
+    }
+    this.state.floorField!.textures.update(this.context.device, spec)
+    this.setNeedsRedraw()
+  }
+
+  finalizeState(context: Parameters<CompositeLayer["finalizeState"]>[0]) {
+    this.state.floorField?.textures.destroy()
+    super.finalizeState(context)
   }
 
   private async loadTile(tile: TileHeader) {
@@ -535,6 +703,21 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
       seaFloor,
       relief = 1,
     } = this.props
+    const floorField = (this.state as { floorField?: FloorField }).floorField
+    if (seaFloor && floorField)
+      return new FieldFloorMeshLayer(props as never, {
+        id: `${props.id}-field`,
+        data: DUMMY_DATA,
+        mesh,
+        _instanced: false,
+        coordinateSystem: COORDINATE_SYSTEM.CARTESIAN,
+        getPosition: () => [0, 0, 0],
+        getColor: [255, 255, 255],
+        material,
+        look: seaFloor,
+        field: floorField,
+        pickable: false,
+      } as never)
     if (seaFloor)
       return new SeaFloorMeshLayer(props as never, {
         data: DUMMY_DATA,
@@ -608,6 +791,7 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
           getTileData: [elevationData, mode],
           renderSubLayers: seaFloor
             ? [
+                !!this.state.floorField,
                 ...seaFloor.floorColor,
                 ...seaFloor.waterColor,
                 ...Object.values(seaFloor.tint),
