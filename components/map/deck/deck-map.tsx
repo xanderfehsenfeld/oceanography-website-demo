@@ -59,7 +59,9 @@ import { stackLayers, waterMaskLayer } from "./water-mask"
 
 export const MAX_BOUNDS = {
   north: 51.67131229155612,
-  south: 44.320112128003764,
+  // a little inside the tile set, which reaches 43.5 N, and south of the
+  // ocean model's grid (44.2 N)
+  south: 43.7,
   east: -117.89978027343751,
   west: -127.10083007812501,
 }

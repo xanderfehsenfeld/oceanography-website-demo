@@ -26,7 +26,7 @@ import { BASEMAP_TILES } from "./basemap"
  * tile-local coordinates, which the mask effect can't place, so the mask
  * comes out empty. Here the tiles are loaded as longitude/latitude GeoJSON.
  *
- * The basemap tiles stop at 45.11 N and 129.08 W. Outside them there are no
+ * The basemap tiles stop at 43.5 N and 129.08 W. Outside them there are no
  * water polygons. The all-water mask leaves that area unmasked
  * (`beyondTiles`), and the terrain's depth is what hides land there.
  */
