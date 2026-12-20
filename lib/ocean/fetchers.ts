@@ -13,6 +13,7 @@ import type {
   SectionsManifest,
   SectionVariable,
   SstAnomalyManifest,
+  SurfaceFramesManifest,
   SurfaceManifest,
 } from "./types"
 
@@ -303,6 +304,29 @@ export const fetchRegionSeries = (variable: string) =>
     })
     return out
   })
+
+// ------------------------------------------- daily surface, for playback
+
+/**
+ * The manifest of the half-resolution playback frames, or null when they
+ * have not been published (the pipeline's `surface_frames` step has not
+ * run): playback then reads whole days, as the paused explorer does.
+ */
+export const fetchSurfaceFramesManifest = () =>
+  once("surface-frames-manifest", async () => {
+    const res = await fetch(`${OCEAN_DATA_BASE}/surface/frames/manifest.json`)
+    return res.ok ? ((await res.json()) as SurfaceFramesManifest) : null
+  })
+
+/** Where one variable's month of playback frames is. */
+export const surfaceFrameMonthUrl = (
+  manifest: SurfaceFramesManifest,
+  variable: string,
+  month: string
+) =>
+  `${OCEAN_DATA_BASE}/surface/frames/${manifest.path
+    .replace("{var}", variable)
+    .replace("{month}", month)}`
 
 /**
  * SWR keys for ocean data: ["ocean", kind, ...args]. The global SWR fetcher
