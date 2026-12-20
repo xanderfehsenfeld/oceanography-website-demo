@@ -1,0 +1,341 @@
+"use client"
+
+import { useEffect, useMemo, useRef, useState } from "react"
+import { line, scaleLinear, scaleUtc } from "d3"
+
+export interface ChartSeries {
+  id: string
+  label: string
+  /** any CSS colour, e.g. "var(--pin-0)" */
+  color: string
+  values: ArrayLike<number>
+  dashed?: boolean
+}
+
+const MARGIN = { top: 10, right: 12, bottom: 24, left: 44 }
+
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(([entry]) =>
+      setWidth(entry.contentRect.width)
+    )
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, width] as const
+}
+
+const nearest = (times: number[], t: number, i0: number, i1: number) => {
+  let lo = i0
+  let hi = i1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (times[mid] <= t) lo = mid
+    else hi = mid
+  }
+  return t - times[lo] <= times[hi] - t ? lo : hi
+}
+
+/**
+ * Line chart over time with a crosshair tooltip. Clicking (or the arrow keys
+ * while focused) chooses a time, so the chart doubles as a time control.
+ */
+export default function TimeSeriesChart({
+  times,
+  series,
+  range,
+  selectedIndex,
+  onSelectIndex,
+  formatValue,
+  formatTime,
+  baseline,
+  height = 200,
+  label,
+  csvName,
+}: {
+  /** UTC milliseconds for each index */
+  times: number[]
+  series: ChartSeries[]
+  /** inclusive index window to show; defaults to everything */
+  range?: [number, number]
+  selectedIndex: number
+  onSelectIndex?: (index: number) => void
+  formatValue: (v: number) => string
+  formatTime: (t: number) => string
+  /** draw a reference line at this value (e.g. 0 for anomalies) */
+  baseline?: number
+  height?: number
+  label: string
+  csvName?: string
+}) {
+  const [containerRef, width] = useWidth<HTMLDivElement>()
+  const [hover, setHover] = useState<number | null>(null)
+  const [i0, i1] = range ?? [0, times.length - 1]
+
+  const x = useMemo(
+    () =>
+      scaleUtc()
+        .domain([times[i0], times[i1]])
+        .range([MARGIN.left, Math.max(MARGIN.left + 1, width - MARGIN.right)]),
+    [times, i0, i1, width]
+  )
+
+  const y = useMemo(() => {
+    let lo = Infinity
+    let hi = -Infinity
+    for (const s of series) {
+      for (let i = i0; i <= i1; i++) {
+        const v = s.values[i]
+        if (v === v) {
+          if (v < lo) lo = v
+          if (v > hi) hi = v
+        }
+      }
+    }
+    if (baseline !== undefined) {
+      lo = Math.min(lo, baseline)
+      hi = Math.max(hi, baseline)
+    }
+    if (!Number.isFinite(lo)) [lo, hi] = [0, 1]
+    if (lo === hi) [lo, hi] = [lo - 1, hi + 1]
+    return scaleLinear()
+      .domain([lo, hi])
+      .nice(5)
+      .range([height - MARGIN.bottom, MARGIN.top])
+  }, [series, i0, i1, baseline, height])
+
+  const paths = useMemo(() => {
+    const step = Math.max(1, Math.floor((i1 - i0) / Math.max(1, width)))
+    return series.map((s) => {
+      const idx: number[] = []
+      for (let i = i0; i <= i1; i += step) idx.push(i)
+      if (idx[idx.length - 1] !== i1) idx.push(i1)
+      const d = line<number>()
+        .defined((i) => s.values[i] === s.values[i])
+        .x((i) => x(times[i]))
+        .y((i) => y(s.values[i]))(idx)
+      return { ...s, d: d ?? "" }
+    })
+  }, [series, i0, i1, x, y, times, width])
+
+  const xTicks = x.ticks(Math.max(2, Math.floor(width / 90)))
+  const xFormat = x.tickFormat(Math.max(2, Math.floor(width / 90)))
+  const yTicks = y.ticks(5)
+
+  const indexAt = (clientX: number, el: Element) => {
+    const px = clientX - el.getBoundingClientRect().left
+    return nearest(times, x.invert(px).getTime(), i0, i1)
+  }
+
+  const shown = hover
+  const inView = selectedIndex >= i0 && selectedIndex <= i1
+
+  const downloadCsv = () => {
+    const header = [
+      "time",
+      ...series.map((s) => `"${s.label.replace(/"/g, "'")}"`),
+    ]
+    const rows = [header.join(",")]
+    for (let i = i0; i <= i1; i++) {
+      rows.push(
+        [
+          new Date(times[i]).toISOString().slice(0, 10),
+          ...series.map((s) => {
+            const v = s.values[i]
+            return v === v ? String(Math.round(v * 1000) / 1000) : ""
+          }),
+        ].join(",")
+      )
+    }
+    const url = URL.createObjectURL(
+      new Blob([rows.join("\n")], { type: "text/csv" })
+    )
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `${csvName ?? "series"}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <div className="not-prose">
+      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
+        {series.length > 1 &&
+          series.map((s) => (
+            <span key={s.id} className="inline-flex items-center gap-1">
+              <svg width="16" height="8" aria-hidden>
+                <line
+                  x1="0"
+                  x2="16"
+                  y1="4"
+                  y2="4"
+                  stroke={s.color}
+                  strokeWidth="2"
+                  strokeDasharray={s.dashed ? "4 3" : undefined}
+                />
+              </svg>
+              {s.label}
+            </span>
+          ))}
+        {csvName && (
+          <button
+            type="button"
+            onClick={downloadCsv}
+            className="ml-auto cursor-pointer underline decoration-dotted hover:text-neutral-900 dark:hover:text-neutral-100"
+          >
+            Download CSV
+          </button>
+        )}
+      </div>
+      <div ref={containerRef} className="relative w-full">
+        {width > 0 && (
+          <svg
+            width={width}
+            height={height}
+            role="img"
+            aria-label={label}
+            tabIndex={onSelectIndex ? 0 : undefined}
+            className="block cursor-crosshair outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+            onPointerMove={(e) => setHover(indexAt(e.clientX, e.currentTarget))}
+            onPointerLeave={() => setHover(null)}
+            onClick={(e) =>
+              onSelectIndex?.(indexAt(e.clientX, e.currentTarget))
+            }
+            onKeyDown={(e) => {
+              if (!onSelectIndex) return
+              const step = e.shiftKey ? 10 : 1
+              if (e.key === "ArrowRight")
+                onSelectIndex(Math.min(times.length - 1, selectedIndex + step))
+              else if (e.key === "ArrowLeft")
+                onSelectIndex(Math.max(0, selectedIndex - step))
+              else return
+              e.preventDefault()
+            }}
+          >
+            {yTicks.map((t) => (
+              <g key={t}>
+                <line
+                  x1={MARGIN.left}
+                  x2={width - MARGIN.right}
+                  y1={y(t)}
+                  y2={y(t)}
+                  className="stroke-[#e7e7e7] dark:stroke-[#303030]"
+                />
+                <text
+                  x={MARGIN.left - 6}
+                  y={y(t)}
+                  dy="0.32em"
+                  textAnchor="end"
+                  className="fill-[#666666] text-[10px] tabular-nums dark:fill-[#9c9c9c]"
+                >
+                  {formatValue(t)}
+                </text>
+              </g>
+            ))}
+            {baseline !== undefined && (
+              <line
+                x1={MARGIN.left}
+                x2={width - MARGIN.right}
+                y1={y(baseline)}
+                y2={y(baseline)}
+                className="stroke-[#c2c2c2] dark:stroke-[#474747]"
+              />
+            )}
+            {xTicks.map((t) => (
+              <text
+                key={t.getTime()}
+                x={x(t)}
+                y={height - 6}
+                textAnchor="middle"
+                className="fill-[#666666] text-[10px] dark:fill-[#9c9c9c]"
+              >
+                {xFormat(t)}
+              </text>
+            ))}
+            {paths.map((p) => (
+              <path
+                key={p.id}
+                d={p.d}
+                fill="none"
+                stroke={p.color}
+                strokeWidth={2}
+                strokeLinejoin="round"
+                strokeDasharray={p.dashed ? "4 3" : undefined}
+              />
+            ))}
+            {inView && (
+              <line
+                x1={x(times[selectedIndex])}
+                x2={x(times[selectedIndex])}
+                y1={MARGIN.top}
+                y2={height - MARGIN.bottom}
+                className="stroke-[#191919] dark:stroke-[#efefef]"
+                strokeWidth={1.5}
+              />
+            )}
+            {shown !== null && (
+              <g pointerEvents="none">
+                <line
+                  x1={x(times[shown])}
+                  x2={x(times[shown])}
+                  y1={MARGIN.top}
+                  y2={height - MARGIN.bottom}
+                  className="stroke-[#666666] dark:stroke-[#9c9c9c]"
+                  strokeDasharray="2 2"
+                />
+                {series.map((s) =>
+                  s.values[shown] === s.values[shown] ? (
+                    <circle
+                      key={s.id}
+                      cx={x(times[shown])}
+                      cy={y(s.values[shown])}
+                      r={4}
+                      fill={s.color}
+                      strokeWidth={2}
+                      className="stroke-white dark:stroke-[#191919]"
+                    />
+                  ) : null
+                )}
+              </g>
+            )}
+          </svg>
+        )}
+        {shown !== null && width > 0 && (
+          <div
+            className="pointer-events-none absolute top-1 z-10 rounded border border-black/10 bg-white/95 px-2 py-1 text-xs shadow-sm dark:border-white/10 dark:bg-[#191919]/95"
+            style={
+              x(times[shown]) > width / 2
+                ? { right: width - x(times[shown]) + 8 }
+                : { left: x(times[shown]) + 8 }
+            }
+          >
+            <div className="font-medium text-[#191919] dark:text-[#efefef]">
+              {formatTime(times[shown])}
+            </div>
+            {series.map((s) => (
+              <div
+                key={s.id}
+                className="flex items-center gap-1.5 text-[#666666] dark:text-[#9c9c9c]"
+              >
+                <span
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{ background: s.color }}
+                />
+                <span>{s.label}</span>
+                <span className="ml-auto pl-2 font-medium text-[#191919] tabular-nums dark:text-[#efefef]">
+                  {s.values[shown] === s.values[shown]
+                    ? formatValue(s.values[shown])
+                    : "–"}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -22,11 +22,19 @@ app/
     drifters/
       __tests__/
         usePlayback.test.ts   ← tests for usePlayback.ts
+      _pathways/
+        __tests__/
+          forecastTime.test.ts
+          trailIndex.test.ts
       pugetsound/
         __tests__/
           DriftersPugetSound.test.tsx
   __tests__/
     page.test.tsx
+components/
+  map/
+    __tests__/
+      map-utils.test.ts       ← pure helpers; no deck.gl involved
 lib/
   __tests__/
     ...
@@ -57,7 +65,7 @@ Mock data lives in `app/mock/` as JSON files (e.g., `sampleLiveoceanResponse.jso
 
 ## Testing Custom Hooks
 
-Use `renderHook` from `@testing-library/react`. For time-dependent hooks (like `usePlayback` which uses PIXI `Ticker`), use fake timers:
+Use `renderHook` from `@testing-library/react`. For time-dependent hooks (like `usePlayback`, which runs a `requestAnimationFrame` loop and reads `Date.now()`), use fake timers — Vitest's fake timers cover both:
 
 ```ts
 vi.useFakeTimers()
@@ -69,7 +77,21 @@ vi.useRealTimers()
 
 ## Testing Components
 
-For components with heavy dependencies (Leaflet, PIXI, SWR), mock at the module level:
+No test currently mocks deck.gl, and none renders a deck.gl canvas (jsdom has no WebGL). Instead:
+
+- Map logic is kept in pure functions and tested directly: `components/map/map-utils.ts`, `app/interactive/drifters/_pathways/trailIndex.ts`, `forecastTime.ts`.
+- Feature component tests mock the data layer, not the map. The map is loaded through `next/dynamic` with `ssr: false`, so it is not part of the synchronous render that the test asserts on:
+
+```ts
+// DriftersPugetSound.test.tsx
+vi.mock(import("@/app/interactive/fetchData"), () => ({
+  fetchPoints: vi.fn(),
+  fetchTimes: vi.fn(),
+  fetchData: vi.fn(),
+}))
+```
+
+If a test ever needs to keep the map out entirely, mock the wrapper at the module level:
 
 ```ts
 vi.mock(import("@/components/map/client-map-view"), () => ({
@@ -108,10 +130,11 @@ All stories live in `stories/` at the project root — **not** co-located with c
 stories/
   Button.stories.tsx
   TimeControls.stories.tsx
-  MapView.stories.tsx
-  PixiOverlay.stories.tsx
-  PixiElements.stories.tsx
-  PixiDecorator.tsx        ← shared utility, not a story file
+  MapView.stories.tsx      ← DrifterMap (deck.gl)
+  Video.stories.tsx
+  Configure.mdx
+  sample-points.json       ← IPoints[] fixture for the map stories
+  assets/
 ```
 
 ### Story File Pattern
@@ -140,43 +163,35 @@ export const DefaultState: Story = {
 
 Use `satisfies Meta<typeof Component>` — not `as Meta<typeof Component>`.
 
-### PIXI Stories
+### Map Stories
 
-For stories that test PIXI sprites in isolation (without Leaflet), use `PixiDecorator`:
+`stories/MapView.stories.tsx` renders `DrifterMap` from `@/components/map/deck/drifter-map` directly (not the `ClientMapView` dynamic wrapper) with no decorator. Data comes from `stories/sample-points.json` or a small inline `IPoints[]`:
 
 ```tsx
-// PixiDecorator creates a PIXI Application, provides the renderer to a callback
-import PixiDecorator from "./PixiDecorator"
+import DrifterMap from "@/components/map/deck/drifter-map"
+import { IPoints } from "@/app/interactive/fetchData"
+
+import points from "./sample-points.json"
 
 const meta = {
-  title: "Components/PixiElements",
-  component: PixiDecorator,
+  title: "Components/MapView",
+  component: DrifterMap,
   tags: ["autodocs"],
-} satisfies Meta<typeof PixiDecorator>
+  args: { zoom: 12, initialLat: 46.48, initialLong: -124.1 },
+} satisfies Meta<typeof DrifterMap>
 
-export const MyDrifterStory: Story = {
-  args: {
-    width: 300,
-    height: 300,
-    child: (renderer) => {
-      const drifter = new Drifter(renderer, ...)
-      const container = new Container()
-      container.addChild(drifter)
-      return container
-    },
-  },
+export const ShowLines: Story = {
+  args: { showAllLines: true, allPoints: points as unknown as IPoints[] },
 }
 ```
 
-For stories involving a full Leaflet map, use a `MapContainer` decorator with `zoomControl: false` and `dragging: false` to prevent interaction issues.
+These stories need WebGL and fetch the real terrain and basemap tiles over the network.
 
 ### CSS in Stories
 
-Import required CSS directly in story files when needed:
+`styles/globals.css` is imported globally in `.storybook/preview.tsx`. Import other CSS directly in the story file when needed:
 ```ts
-import "leaflet/dist/leaflet.css"
-import "@/components/map/map-view.css"
-// @radix-ui/themes/styles.css is imported globally in preview.tsx
+import "@radix-ui/themes/styles.css" // as MapView.stories.tsx does
 ```
 
 ### Global Decorator

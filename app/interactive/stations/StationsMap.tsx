@@ -1,12 +1,13 @@
 "use client"
 
 import { useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { PickingInfo } from "@deck.gl/core"
 import { ScatterplotLayer } from "@deck.gl/layers"
 import { RxCross2 } from "react-icons/rx"
 
-import DeckMap from "@/components/map/deck/deck-map"
 import { Tooltip } from "@/components/ui/tooltip"
+import DeckMap from "@/components/map/deck/deck-map"
 
 import stations from "./stations"
 
@@ -21,7 +22,20 @@ function StationsMap() {
     x: number
     y: number
   } | null>(null)
-  const [open, setOpen] = useState<Station | null>(null)
+  // A search result for a station links here with ?station=ADM001. That
+  // station is open until the visitor picks another or closes it; a new
+  // link starts over.
+  const linked = useSearchParams().get("station")
+  const [picked, setPicked] = useState<{
+    station: Station | null
+    whileLinked: string | null
+  } | null>(null)
+  const open =
+    picked && picked.whileLinked === linked
+      ? picked.station
+      : (stations.find((station) => station.sta === linked) ?? null)
+  const setOpen = (station: Station | null) =>
+    setPicked({ station, whileLinked: linked })
 
   // The terrain is pickable too, so only react to the stations layer
   const stationAt = (info: PickingInfo<Station>) =>

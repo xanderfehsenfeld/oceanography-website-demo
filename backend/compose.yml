@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgis/postgis:14-3.5
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PW=${POSTGRES_PW}
+      - POSTGRES_PASSWORD=${POSTGRES_PW}
+      - POSTGRES_DB=${POSTGRES_DB}
+      # - PGDATA=/var/lib/postgresql/data
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    volumes:
+      - postgis-data:/var/lib/postgresql/data
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  web:
+    build: .
+    command: >
+      sh -c "uv run python manage.py migrate &&
+             uv run python manage.py runserver 0.0.0.0:8080"
+    volumes:
+      - .:/app
+      # Keep the image's virtualenv rather than the host's backend/.venv
+      - /app/.venv
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Overrides the DATABASE_URL in .env, which is for running on the host
+      DATABASE_URL: postgis://${POSTGRES_USER}:${POSTGRES_PW}@db:5432/${POSTGRES_DB}
+
+
+volumes:
+  dbbackups:
+  postgis-data:

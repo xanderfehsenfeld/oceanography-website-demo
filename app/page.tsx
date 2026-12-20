@@ -2,7 +2,10 @@ import { ComponentProps } from "react"
 import Image from "next/image"
 import Link from "next/link"
 
+import { toMetadata } from "@/lib/search/metadata"
 import { Card } from "@/components/markdown/card"
+
+import { searchMeta } from "./search-meta"
 
 const BlueLink = (props: ComponentProps<typeof Link>) => (
   <Link
@@ -10,6 +13,8 @@ const BlueLink = (props: ComponentProps<typeof Link>) => (
     className="text-blue-600 underline visited:text-purple-600 hover:text-blue-800"
   />
 )
+
+export const metadata = toMetadata(searchMeta, "/")
 
 export default function Home() {
   return (
@@ -142,6 +147,18 @@ export default function Home() {
           <Card
             variant="small"
             className="bg-sky-200 dark:bg-teal-800"
+            href="/interactive/ocean/heatwaves"
+            title="Marine Heatwaves: SST Anomalies"
+          />
+          <Card
+            variant="small"
+            className="bg-sky-200 dark:bg-teal-800"
+            href="/interactive/ocean/surface"
+            title="Daily Ocean Surface Explorer"
+          />
+          <Card
+            variant="small"
+            className="bg-sky-200 dark:bg-teal-800"
             href="/interactive/observationsviewer"
             title="Observation Viewer"
           />
@@ -222,11 +239,7 @@ export default function Home() {
       <hr className="my-4 w-full border border-y" />
       <div className="max-w-6xl items-center gap-5 md:flex">
         <div className="flex-1 text-left">
-          <h3 className="my-2 font-bold">
-            LiveOcean is a computer model simulating ocean water properties. It
-            makes 3-day forecasts of currents, temperature, salinity and many
-            biogeochemical fields including harmful algal blooms.
-          </h3>
+          <h3 className="my-2 font-bold">{searchMeta.description}</h3>
           <p className="my-2">
             LiveOcean is an ongoing project of the UW Coastal Modeling Group:{" "}
             <BlueLink href="../index">Dr. Parker MacCready</BlueLink> (UW
