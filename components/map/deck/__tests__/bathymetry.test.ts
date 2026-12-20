@@ -43,10 +43,11 @@ describe("seaFloorHeight", () => {
   test("shallow water keeps its shape; deep water is compressed", () => {
     // near the shore a metre of depth is DEPTH_SCALE metres of relief
     expect(seaFloorHeight(0) - seaFloorHeight(1)).toBeCloseTo(DEPTH_SCALE, 2)
-    // Puget Sound's deepest basin (about 280 m) stays within hill height
-    expect(seaFloorHeight(280)).toBeGreaterThan(-80)
-    // and the abyss off the shelf is not ten times that
-    expect(seaFloorHeight(3000)).toBeGreaterThan(-250)
+    // Puget Sound's deepest basin (about 280 m) is drawn most of its depth
+    expect(seaFloorHeight(280)).toBeLessThan(-200)
+    expect(seaFloorHeight(280)).toBeGreaterThan(-280)
+    // but the abyss off the shelf is not ten times that
+    expect(seaFloorHeight(3000)).toBeGreaterThan(-1000)
     expect(SEA_FLOOR_MIN_M).toBeLessThan(seaFloorHeight(5000))
   })
 })

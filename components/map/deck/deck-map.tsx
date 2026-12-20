@@ -488,6 +488,8 @@ function DeckMap({
       floorNoValue,
     ]
   )
+  // How tall the land and the sea floor are drawn at this zoom
+  const relief = reliefForZoom(viewState.zoom)
   const terrain = useTerrainMode()
   const terrainMode = terrain.status
   // The sea floor: only where the tile set has it, the page wants it and
@@ -557,6 +559,7 @@ function DeckMap({
         ],
         material: TERRAIN_MATERIAL,
         floorField,
+        relief,
         seaFloor: {
           floorColor: isDark ? SEA_FLOOR_COLOR.dark : SEA_FLOOR_COLOR.light,
           waterColor: waterColor.map((c) =>
@@ -566,12 +569,11 @@ function DeckMap({
         },
         pickable: false,
       }),
-    [seaFloorTint, terrainMode, isDark, waterColor, floorField]
+    [seaFloorTint, terrainMode, isDark, waterColor, floorField, relief]
   )
 
   // See needsSharperCover in terrain.ts
   const detailZoom = Math.ceil(viewState.zoom + 0.5)
-  const relief = reliefForZoom(viewState.zoom)
   const terrainLayer = useMemo(
     () =>
       new TerrainTilesLayer({
