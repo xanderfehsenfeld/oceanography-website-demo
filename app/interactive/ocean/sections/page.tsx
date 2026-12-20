@@ -34,7 +34,7 @@ export default async function Pages() {
 
             <p>
               A map shows the sea from above. This page shows it from the side.
-              The panel under the map is a slice through the water along the
+              The picture under the map is a slice through the water along the
               orange line: distance along the line runs left to right, depth
               runs downward, and the brown shape is the sea floor. The ocean end
               of each line is on the left. The colours are the monthly average
@@ -44,26 +44,29 @@ export default async function Pages() {
             <h4>Exploring the section</h4>
 
             <p>
-              Choose a line from the list, or click one on the map. Hover over
-              the section to read the value, the depth and the distance along
-              the line; a marker on the map shows where that is. It works the
-              other way too: move along the orange line on the map and the
-              matching column lights up in the section. Drag the strip, use the
-              arrow buttons or press play to move through the months.{" "}
+              Choose a line from the list on the map, or click one of the lines.
+              The months play when the page opens: pause with the button at the
+              bottom of the map, step with the arrows beside it, or drag the
+              strip, whose line is the average over the whole section. Hover
+              over the section to read the value, the depth and the distance
+              along the line; a marker on the map shows where that is. It works
+              the other way too: move along the orange line on the map and the
+              matching column lights up in the section. In the row above the
+              section, choose temperature, salinity or oxygen.{" "}
               <strong>Average</strong> shows the same calendar month averaged
               over all eleven years, and <strong>Difference</strong> shows how
               the chosen month departed from that average (red is more than
-              usual, blue is less). <strong>Stretch depth</strong> gives the top
-              of the water column more room, which helps where a shallow shelf
-              sits next to very deep water. The address of the page records what
-              you are looking at, so you can share the link.
+              usual, blue is less). On the shelf line, where a shallow shelf
+              sits next to very deep water, the depth axis is stretched to give
+              the top of the water column more room. The address of the page
+              records what you are looking at, so you can share the link.
             </p>
 
             <h4>Deep water in, surface water out</h4>
 
             <p>
-              With <strong>Flow</strong> on, water that is moving toward the
-              ocean, averaged over the month, is outlined and crossed with thin
+              With <strong>Flow toward the ocean</strong> ticked, water that is
+              moving toward the ocean, averaged over the month, is outlined and crossed with thin
               diagonal lines; water without them is moving the other way, or
               barely moving (less than 1 cm/s). In the Strait of Juan de Fuca
               and Puget Sound the pattern is usually two layers: fresher water

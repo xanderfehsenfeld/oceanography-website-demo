@@ -242,3 +242,38 @@ export interface SectionsManifest {
   >
   sections: SectionDefinition[]
 }
+
+/** One calendar month of the daily record. */
+export interface FrameMonth {
+  /** YYYY-MM */
+  id: string
+  /** index of its first day in the record */
+  day: number
+  days: number
+}
+
+/**
+ * Daily surface fields at half resolution, one file per variable and month,
+ * for playback (backend/oceanpipe/surface_frames.py).
+ */
+export interface SurfaceFramesManifest {
+  title: string
+  model: string
+  /** ISO date of day 0 */
+  start: string
+  dayCount: number
+  /** full-resolution cells per coarse cell side */
+  factor: number
+  /** coarse [rows, cols] */
+  shape: [number, number]
+  /** the site grid's [rows, cols] */
+  fullShape: [number, number]
+  layout: "day-major"
+  /** every day after a file's first is its change from the day before, mod 256 */
+  delta: boolean
+  /** under surface/frames/, with {var} and {month} */
+  path: string
+  months: FrameMonth[]
+  /** `months`: ids of the months that have a file */
+  variables: Record<string, { encoding: Encoding; months: string[] }>
+}

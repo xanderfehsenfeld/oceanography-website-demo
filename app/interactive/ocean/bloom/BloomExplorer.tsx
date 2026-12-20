@@ -8,8 +8,8 @@ import {
   useRef,
   useState,
 } from "react"
+import { hold } from "@/lib/ocean/held"
 import { useTheme } from "next-themes"
-import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
 import {
   blockIndex,
@@ -38,6 +38,7 @@ import {
 import type {
   BloomManifest,
   BloomStats,
+  BloomTrend,
   SurfaceManifest,
 } from "@/lib/ocean/types"
 import {
@@ -47,12 +48,6 @@ import {
   text,
   useUrlState,
 } from "@/lib/url-state"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
@@ -60,19 +55,19 @@ import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientFieldMap from "@/components/map/client-field-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import { NO_VALUE } from "@/components/map/deck/field-layer"
-import { MapPanel } from "@/components/map/map-panel"
 
+import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
-import PanelButton from "../_shared/PanelButton"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins"
+import TimeDock from "../_shared/TimeDock"
 import { useMonthClock } from "../_shared/useMonthClock"
 import { useOcean } from "../_shared/useOcean"
+import { useReducedMotion } from "../_shared/useReducedMotion"
 import { useYearFiles } from "../_shared/useYearFiles"
 import DateLegend from "./DateLegend"
 import ModelNote from "./ModelNote"
 import PinSeries from "./PinSeries"
-import TrendChart from "./TrendChart"
 
 const VIEWS = ["date", "diff"] as const
 type View = (typeof VIEWS)[number]
@@ -80,7 +75,6 @@ type View = (typeof VIEWS)[number]
 const URL_STATE = {
   year: text("y", /^\d{4}$/),
   view: oneOf("v", VIEWS, "date"),
-  region: text("region", /^[a-z]+$/, "pugetsound"),
   /** lat, lng, zoom */
   camera: mapCamera("c"),
   /** lat, lng of each pin */
@@ -90,8 +84,14 @@ const URL_STATE = {
 // 2019: an early year inside the Salish Sea and a late one on the inner
 // shelf, so the first map shows that the dates differ from place to place
 const DEFAULT_YEAR = 2019
-// The Salish Sea and the shelf together, in the narrow map column
+// The shelf and the Salish Sea across a wide map
 const DEFAULT_CAMERA = [47.7, -124.1, 7]
+/**
+ * The region whose median start is the line in the time strip and the chart
+ * under the map: inside the Salish Sea, where the rule for a start is
+ * steadiest
+ */
+const CHART_REGION = "pugetsound"
 /** 1 February to 1 June; earlier and later starts take the end colours */
 const DATE_RANGE: [number, number] = [32, 152]
 /** days earlier (-) or later (+) than the cell's usual start */
@@ -106,15 +106,18 @@ const NO_START_CSS = "rgb(128,128,128)"
 const prettyUnits = (units: string) =>
   units === "millimole_nitrogen meter-3" ? "mmol N m⁻³" : units
 
-/** "in Puget Sound", "on the ... shelf": a region as it reads in a sentence. */
-const placePhrase = (region: { id: string; label: string }) =>
-  region.id === "all"
-    ? "across the whole map"
-    : region.id === "shelf"
-      ? `on the ${region.label}`
-      : region.id === "georgia" || region.id === "juandefuca"
-        ? `in the ${region.label}`
-        : `in ${region.label}`
+/** "3.2 days earlier ± 9.1": a trend per decade, short enough for a table. */
+function shortTrend(t: BloomTrend): string {
+  if (t.slope === null || t.ci95 === null) return "too few years"
+  const fmt = (v: number) => (v < 10 ? v.toFixed(1) : String(Math.round(v)))
+  const perDecade = t.slope * 10
+  const size = Math.abs(perDecade)
+  const lead =
+    size < 0.05
+      ? "no change"
+      : `${fmt(size)} days ${perDecade < 0 ? "earlier" : "later"}`
+  return `${lead} ± ${fmt(t.ci95 * 10)}`
+}
 
 const daysWord = (n: number) => `${n} day${n === 1 ? "" : "s"}`
 
@@ -123,6 +126,7 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
   const isDark = resolvedTheme === "dark"
 
   const { values: url, set, record, ready } = useUrlState(URL_STATE)
+  const reducedMotion = useReducedMotion()
 
   const { data: grid, error: gridError } = useOcean<OceanGrid>([
     "ocean",
@@ -171,8 +175,11 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
     monthCount: years.length,
     monthMs: YEAR_MS,
     onChange: onYear,
+    // On arrival the years play, unless the link names one
+    autoplay:
+      ready && !url.year && !reducedMotion && !!grid && !!files[yearIndex],
   })
-  const { playing, goTo } = clock
+  const { playing, goTo, toggle: togglePlay } = clock
   const shownIndex = clock.shownMonth
   const shownYear = years[shownIndex]
 
@@ -199,6 +206,8 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
     playing && baseIndex + 1 < years.length
       ? (fields[baseIndex + 1] ?? null)
       : null
+  // No blend towards a year that hasn't loaded
+  const blend = nextField ? clock.blend : 0
 
   const scale = useMemo(
     () =>
@@ -271,7 +280,9 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
   // ------------------------------------------------------------- series
 
   const regions = manifest?.regions
-  const region = regions?.find((r) => r.id === url.region) ?? regions?.[0]
+  // The one region in the time strip and the chart: the others are in the
+  // table beside it
+  const region = regions?.find((r) => r.id === CHART_REGION) ?? regions?.[0]
   const regionStats = region && stats?.regions[region.id]
 
   const times = useMemo(() => years.map((y) => Date.UTC(y, 0, 1)), [years])
@@ -295,8 +306,8 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
       <MapLegend
         title={
           view === "diff"
-            ? `Bloom start in ${shownYear}, compared with usual`
-            : `Day the spring bloom starts, ${shownYear}`
+            ? "Bloom start, compared with usual"
+            : "Day the spring bloom starts"
         }
       >
         {view === "diff" ? (
@@ -328,124 +339,51 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
             ? "No start, or too few years to say what is usual"
             : "No bloom start found"}
         </div>
+        <ToggleGroup
+          value={view}
+          aria-label="What the map shows"
+          className="mt-1.5"
+          onValueChange={(v) => set({ view: v as View })}
+        >
+          <ToggleGroupItem value="date">Start date</ToggleGroupItem>
+          <ToggleGroupItem value="diff">Versus usual</ToggleGroupItem>
+        </ToggleGroup>
         <ModelNote short />
       </MapLegend>
     ),
-    [view, shownYear, scale, hoverDiff, hoverStart]
+    [view, scale, hoverDiff, hoverStart, set]
   )
 
   const controls = useMemo(
     () => (
-      <MapPanel
-        className="flex flex-col gap-2 p-3"
-        onPointerMove={(e) => e.stopPropagation()}
+      <TimeDock
+        label={<Skeleton loading={isLoading && !missing}>{shownYear}</Skeleton>}
+        status={
+          allLoaded || missing
+            ? null
+            : `Loading ${loadedYears} of ${files.length || "?"} years`
+        }
+        playing={playing}
+        onTogglePlay={togglePlay}
+        onStep={(d) => goTo(shownIndex + d)}
+        unit="year"
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs" id="view-label">
-            Show
-          </span>
-          <ToggleGroup
-            value={view}
-            aria-labelledby="view-label"
-            onValueChange={(v) => set({ view: v as View })}
-          >
-            <ToggleGroupItem value="date">Start date</ToggleGroupItem>
-            <ToggleGroupItem value="diff">Versus usual</ToggleGroupItem>
-          </ToggleGroup>
-          <div className="ml-auto flex items-center gap-1">
-            <PanelButton
-              aria-label="Previous year"
-              onClick={() => goTo(shownIndex - 1)}
-            >
-              <FaChevronLeft />
-            </PanelButton>
-            <PanelButton
-              aria-label={playing ? "Pause" : "Play through the years"}
-              onClick={clock.toggle}
-            >
-              {playing ? <FaPause /> : <FaPlay />}
-            </PanelButton>
-            <PanelButton
-              aria-label="Next year"
-              onClick={() => goTo(shownIndex + 1)}
-            >
-              <FaChevronRight />
-            </PanelButton>
-          </div>
-        </div>
-        <div className="flex items-baseline justify-between gap-2">
-          <Skeleton loading={isLoading && !missing}>
-            <strong className="text-sm" data-testid="year-label">
-              {shownYear}
-            </strong>
-          </Skeleton>
-          <span className="text-xs opacity-80">
-            {allLoaded || missing
-              ? view === "diff"
-                ? "Days from each place’s median start over all the years"
-                : "First day of the spring rise in surface phytoplankton"
-              : `Loading years… ${loadedYears} of ${files.length || "?"}`}
-          </span>
-        </div>
         <TimelineStrip
           times={times}
           values={stripValues}
           selectedIndex={shownIndex}
           onSelectIndex={goTo}
-          label={`Year, with the median bloom start in ${region?.label ?? "the region"}`}
+          label={`Year, with the median bloom start in ${region?.label ?? "the region"} (higher is later)`}
           formatValue={(v) => formatDayOfYear(v)}
           formatTime={(t) => String(new Date(t).getUTCFullYear())}
         />
-        <p className="text-xs opacity-80">
-          Line: median start in {region?.label ?? "the region"}
-          {regionStats && regionStats.median[shownIndex] !== null && (
-            <>
-              ,{" "}
-              <strong>
-                {formatDayOfYear(regionStats.median[shownIndex]!, shownYear)}
-              </strong>{" "}
-              in {shownYear} (higher is later)
-            </>
-          )}
-        </p>
-        <p className="min-h-[2.5em] text-xs tabular-nums" data-testid="readout">
-          {hover && hover.cell && shownBytes ? (
-            <>
-              {formatLatLng(hover.lat, hover.lng)}:{" "}
-              {hoverStart !== null ? (
-                <>
-                  bloom starts{" "}
-                  <strong>{formatDayOfYear(hoverStart, shownYear)}</strong>{" "}
-                  {shownYear}
-                  {hoverDiff !== null && hoverUsual !== null ? (
-                    <>
-                      ,{" "}
-                      {hoverDiff === 0
-                        ? "the usual day here"
-                        : `${daysWord(Math.abs(hoverDiff))} ${hoverDiff < 0 ? "earlier" : "later"} than usual here (${formatDayOfYear(hoverUsual, shownYear, true)})`}
-                    </>
-                  ) : (
-                    <>; too few years with a start to say what is usual</>
-                  )}
-                </>
-              ) : (
-                <strong>no bloom start found in {shownYear}</strong>
-              )}
-            </>
-          ) : hover ? (
-            <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
-          ) : (
-            <>Hover over the water to read dates. Click to pin a point.</>
-          )}
-        </p>
-      </MapPanel>
+      </TimeDock>
     ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- togglePlay changes only with what is listed
     [
-      view,
       shownIndex,
       shownYear,
       playing,
-      clock.toggle,
       isLoading,
       missing,
       allLoaded,
@@ -454,102 +392,116 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
       times,
       stripValues,
       region,
-      regionStats,
-      hover,
-      hoverStart,
-      hoverDiff,
-      hoverUsual,
-      shownBytes,
       goTo,
-      set,
     ]
   )
 
+  const readout = useMemo(() => {
+    if (!hover) return null
+    return {
+      lat: hover.lat,
+      lng: hover.lng,
+      content:
+        hover.cell && shownBytes ? (
+          <>
+            {hoverStart !== null ? (
+              <>
+                Bloom starts{" "}
+                <strong>{formatDayOfYear(hoverStart, shownYear)}</strong>{" "}
+                {shownYear}
+                <br />
+                {hoverDiff !== null && hoverUsual !== null
+                  ? hoverDiff === 0
+                    ? "The usual day here"
+                    : `${daysWord(Math.abs(hoverDiff))} ${hoverDiff < 0 ? "earlier" : "later"} than usual here (${formatDayOfYear(hoverUsual, shownYear, true)})`
+                  : "Too few years with a start to say what is usual"}
+              </>
+            ) : (
+              <strong>No bloom start found in {shownYear}</strong>
+            )}
+            <br />
+            <span className="opacity-75">
+              {formatLatLng(hover.lat, hover.lng)}
+            </span>
+          </>
+        ) : (
+          <>No ocean data here</>
+        ),
+    }
+  }, [hover, shownBytes, hoverStart, hoverDiff, hoverUsual, shownYear])
+
   const panel = useMemo(() => {
-    const now = regionStats?.median[shownIndex]
-    const withoutStart = regionStats
-      ? 1 - regionStats.found[shownIndex] / regionStats.cells
-      : 0
-    const place = region ? placePhrase(region) : ""
     const seriesStart = surface ? Date.parse(`${surface.start}T00:00:00Z`) : 0
 
     return (
-      <section className="not-prose mb-6 space-y-3" aria-label="Investigate">
-        <h3 className="text-lg font-semibold">When the bloom starts</h3>
-
-        <label className="flex flex-wrap items-center gap-2 text-sm">
-          Region:
-          <Select
-            value={region?.id ?? ""}
-            onValueChange={(id) => set({ region: id })}
-          >
-            <SelectTrigger aria-label="Region" />
-            <SelectContent>
-              {regions?.map((r) => (
-                <SelectItem key={r.id} value={r.id}>
-                  {r.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-
-        <p className="text-sm" data-testid="region-summary">
-          {regionStats && region ? (
-            now !== null && now !== undefined ? (
-              <>
-                In <strong>{shownYear}</strong>, the bloom {place} started
-                around <strong>{formatDayOfYear(now, shownYear)}</strong> in the
-                model: that is the median of its{" "}
-                {regionStats.cells.toLocaleString("en-US")} grid cells, and the
-                middle half of them started between{" "}
-                {formatDayOfYear(regionStats.q25[shownIndex]!, shownYear)} and{" "}
-                {formatDayOfYear(regionStats.q75[shownIndex]!, shownYear)}.
-                {withoutStart >= 0.005 && (
-                  <>
-                    {" "}
-                    No start was found in {(100 * withoutStart).toFixed(1)}% of
-                    the cells.
-                  </>
-                )}
-              </>
-            ) : (
-              <>
-                No bloom start was found {place} in {shownYear}.
-              </>
-            )
-          ) : missing ? (
-            <>No regional data.</>
+      <section className="not-prose space-y-4" aria-label="Investigate">
+        <div>
+          <h3 className="text-lg font-semibold">
+            When the bloom started in {shownYear}
+          </h3>
+          {stats && regions ? (
+            <table className="mt-2 w-full text-sm" data-testid="region-summary">
+              <thead>
+                <tr className="border-b text-left text-xs text-[#666666] dark:text-[#9c9c9c]">
+                  <th scope="col" className="py-1 pr-2 font-normal">
+                    Region
+                  </th>
+                  <th scope="col" className="py-1 pr-2 font-normal">
+                    {shownYear}
+                  </th>
+                  <th scope="col" className="py-1 font-normal">
+                    Trend per decade
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {regions.map((r) => {
+                  const s = stats.regions[r.id]
+                  if (!s) return null
+                  const day = s.median[shownIndex]
+                  return (
+                    <tr key={r.id} className="border-b last:border-0">
+                      <th
+                        scope="row"
+                        className="py-1 pr-2 text-left font-normal"
+                      >
+                        {r.label}
+                      </th>
+                      <td className="py-1 pr-2 whitespace-nowrap tabular-nums">
+                        {day !== null && day !== undefined ? (
+                          <strong>
+                            {formatDayOfYear(day, shownYear, true)}
+                          </strong>
+                        ) : (
+                          "no start"
+                        )}
+                      </td>
+                      <td className="py-1 tabular-nums">
+                        {shortTrend(s.trend)}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           ) : (
-            <>Loading regional dates…</>
+            <p className="mt-2 text-sm">
+              {missing ? "No regional data." : "Loading regional dates…"}
+            </p>
           )}
-        </p>
+          <p className="mt-1 text-xs text-[#666666] dark:text-[#9c9c9c]">
+            The median start of each region&rsquo;s grid cells in the model,
+            and the straight-line trend through the years with its 95%
+            confidence interval. A trend smaller than its ± cannot be told
+            apart from no trend.
+          </p>
+        </div>
 
         {regionStats && (
           <div>
-            <p className="mb-1 text-sm font-medium">
-              Bloom start by year, {region?.label}
-            </p>
-            <TrendChart
-              years={years}
-              median={regionStats.median}
-              q25={regionStats.q25}
-              q75={regionStats.q75}
-              trend={regionStats.trend}
-              selectedIndex={shownIndex}
-              onSelectIndex={goTo}
-              label={`Bloom start date by year in ${region?.label}: median and middle half of the grid cells, with a trend line; ${shownYear} selected`}
-            />
             <p className="mt-1 text-sm" data-testid="trend-summary">
-              <strong>Is it getting earlier?</strong>{" "}
+              <strong>Is it getting earlier in {region?.label}?</strong>{" "}
               {describeTrend(regionStats.trend)}
-            </p>
-            <p className="mt-1 text-xs text-[#666666] dark:text-[#9c9c9c]">
-              Click the chart to choose a year. The trend is an ordinary
-              least-squares line through the {regionStats.trend.n} yearly
-              medians; its uncertainty comes from how far the years scatter
-              about the line. {regionStats.trend.n} points are few, and the
-              dates themselves depend on the definition below.
             </p>
           </div>
         )}
@@ -557,8 +509,7 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
         {manifest && (
           <p className="text-sm" data-testid="definition">
             <strong>What &ldquo;starts&rdquo; means here:</strong>{" "}
-            {describeDefinition(manifest.definition)}. The map, the chart and
-            the pinned series all use this one rule.
+            {describeDefinition(manifest.definition)}.
           </p>
         )}
 
@@ -624,11 +575,11 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
     )
   }, [
     regionStats,
+    stats,
     shownIndex,
     shownYear,
     region,
     regions,
-    years,
     missing,
     manifest,
     pins,
@@ -645,8 +596,6 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
     noBloom,
     units,
     remove,
-    goTo,
-    set,
   ])
 
   const mapPins = useMemo(
@@ -687,48 +636,50 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
           )}
         </p>
       )}
-      <div className={`gap-4 lg:flex ${PIN_COLOR_VARS}`}>
-        {/* The camera in the link is only read when the map is created */}
-        {ready ? (
-          <ClientFieldMap
-            initialLat={camera[0]}
-            initialLong={camera[1]}
-            zoom={camera[2]}
-            grid={grid}
-            values={field}
-            valuesNext={nextField}
-            blend={clock.blend}
-            noValue={NO_START}
-            scale={scale}
-            pins={mapPins}
-            onMovePin={move}
-            regionBox={region?.box ?? null}
-            regionOutline={region?.polygon ?? null}
-            onHover={(at) =>
-              setHover(at && grid ? { ...at, cell: cellAt(at) } : null)
-            }
-            onClick={(at) => {
-              add(at.lat, at.lng)
-              if (grid) setHover({ ...at, cell: cellAt(at) })
-            }}
-            onCameraChange={({ lat, lng, zoom }) => {
-              const moved = [lat, lng, zoom].some(
-                (v, i) => Math.abs(v - DEFAULT_CAMERA[i]) > 1e-3
-              )
-              record({ camera: moved ? [lat, lng, zoom] : null })
-            }}
-            legend={legend}
-            controls={controls}
-          />
-        ) : (
-          <ClientMapViewLoadingSkeleton />
-        )}
-
-        <div className="flex-1 gap-2">
-          {panel}
-          {children}
-        </div>
-      </div>
+      <ExplorerLayout
+        className={PIN_COLOR_VARS}
+        panel={panel}
+        map={
+          // The camera in the link is only read when the map is created
+          ready ? (
+            <ClientFieldMap
+              initialLat={camera[0]}
+              initialLong={camera[1]}
+              zoom={camera[2]}
+              heightClassName={EXPLORER_MAP_HEIGHT}
+              grid={grid}
+              values={hold(field)}
+              valuesNext={hold(nextField)}
+              blend={blend}
+              noValue={NO_START}
+              scale={scale}
+              pins={mapPins}
+              onMovePin={move}
+              regionBox={null}
+              onHover={(at) =>
+                setHover(at && grid ? { ...at, cell: cellAt(at) } : null)
+              }
+              onClick={(at) => {
+                add(at.lat, at.lng)
+                if (grid) setHover({ ...at, cell: cellAt(at) })
+              }}
+              onCameraChange={({ lat, lng, zoom }) => {
+                const moved = [lat, lng, zoom].some(
+                  (v, i) => Math.abs(v - DEFAULT_CAMERA[i]) > 1e-3
+                )
+                record({ camera: moved ? [lat, lng, zoom] : null })
+              }}
+              legend={legend}
+              readout={readout}
+              controls={controls}
+            />
+          ) : (
+            <ClientMapViewLoadingSkeleton />
+          )
+        }
+      >
+        {children}
+      </ExplorerLayout>
     </>
   )
 }

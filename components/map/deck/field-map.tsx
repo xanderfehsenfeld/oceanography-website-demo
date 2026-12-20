@@ -1,12 +1,13 @@
 "use client"
 
-import { ReactNode, useState } from "react"
+import { ReactNode, useMemo, useState } from "react"
 import type { PickingInfo, Viewport } from "@deck.gl/core"
 import { PathStyleExtension } from "@deck.gl/extensions"
 import { PathLayer } from "@deck.gl/layers"
 
 import type { ColorScale } from "@/lib/ocean/colormap"
 import type { OceanGrid } from "@/lib/ocean/grid"
+import type { Held } from "@/lib/ocean/held"
 import type { Box } from "@/lib/ocean/types"
 
 import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
@@ -41,11 +42,15 @@ export interface FieldMapProps {
   /** Initial zoom, in the site's (Leaflet) zoom scale */
   zoom: number
   grid: OceanGrid | undefined
-  /** One value per grid cell (NaN = no data), or null while loading */
-  values: Float32Array | null
+  /**
+   * One value per grid cell (NaN = no data), or null while loading. Held
+   * (`hold(array)`, lib/ocean/held.ts): a bare typed array as a prop makes
+   * React's development build crawl.
+   */
+  values: Held<Float32Array> | null
   scale: ColorScale
   /** The next time step and how far towards it to draw (0..1), for playback */
-  valuesNext?: Float32Array | null
+  valuesNext?: Held<Float32Array> | null
   blend?: number
   /** Outline the area below a value; drawn from the same values as the colours */
   contour?: FieldContour | null
@@ -66,7 +71,20 @@ export interface FieldMapProps {
   onCameraChange?: (camera: MapCamera) => void
   /** Colour bar etc., shown at the top of the map */
   legend?: ReactNode
+  /**
+   * What is under the pointer, shown beside it. On the map rather than in
+   * the docked panel, which stays one row of time controls.
+   */
+  readout?: (MapPosition & { content: ReactNode }) | null
   controls: ReactNode
+  /** See DeckMap: min-h and max-h classes for the map */
+  heightClassName?: string
+  /**
+   * `sea-floor` for a field of bottom values: it is drawn on the sea
+   * floor's relief where the map has it (see DeckMap's `floorField`), with
+   * the button that switches the floor off, which lays the field flat.
+   */
+  surface?: "sea-level" | "sea-floor"
 }
 
 const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
@@ -121,8 +139,27 @@ function FieldMap({
   onViewChange,
   onCameraChange,
   legend,
+  readout,
   controls,
+  heightClassName,
+  surface = "sea-level",
 }: FieldMapProps) {
+  const onFloor = surface === "sea-floor"
+  const field = useMemo(
+    () =>
+      grid
+        ? {
+            grid,
+            values: values?.array ?? null,
+            valuesNext: valuesNext?.array ?? null,
+            scale,
+            blend,
+            contour,
+            noValue,
+          }
+        : null,
+    [grid, values, scale, valuesNext, blend, contour, noValue]
+  )
   const [drag, setDrag] = useState<Drag | null>(null)
 
   const renderPins = (viewport: Viewport) =>
@@ -193,8 +230,13 @@ function FieldMap({
       initialLong={initialLong}
       zoom={zoom}
       initialPitch={0}
-      // the field covers the water
-      bathymetry="off"
+      // the field covers the water, unless it lies on the floor itself
+      bathymetry={onFloor ? "on" : "off"}
+      floorField={
+        onFloor && grid
+          ? { grid, values, valuesNext, scale, blend, contour, noValue }
+          : null
+      }
       // Lettering in the water's own tone has nothing to sit on here: over
       // a colour scale it would need a strong outline, and compete with it
       placeLabels={false}
@@ -220,16 +262,11 @@ function FieldMap({
       layers={() => [
         // DeckMap draws this only where the basemap has water, so land is
         // never painted over and the coastline is the basemap's own.
-        grid &&
+        field &&
+          !onFloor &&
           fieldLayer({
             id: "ocean-field",
-            grid,
-            values,
-            scale,
-            valuesNext,
-            blend,
-            contour,
-            noValue,
+            ...field,
             opacity: 0.92,
             // Also tested against the terrain's depth, so in the 3D view
             // hills in front of the water hide it
@@ -263,10 +300,48 @@ function FieldMap({
             </div>
           )}
           {renderPins(viewport)}
+          {readout && !drag && (
+            <MapReadout viewport={viewport} at={readout}>
+              {readout.content}
+            </MapReadout>
+          )}
         </>
       )}
       controls={controls}
+      heightClassName={heightClassName}
     />
+  )
+}
+
+/**
+ * A small card beside a point on the map. It flips to the other side of the
+ * point near the right and bottom edges, so it is never cut off.
+ */
+export function MapReadout({
+  viewport,
+  at,
+  children,
+}: {
+  viewport: Viewport
+  at: MapPosition
+  children: ReactNode
+}) {
+  const [x, y] = viewport.project([at.lng, at.lat])
+  const flipX = x > viewport.width - 260
+  const flipY = y > viewport.height - 170
+  return (
+    <div
+      role="status"
+      data-testid="readout"
+      className="map-surface pointer-events-none absolute z-10 max-w-60 rounded border px-2 py-1 text-xs leading-snug tabular-nums shadow"
+      style={{
+        left: x,
+        top: y,
+        transform: `translate(${flipX ? "calc(-100% - 14px)" : "14px"}, ${flipY ? "calc(-100% - 14px)" : "14px"})`,
+      }}
+    >
+      {children}
+    </div>
   )
 }
 

@@ -44,9 +44,11 @@ export default async function Pages() {
             <h4>Exploring the map</h4>
 
             <p>
-              Choose a year with the strip below the map, the arrow buttons, or
-              by clicking the chart; press play to run through the years. Hover
-              over the water to read the date. Switch to{" "}
+              The years play when the page opens. Pause, drag the strip at the
+              bottom of the map or use the arrow buttons to choose a year. The
+              line in the strip is the median start in Puget Sound; higher is
+              later. Point at the water to read the date there and how it
+              compares with the usual one. Under the colour bar, switch to{" "}
               <strong>Versus usual</strong> to see each place compared with its
               own median start over all the years: purple is earlier than usual,
               orange is later. Grey, hatched water is where no start was found
@@ -65,7 +67,7 @@ export default async function Pages() {
               and others, 2002): the 7-day average of surface phytoplankton has
               to rise more than 5% above that place&rsquo;s median for the year
               and stay there for two weeks, between 1 January and 31 July. The
-              exact numbers in use are printed beside the chart. Click the water
+              exact numbers in use are printed under the table. Click the water
               to pin a point and see its daily series for the year with the
               threshold and the start drawn on it, so you can judge the rule for
               yourself.
@@ -88,11 +90,11 @@ export default async function Pages() {
             <h4>Is the bloom getting earlier?</h4>
 
             <p>
-              The chart shows the start date in one region for each year: the
-              dot is the median of the region&rsquo;s grid cells and the band
-              holds the middle half of them. The dashed line is a straight-line
-              trend through the twelve medians, and the sentence under the chart
-              gives it in days per decade with its uncertainty.{" "}
+              The table next to this text gives, for each region, the median
+              start in the year on the map and the straight-line trend through
+              the twelve years, in days per decade with its uncertainty. The line in
+              the strip at the bottom of the map is Puget Sound&rsquo;s median
+              start, year by year.{" "}
               <strong>Twelve years is a short record.</strong> The start moves
               by two to four weeks from one year to the next, so a trend would
               have to be very large to stand out, and in this model run none of

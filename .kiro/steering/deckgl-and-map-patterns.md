@@ -28,7 +28,7 @@ page.tsx (server)
 | `overlayLayers` | Same signature as `layers`, drawn last and not clipped to water: reticule, outlines, lines that cross land |
 | `hoverTarget` | `"none"` (default) or `"clickable"`: what the pointer is over, from the page's own hover state. `DeckMap` turns it into the cursor (`grab` / `pointer` / `grabbing`) |
 | `bathymetry` | `"on"` (default), `"subtle"` or `"off"`: the sea floor under the water. `"off"` where a field or particles cover the water |
-| `heightClassName` | Tailwind min-h/max-h classes for the map's height (default 80% of the window); the cross-sections page passes a taller one for its docked plot |
+| `heightClassName` | Tailwind min-h/max-h classes for the map's height (default 80% of the window); explorer pages pass `EXPLORER_MAP_HEIGHT`, the cross-sections page a shorter one so its plot shares the first screen |
 | `onInteractingChange` | `true` while dragging / panning / rotating / zooming |
 | `onPointerLeave`, `onViewStateChange` | Pointer left the map; clamped view state after each change |
 | `controls` | ReactNode docked to the bottom of the map (time slider etc.) |
@@ -81,6 +81,13 @@ The ocean explorers: `FieldMap` (`field-map.tsx`; heatwaves, surface, hypoxia, b
 - Why clamp: the water surface becomes flat and sits just below z = 0, where drifters and tracks are drawn; land rises above z = 0 and hides them through the depth buffer, so data never draws over land. The 3 m threshold (not 0) keeps tidal mudflats such as Willapa Bay as water.
 - In `deck-map.tsx` the layer uses `operation: "terrain+draw"`, `color` = the basemap `background` colour, `meshMaxError: 3`, `strategy: "no-overlap"`, `extent` = `MAX_BOUNDS`. It **must stay `pickable: true`** — otherwise draped-layer picking logs "Picked non-existent layer" on every hover.
 - Hillshading is a `LightingEffect` (ambient + one directional "sun"), with separate `LIGHTING.light` / `LIGHTING.dark` presets.
+
+### Relief close up, the sea floor, and fields on it
+
+- **Exaggeration fades with zoom.** The mesh is built at `TERRAIN_EXAGGERATION` (2) and drawn scaled by `reliefForZoom(zoom)`: 1 in a regional view, down to 0.5 (true height) from deck.gl zoom 12, in steps of 0.05. At 2x, ground cut by many small ravines (the Willapa Hills) looked like spikes or trees close up. The land mesh's normals are scaled to match in its vertex shader; do not rely on deck.gl's own handling of a non-uniform `getScale`, which turns normals the wrong way.
+- **The sea floor is meant to be seen** (`bathymetry.ts`): `WATER_TINT.on` lets most of the floor through (pale shallows, darker basins), and `FLOOR_SHADING_BOOST` steepens its slopes for shading only. `subtle` is the quieter variant.
+- **A field of bottom values is drawn on the floor.** `DeckMap`'s `floorField` (set by `FieldMap` with `surface="sea-floor"`) hands the field to the sea-floor `TerrainTilesLayer`, whose tiles (`FieldFloorMeshLayer`) colour themselves with the field layer's own shader code (`FIELD_GLSL`, `FieldTextures` in `field-layer.ts`) and shade it by the floor's slopes at part strength. The same field is also drawn flat underneath, without depth writes, so it shows where a floor tile is missing or loading; with the floor switched off (or a tile set without bathymetry) it is an ordinary flat field on the water.
+- **West of the tile set is sea.** The sea mask and the flat water reach far west of the tiles' bounds, so a wide map shows ocean there rather than uncut terrain.
 
 ## Basemap (`components/map/deck/basemap.ts`)
 

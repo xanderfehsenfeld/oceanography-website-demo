@@ -36,13 +36,22 @@ uv run --group pipeline python -m oceanpipe.currents
 # Spring bloom start date per cell and year, 2013-2024 (~3 min, ~5.3 GB streamed, writes ~1 MB)
 # needs `surface index` to have run
 uv run --group pipeline python -m oceanpipe.bloom
+
+# Daily surface fields at half resolution, a file per variable and month, for playback
+# (~35 min, ~24 GB streamed, writes ~0.5 GB; needs `surface index` to have run)
+uv run --group pipeline python -m oceanpipe.surface_frames
 ```
 
-`pnpm run ocean:data` at the repository root runs all seven.
+`pnpm run ocean:data` at the repository root runs all eight.
 
 `series`, `hypoxia`, `sections`, `currents` and `bloom` cache their progress in `backend/.cache/oceanpipe/`
 (git-ignored) and pick up where they left off if interrupted. Use
 `--vars temp --days 30 --allow-partial` for a quick test run.
+
+`surface_frames` needs no cache: it skips every month whose file is already
+in the output, so a second run only writes what is missing (`--force`
+rewrites). `--vars temp,salt --months 2015-01:2015-12` limits it to some
+variables and months, for a test run or to spread the work over several runs.
 
 Output goes to `public/data/ocean/` at the repository root (set
 `OCEAN_DATA_OUT` to write elsewhere). The site reads it from `/data/ocean`; to
@@ -60,7 +69,9 @@ So the pipeline is not a scheduled job and is not part of the site's build
   variables, or source files extended with more years. (The Hypoxia Tracker,
   Cross-sections, Surface Currents and Spring Bloom Timing pages have no
   data on the deployed site until the job has run with the `hypoxia`,
-  `sections`, `currents` and `bloom` steps.)
+  `sections`, `currents` and `bloom` steps. The Daily Surface Explorer
+  works without the `surface_frames` step, but plays by fetching whole days
+  (~1.1 MB each) until it has run: see "Playback frames" below.)
 
 ### In the cloud: the `ocean-pipeline` job
 
@@ -69,7 +80,7 @@ The deployed site's data is produced by a Cloud Run job in the
 
 | | |
 |---|---|
-| Job | `ocean-pipeline` (region `us-west1`), running `python -m oceanpipe` (all seven steps) |
+| Job | `ocean-pipeline` (region `us-west1`), running `python -m oceanpipe` (all eight steps) |
 | Image | the data service's image; every deploy points the job at the new image (`backend/cloudmigrate.yaml`) |
 | Output | bucket `oceanography-gis-ocean-data`, mounted in the job at `/mnt/ocean-data` (`OCEAN_DATA_OUT=/mnt/ocean-data/ocean`) |
 | Served from | `https://storage.googleapis.com/oceanography-gis-ocean-data/ocean` (public read) |
@@ -84,8 +95,31 @@ gcloud run jobs executions list --job ocean-pipeline --region us-west1 --project
 gcloud beta run jobs executions logs read <EXECUTION> --region us-west1 --project oceanography-gis
 ```
 
-A run takes about 30 minutes (the task timeout is an hour). Its work files are in the job's memory, so an
-interrupted run starts again from the beginning.
+The first seven steps take about 30 minutes. Their work files are in the
+job's memory, so an interrupted run starts them again from the beginning.
+
+`surface_frames` runs last and is expected to take about as long again
+(measured on a workstation: 2.2 to 3.7 s per variable and month, 720 of
+them; not yet timed in the job). **Both together do not fit the job's
+one-hour task timeout.** Either raise it once,
+
+```bash
+gcloud run jobs update ocean-pipeline --region us-west1 --project oceanography-gis --task-timeout 7200
+```
+
+or run the step on its own, which fits in an hour and is all that is
+needed when only the frames are missing (the other steps' output is already
+in the bucket):
+
+```bash
+gcloud run jobs execute ocean-pipeline --region us-west1 --project oceanography-gis \
+  --args run,--group,pipeline,python,-m,oceanpipe.surface_frames
+```
+
+A run of this step that is cut short loses nothing: the month files it
+wrote are in the bucket and the manifest lists them, so the site plays the
+months that exist from the frames and the rest from whole days, and the
+next run writes only the missing months.
 
 The job was created with:
 
@@ -224,9 +258,11 @@ holds only each year's result, keyed by the definition.
 uv run --group pipeline python -m unittest discover -s oceanpipe/tests
 ```
 
-These cover the encodings the site's readers mirror and the bloom-start
+These cover the encodings the site's readers mirror, the bloom-start
 detection (made-up series: a clear bloom, none, a noisy one, an early spike
-that does not last, a bloom outside the search window), and need no network.
+that does not last, a bloom outside the search window) and the playback
+frames (the calendar, the half-resolution means, the month file's layout,
+the manifest listing the files that exist), and need no network.
 
 ## What it produces
 
@@ -237,6 +273,7 @@ that does not last, a bloom outside the search window), and need no network.
 | `surface/manifest.json`, `surface/index/` | Where each day of each variable sits in the source files. The Daily Surface Explorer fetches single days (~1.1 MB each) straight from the source with range requests, through the `/api/cas7/` proxy in `next.config.mjs` |
 | `surface/series/` | Daily time series of 8 × 8-cell block averages, in tiles, for clicking points on the map |
 | `surface/regions/` | Daily averages over the preset regions |
+| `surface/frames/` | Every day of every surface variable at half resolution (550 × 282 cells), one file per variable and calendar month (720 files of 0.5–1.2 MB, ~0.5 GB in all), and `manifest.json`. The Daily Surface Explorer plays from these; paused, it shows the full-resolution day |
 | `hypoxia/` | 132 monthly maps of bottom oxygen in mg/L (one file per year), bottom depth, and `areas.json`: the area below 2, 3 and 5 mg/L in each of the Hypoxia Tracker's regions, each month |
 | `bloom/` | Day of the year the spring bloom starts in each cell, one map per year 2013-2024 (`start/`), each cell's median over the years, the same detection on 8 × 8-cell block averages with its thresholds (`blocks/`), and `regions.json`: median, quartiles and trend per region, for the Spring Bloom Timing page |
 | `currents/` | Monthly mean surface currents, eastward and northward, at every grid cell: 132 months (one file per year) and the 12 climatological months, for the Surface Currents page |
@@ -297,9 +334,54 @@ that does not last, a bloom outside the search window), and need no network.
   `Content-Encoding`.
 - **Time series** in `surface/series/` are delta-encoded per block (first
   byte, then day-to-day changes mod 256), which compresses ~20% better.
+- **Playback frames** (`surface/frames/<variable>/<YYYY-MM>.bin.gz`) hold a
+  calendar month of days, day-major: the first day's frame, then each
+  day's frame as its change from the day before, byte by byte, mod 256
+  (10–15% smaller after gzip than the plain bytes). A frame is 550 × 282
+  bytes, row-major like every other frame: coarse cell (R, C) is the mean
+  of the water cells among full-grid cells (2R..2R+1, 2C..2C+1), and 255
+  if all four are land. The bytes use the variable's encoding from
+  `surface/manifest.json` (repeated in the frames manifest): one step is
+  0.10 °C, 0.13 psu, 2 mmol/m³ of oxygen, 0.19 mmol/m³ of nitrate and 1.4%
+  of (1 + phytoplankton), each 1% or less of the explorer's default colour
+  range, which is too small to show as bands. `manifest.json` gives the
+  coarse and full shapes, the path pattern, every month of the record with
+  the index of its first day and its length, and for each variable the
+  months that have a file.
 
 The browser-side readers are in `lib/ocean/` at the repository root and have
 unit tests in `lib/ocean/__tests__/`, including one that decodes the generated SST data and
 checks it against the pipeline's own area averages. `oceanpipe.surface index`
 also checks that its hand-written chunk decoder (the same steps the browser
 uses) reproduces h5py's reading byte for byte.
+
+## Playback frames
+
+The Daily Surface Explorer shows one day at full resolution by reading it
+straight from the model's file: ~1.1 MB a day. That is too much to play
+through: at nine days a second it would need 10 MB/s. `surface_frames.py`
+prerenders what playback draws instead, at half resolution: 0.5–1.2 MB for
+a whole month, about 0.2 MB/s at the same speed. The site blends between
+consecutive days on the GPU, fetches the next month ahead of the playhead,
+and swaps in the full-resolution day when playback stops, so the coarser
+grid is only on screen while the picture is moving.
+
+Measured for 2015 (`--vars temp,salt --months 2015-01:2015-12`, and August
+for the other three), on a workstation with 12 download threads:
+
+| Variable | Month file, gzipped | Time per month |
+| --- | --- | --- |
+| temp | 0.52–0.85 MB (7.9 MB for the year) | 3.7 s |
+| salt | 0.49–0.63 MB (6.7 MB for the year) | 2.2 s |
+| oxygen | 0.88 MB (August) | 7 s for one month alone, start-up included |
+| phytoplankton | 1.13 MB (August) | 6 s, likewise |
+| NO3 | 0.80 MB (August) | 6 s, likewise |
+
+For the whole record (144 months × 5 variables = 720 files) that is about
+0.5 GB written and 25 to 45 minutes; nearly all of the time is downloading
+and unpacking the model's daily chunks (24 GB), as in `surface series`.
+
+Each month file is written under a temporary name, read back and compared
+with what was meant to be written, and only then given its real name: a
+file that exists is a whole, checked month, which is what lets the step
+skip it next time.

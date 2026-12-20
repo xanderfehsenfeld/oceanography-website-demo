@@ -7,13 +7,16 @@ import ClientMapView from "@/components/map/client-map-view"
 import { MapPanel } from "@/components/map/map-panel"
 import TimeControls from "@/components/map/time-controls"
 
+import ExplorerLayout, {
+  EXPLORER_MAP_HEIGHT,
+} from "../../ocean/_shared/ExplorerLayout"
 import { useFetchData } from "../../useFetchData"
 import { IDataFileNames } from "../pugetsound/types"
 import { usePlayback } from "../usePlayback"
 
 /**
  * A drifter tracks page: the map of one forecast's drifters with its time
- * slider, and the page's own text (`children`) beside it.
+ * slider across the page, and the page's own text (`children`) under it.
  */
 export default function DrifterTracks({
   children,
@@ -70,8 +73,10 @@ export default function DrifterTracks({
   }, [isLoading])
 
   return (
-    <div className="gap-4 lg:flex">
+    <ExplorerLayout
+      map={
       <ClientMapView
+        heightClassName={EXPLORER_MAP_HEIGHT}
         frame={sliderValue}
         timeDeltaMS={timeDeltaMS}
         onLoadData={() => setIsLoadingRender(false)}
@@ -82,11 +87,15 @@ export default function DrifterTracks({
         isPlaying={playbackSpeed !== 0}
         showAllLines={showAllLines}
         controls={
-          <MapPanel className="flex flex-col gap-2 p-4 pb-6">
+          // One row: the map keeps the space
+          <MapPanel className="flex flex-col gap-x-4 gap-y-2 px-3 py-2 lg:flex-row lg:items-center">
             <Skeleton loading={isLoading}>
-              <h3 className="text-lg font-semibold">
-                Time Slider: {times[sliderValue]}
-              </h3>
+              <strong
+                className="shrink-0 text-sm tabular-nums lg:w-44"
+                data-testid="time-label"
+              >
+                {times[sliderValue]}
+              </strong>
             </Skeleton>
             <TimeControls
               isLoading={isLoading}
@@ -102,7 +111,9 @@ export default function DrifterTracks({
           </MapPanel>
         }
       />
-      <div className="flex-1 gap-2">{children}</div>
-    </div>
+      }
+    >
+      {children}
+    </ExplorerLayout>
   )
 }

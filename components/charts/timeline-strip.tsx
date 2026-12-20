@@ -243,7 +243,10 @@ export default function TimelineStrip({
                   key={t.getTime()}
                   x={x(t)}
                   y={HEIGHT - 4}
-                  textAnchor="middle"
+                  // A label at either end is kept inside the strip
+                  textAnchor={
+                    x(t) < 14 ? "start" : x(t) > width - 14 ? "end" : "middle"
+                  }
                   className="fill-map-panel-foreground/65 text-[10px] tabular-nums"
                 >
                   {tickFormat(t)}

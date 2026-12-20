@@ -29,6 +29,7 @@ import { useTheme } from "next-themes"
 import { LuBox, LuCompass, LuType, LuWaves } from "react-icons/lu"
 import { RxEnterFullScreen, RxExitFullScreen } from "react-icons/rx"
 
+import type { Held } from "@/lib/ocean/held"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ModeToggle } from "@/components/theme-toggle"
@@ -43,10 +44,12 @@ import {
   SEA_FLOOR_MIN_M,
   WATER_TINT,
 } from "./bathymetry"
+import { fieldLayer, type FieldSpec } from "./field-layer"
 import { effectiveZoom, placeLabelLayers } from "./place-labels"
 import {
   ELEVATION_SOURCE,
   LOW_GROUND_Z,
+  reliefForZoom,
   TERRAIN_EXAGGERATION,
   TerrainTilesLayer,
 } from "./terrain"
@@ -87,7 +90,15 @@ const PICKING_RADIUS = 2
 /** At most this often is the hover re-picked while the pointer is still */
 const HOVER_REFRESH_MS = 250
 
-const MAP_VIEW = new MapView({ id: "map", repeat: false })
+/**
+ * deck.gl puts the far clipping plane just past the ground (z = 0). The sea
+ * floor lies below it, by more than the camera's own height once zoomed in,
+ * and was clipped away in the flat view: the page's background showed
+ * where the water should be. The far plane is pushed well past the deepest
+ * floor instead. (Depth precision near the ground depends on the near
+ * plane, not the far one, so this costs nothing there.)
+ */
+const MAP_VIEW = new MapView({ id: "map", repeat: false, farZMultiplier: 60 })
 
 /** Mask of the basemap's sea: the terrain is cut out along it */
 const SEA_MASK_ID = "sea-mask"
@@ -99,16 +110,20 @@ export const WATER_MASK_ID = "water-mask"
  * above it where the basemap has land.
  */
 const WATER_SURFACE_Z = LOW_GROUND_Z - 2
-const [TILES_WEST, TILES_SOUTH, TILES_EAST, TILES_NORTH] = BASEMAP_TILES.bounds
+const [, TILES_SOUTH, TILES_EAST, TILES_NORTH] = BASEMAP_TILES.bounds
 // Under the sea floor when that is drawn: what shows where a floor tile is
 // still loading, or where the tile set has none
 const WATER_BACKDROP_Z = SEA_FLOOR_MIN_M * TERRAIN_EXAGGERATION - 10
+// The flat sea reaches far past the tile set to the west, where there is
+// only ocean, so a wide map never runs out of water. (Past the other edges
+// the map's background shows: there is no telling land from sea there.)
+const FAR_WEST = -179
 const waterRectangle = (z: number) => [
   [
-    [TILES_WEST, TILES_SOUTH, z],
+    [FAR_WEST, TILES_SOUTH, z],
     [TILES_EAST, TILES_SOUTH, z],
     [TILES_EAST, TILES_NORTH, z],
-    [TILES_WEST, TILES_NORTH, z],
+    [FAR_WEST, TILES_NORTH, z],
   ],
 ]
 const WATER_SURFACE = waterRectangle(WATER_SURFACE_Z)
@@ -147,6 +162,12 @@ const TERRAIN_MATERIAL = {
   diffuse: 1,
   shininess: 0,
   specularColor: [0, 0, 0] as [number, number, number],
+}
+
+/** A field as it is passed between components: its arrays held (held.ts) */
+export type HeldFieldSpec = Omit<FieldSpec, "values" | "valuesNext"> & {
+  values: Held<Float32Array> | null
+  valuesNext?: Held<Float32Array> | null
 }
 
 export interface DeckMapRenderContext {
@@ -205,6 +226,13 @@ export interface DeckMapProps {
    * field that covers the water anyway.
    */
   bathymetry?: BathymetryMode
+  /**
+   * A field that belongs to the sea floor (bottom oxygen, say). Where the
+   * tile set has the floor and the reader has it switched on, the field is
+   * drawn on the floor's relief; otherwise flat on the water like any other
+   * field. Needs `bathymetry` on.
+   */
+  floorField?: HeldFieldSpec | null
   /**
    * Names of the water bodies on the map (see place-labels.ts), with the
    * button that hides them. On by default; `false` for a map that has no
@@ -298,6 +326,7 @@ function DeckMap({
   onViewStateChange,
   onViewportChange,
   bathymetry = "on",
+  floorField: heldFloorField,
   placeLabels = true,
   fullscreenScale = true,
   controls,
@@ -437,6 +466,38 @@ function DeckMap({
   }
 
   // ── layers ────────────────────────────────────────────────────────────────
+  const floorValues = heldFloorField?.values
+  const floorValuesNext = heldFloorField?.valuesNext
+  const floorGrid = heldFloorField?.grid
+  const floorScale = heldFloorField?.scale
+  const floorBlend = heldFloorField?.blend
+  const floorContour = heldFloorField?.contour
+  const floorNoValue = heldFloorField?.noValue
+  const floorField = useMemo(
+    (): FieldSpec | null =>
+      floorGrid && floorScale
+        ? {
+            grid: floorGrid,
+            scale: floorScale,
+            values: floorValues?.array ?? null,
+            valuesNext: floorValuesNext?.array ?? null,
+            blend: floorBlend,
+            contour: floorContour,
+            noValue: floorNoValue,
+          }
+        : null,
+    [
+      floorGrid,
+      floorScale,
+      floorValues,
+      floorValuesNext,
+      floorBlend,
+      floorContour,
+      floorNoValue,
+    ]
+  )
+  // How tall the land and the sea floor are drawn at this zoom
+  const relief = reliefForZoom(viewState.zoom)
   const terrain = useTerrainMode()
   const terrainMode = terrain.status
   // The sea floor: only where the tile set has it, the page wants it and
@@ -505,6 +566,8 @@ function DeckMap({
           MAX_BOUNDS.north,
         ],
         material: TERRAIN_MATERIAL,
+        floorField,
+        relief,
         seaFloor: {
           floorColor: isDark ? SEA_FLOOR_COLOR.dark : SEA_FLOOR_COLOR.light,
           waterColor: waterColor.map((c) =>
@@ -514,7 +577,7 @@ function DeckMap({
         },
         pickable: false,
       }),
-    [seaFloorTint, terrainMode, isDark, waterColor]
+    [seaFloorTint, terrainMode, isDark, waterColor, floorField, relief]
   )
 
   // See needsSharperCover in terrain.ts
@@ -538,11 +601,12 @@ function DeckMap({
         material: TERRAIN_MATERIAL,
         seaMaskId: SEA_MASK_ID,
         detailZoom,
+        relief,
         // Must be pickable: deck.gl's draped-layer picking cover otherwise
         // yields "Picked non-existent layer" errors on every hover.
         pickable: true,
       }),
-    [colors, terrainMode, detailZoom]
+    [colors, terrainMode, detailZoom, relief]
   )
 
   const zoomBucket = viewState.zoom >= 10
@@ -580,15 +644,33 @@ function DeckMap({
   )
 
   const context = { isDark, viewState }
+  // The floor's field, flat: all of it when there is no floor to draw it
+  // on. With a floor it goes under it, and shows only where a floor tile is
+  // missing or still loading; nothing is written to the depth buffer, so
+  // the floor and the land simply paint over it.
+  const flatFloorField =
+    floorField &&
+    fieldLayer({
+      ...floorField,
+      id: "floor-field-flat",
+      opacity: 0.92,
+      parameters: seaFloorLayer
+        ? { depthWriteEnabled: false, depthCompare: "always" }
+        : SEA_LEVEL_OVERLAY,
+    } as never)
   const allLayers = stackLayers({
     masks,
     base: [
       waterSurface,
+      ...(seaFloorLayer && flatFloorField ? [flatFloorField] : []),
       ...(seaFloorLayer ? [seaFloorLayer] : []),
       terrainLayer,
       ...basemap,
     ],
-    data: layers?.(context) ?? [],
+    data: [
+      ...(!seaFloorLayer && flatFloorField ? [flatFloorField] : []),
+      ...(layers?.(context) ?? []),
+    ],
     overlay: [...placeLayers, ...(overlayLayers?.(context) ?? [])],
     waterMaskId: hasWaterMasks ? WATER_MASK_ID : null,
   })

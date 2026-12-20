@@ -127,6 +127,8 @@ export interface DrifterMapProps {
   isPlaying?: boolean
   onLoadData?: () => void
   controls?: ReactNode
+  /** See DeckMap: min-h and max-h classes for the map */
+  heightClassName?: string
 }
 
 function DrifterMap({
@@ -140,6 +142,7 @@ function DrifterMap({
   isPlaying = false,
   onLoadData,
   controls,
+  heightClassName,
 }: DrifterMapProps) {
   const buffers = useDrifterBuffers(tracks)
   const { frames, frameCount, drifterCount } = buffers
@@ -402,6 +405,7 @@ function DrifterMap({
       hoverRefreshKey={safeFrame}
       onHoverRefresh={onHoverRefresh}
       controls={controls}
+      heightClassName={heightClassName}
       overlay={
         hovered && (
           <Tooltip x={hovered.x} y={hovered.y}>

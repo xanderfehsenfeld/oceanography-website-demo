@@ -12,14 +12,14 @@ import { PickingInfo, Viewport } from "@deck.gl/core"
 import { TripsLayer } from "@deck.gl/geo-layers"
 import { ScatterplotLayer } from "@deck.gl/layers"
 
-import { positionIndex, TrackBuffer } from "@/app/interactive/fetchData"
 import {
   buildTrailIndex,
   pathEndFrame,
-  projectToLayer,
   PROJECTION_ZOOM,
+  projectToLayer,
   queryDriftersAt,
 } from "@/app/interactive/drifters/_pathways/trailIndex"
+import { positionIndex, TrackBuffer } from "@/app/interactive/fetchData"
 
 import { pathwaysRadiusPx } from "../map-utils"
 import DeckMap, { SEA_LEVEL_OVERLAY } from "./deck-map"
@@ -216,7 +216,11 @@ export default function PathwaysMap({
   const elapsedFrames = Math.min(Math.floor(progress), totalFrames)
   useEffect(() => {
     const now = performance.now()
-    if (!isComplete && elapsedFrames > 0 && now - lastReport.current < REPORT_INTERVAL_MS)
+    if (
+      !isComplete &&
+      elapsedFrames > 0 &&
+      now - lastReport.current < REPORT_INTERVAL_MS
+    )
       return
     lastReport.current = now
     onSelectionChange?.(
@@ -243,7 +247,7 @@ export default function PathwaysMap({
   const pickAt = useCallback(
     (viewport: Viewport, x: number, y: number, restart: boolean) => {
       const next = pathwaysOriginAt(viewport, x, y)
-      setReticule(next)
+      // setReticule(next)
       if (next && restart) setOrigin(next)
     },
     []
@@ -254,7 +258,8 @@ export default function PathwaysMap({
       if (isInteractingRef.current || !info.viewport || info.x < 0) return
       const prev = originRef.current
       const moved =
-        !prev || Math.hypot(info.x - prev.x, info.y - prev.y) >= MOVE_THRESHOLD_PX
+        !prev ||
+        Math.hypot(info.x - prev.x, info.y - prev.y) >= MOVE_THRESHOLD_PX
       pickAt(info.viewport, info.x, info.y, moved)
     },
     [pickAt]
@@ -314,7 +319,10 @@ export default function PathwaysMap({
             parameters: SEA_LEVEL_OVERLAY,
             data: trails,
             getPosition: (d) => {
-              const i = Math.min(headFrame - startFrame, d.timestamps.length - 1)
+              const i = Math.min(
+                headFrame - startFrame,
+                d.timestamps.length - 1
+              )
               return [d.path[i * 2], d.path[i * 2 + 1]]
             },
             getRadius: HEAD_RADIUS_PX,

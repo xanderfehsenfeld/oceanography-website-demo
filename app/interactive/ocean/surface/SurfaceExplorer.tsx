@@ -1,15 +1,8 @@
 "use client"
 
-import {
-  ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import { hold } from "@/lib/ocean/held"
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTheme } from "next-themes"
-import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
 import { makeColorScale, sequential } from "@/lib/ocean/colormap"
 import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture"
@@ -22,14 +15,7 @@ import {
   type OceanGrid,
 } from "@/lib/ocean/grid"
 import type { Box, SurfaceManifest } from "@/lib/ocean/types"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Slider } from "@/components/ui/slider"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
 import TimeSeriesChart, {
@@ -37,14 +23,15 @@ import TimeSeriesChart, {
 } from "@/components/charts/time-series-chart"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientFieldMap from "@/components/map/client-field-map"
-import { MapPanel } from "@/components/map/map-panel"
 
+import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
-import PanelButton from "../_shared/PanelButton"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins"
+import TimeDock from "../_shared/TimeDock"
 import { useOcean } from "../_shared/useOcean"
-import { prefetchSurfaceDay, useSurfaceDay } from "./useSurfaceDay"
+import { useReducedMotion } from "../_shared/useReducedMotion"
+import { useSurfacePlayback } from "./useSurfacePlayback"
 import {
   SURFACE_VARIABLES,
   variableById,
@@ -54,9 +41,8 @@ import {
 const DAY_MS = 864e5
 /** Opens on a summer day in the Blob years, with the Columbia plume and upwelling visible. */
 const INITIAL_DATE = "2015-08-15"
-/** Shortest time a day stays on screen during playback (~12 days a second) */
-const PLAY_DELAY_MS = 80
-const PREFETCH_DAYS = 8
+/** The region whose average is the line in the time strip */
+const STRIP_REGION = "pugetsound"
 
 type Window = "all" | "year" | "season"
 
@@ -119,9 +105,8 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
     () => (Date.parse(INITIAL_DATE) - Date.UTC(2013, 0, 1)) / DAY_MS
   )
   const [playing, setPlaying] = useState(false)
-  const [stepDays, setStepDays] = useState(1)
   const [ranges, setRanges] = useState<Record<string, [number, number]>>({})
-  const [regionId, setRegionId] = useState("pugetsound")
+  const regionId = STRIP_REGION
   const [chartWindow, setChartWindow] = useState<Window>("year")
   // The visible area, for "fit colours to view". A ref: it changes on every
   // frame of a pan and nothing is drawn from it.
@@ -132,35 +117,33 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
     cell: Cell | null
   } | null>(null)
 
-  const { values, loadedKey, isLoading, error } = useSurfaceDay(variableId, day)
-  const shownDay = loadedKey ? Number(loadedKey.split("/")[1]) : day
+  // Paused: the full-resolution day. Playing: two fields and how far the
+  // map is between them; `day` follows the playhead.
+  const { values, valuesNext, blend, shownDay, isLoading, error } =
+    useSurfacePlayback({
+      variable: variableId,
+      day,
+      dayCount,
+      playing,
+      stepDays: 1,
+      setDay,
+      setPlaying,
+    })
+
+  // The days play when the page opens
+  const reducedMotion = useReducedMotion()
+  const autoplayed = useRef(false)
+  useEffect(() => {
+    if (autoplayed.current || !manifest || !values || reducedMotion) return
+    autoplayed.current = true
+    setPlaying(true)
+  }, [manifest, values, reducedMotion])
 
   const range = ranges[variableId] ?? variable.range
   const scale = useMemo(
     () => makeColorScale(sequential(variable.ramp), range, variable.transform),
     [variable, range]
   )
-
-  // Fetch around the day on screen once it has loaded: further ahead during
-  // playback, one step either way otherwise, so stepping feels instant.
-  useEffect(() => {
-    if (isLoading) return
-    const ahead = playing ? PREFETCH_DAYS : 1
-    for (let i = playing ? 1 : -1; i <= ahead; i++) {
-      const d = day + i * stepDays
-      if (i !== 0 && d >= 0 && d < dayCount) prefetchSurfaceDay(variableId, d)
-    }
-  }, [playing, isLoading, day, stepDays, dayCount, variableId])
-
-  // Playback: move on once the day on screen has loaded.
-  useEffect(() => {
-    if (!playing || isLoading) return
-    const id = setTimeout(() => {
-      if (day + stepDays >= dayCount) setPlaying(false)
-      else setDay(day + stepDays)
-    }, PLAY_DELAY_MS)
-    return () => clearTimeout(id)
-  }, [playing, isLoading, day, stepDays, dayCount])
 
   const hasData = useCallback(
     (cell: Cell) =>
@@ -246,294 +229,219 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
     setDayClamped(day + delta)
   }
 
-  return (
-    <div className={`gap-4 lg:flex ${PIN_COLOR_VARS}`}>
-      <ClientFieldMap
-        initialLat={47.4}
-        initialLong={-123.6}
-        zoom={7}
-        grid={grid}
-        values={values}
+  const hoverKnown = hoverValue !== null && hoverValue === hoverValue
+  const year = new Date(start + day * DAY_MS).getUTCFullYear()
+
+  const legend = (
+    <MapLegend wide title={`Surface ${variable.label.toLowerCase()}`}>
+      <ColorLegend
         scale={scale}
-        pins={pins.map((p) => ({
-          id: p.id,
-          lat: p.lat,
-          lng: p.lng,
-          label: String(p.slot + 1),
-          color: PIN_COLORS[mapIsDark ? "dark" : "light"][p.slot],
-        }))}
-        onMovePin={move}
-        regionBox={region?.box ?? null}
-        onHover={(at) =>
-          setHover(at && grid ? { ...at, cell: cellAt(at) } : null)
-        }
-        onClick={(at) => {
-          add(at.lat, at.lng)
-          if (grid) setHover({ ...at, cell: cellAt(at) })
-        }}
-        onViewChange={(view) => {
-          viewRef.current = view
-        }}
-        legend={
-          <MapLegend title={`Surface ${variable.label.toLowerCase()}`}>
-            <ColorLegend
-              scale={scale}
-              units={variable.units}
-              format={(v) => v.toFixed(range[1] - range[0] < 5 ? 1 : 0)}
-              marker={hoverValue}
-            />
-          </MapLegend>
-        }
-        controls={
-          <MapPanel
-            className="flex flex-col gap-2 p-3"
-            onPointerMove={(e) => e.stopPropagation()}
+        units={variable.units}
+        format={(v) => v.toFixed(range[1] - range[0] < 5 ? 1 : 0)}
+        marker={hoverValue}
+      />
+      <ToggleGroup
+        className="mt-1.5"
+        aria-label="Variable"
+        value={variableId}
+        onValueChange={setVariableId}
+      >
+        {SURFACE_VARIABLES.map((v) => (
+          <ToggleGroupItem key={v.id} value={v.id} title={v.label}>
+            {v.short}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <div className="mt-1 flex gap-2 text-[11px]">
+        <button
+          type="button"
+          className="cursor-pointer underline underline-offset-2 disabled:opacity-50"
+          disabled={!values || !grid}
+          onClick={() => {
+            const r =
+              values &&
+              grid &&
+              viewRef.current &&
+              percentileRange(values, grid, viewRef.current)
+            if (r) setRanges((prev) => ({ ...prev, [variableId]: r }))
+          }}
+        >
+          Fit colours to view
+        </button>
+        {ranges[variableId] && (
+          <button
+            type="button"
+            className="cursor-pointer underline underline-offset-2"
+            onClick={() =>
+              setRanges((prev) => {
+                const next = { ...prev }
+                delete next[variableId]
+                return next
+              })
+            }
           >
-            {/* Wraps on narrow screens, unlike Radix's SegmentedControl */}
-            <div
-              role="group"
-              aria-label="Variable"
-              className="flex flex-wrap gap-1"
+            Reset
+          </button>
+        )}
+      </div>
+    </MapLegend>
+  )
+
+  const controls = (
+    <TimeDock
+      label={
+        // The date is also how to jump to another year
+        <input
+          type="date"
+          aria-label="Date"
+          data-testid="shown-date"
+          className="h-7 w-full rounded border bg-transparent px-1 text-sm font-semibold"
+          min={isoDate(start)}
+          max={isoDate(start + (dayCount - 1) * DAY_MS)}
+          value={isoDate(start + shownDay * DAY_MS)}
+          onChange={(e) => {
+            const t = Date.parse(e.target.value + "T00:00:00Z")
+            if (Number.isFinite(t)) {
+              setPlaying(false)
+              setDayClamped((t - start) / DAY_MS)
+            }
+          }}
+        />
+      }
+      status={
+        error ? "Couldn't load this day" : isLoading ? "Loading…" : null
+      }
+      playing={playing}
+      onTogglePlay={() => setPlaying((p) => !p)}
+      onStep={(d) => step(d)}
+      unit="day"
+    >
+      <TimelineStrip
+        times={times}
+        values={regionSeries?.[regionId]}
+        range={yearRange}
+        selectedIndex={day}
+        onSelectIndex={(i) => {
+          setPlaying(false)
+          setDayClamped(i)
+        }}
+        seasons
+        label={`Day of ${year}, with the ${region?.label ?? "area"} average`}
+        formatValue={(v) => formatValue(variable, v)}
+        formatTime={longDate}
+      />
+    </TimeDock>
+  )
+
+  const panel = (
+    <section className="not-prose space-y-3" aria-label="Investigate">
+      <h3 className="text-lg font-semibold">Compare places</h3>
+      <PinList pins={pins} onRemove={remove} />
+      {pins.length > 0 && (
+        <div>
+          <div className="mb-1 flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-medium">
+              Daily {variable.label.toLowerCase()} ({variable.units})
+              {pinsLoading && " · loading pins…"}
+            </span>
+            <ToggleGroup
+              className="ml-auto"
+              value={chartWindow}
+              onValueChange={(v) => setChartWindow(v as Window)}
+              aria-label="Chart time span"
             >
-              {SURFACE_VARIABLES.map((v) => (
-                <PanelButton
-                  key={v.id}
-                  aria-pressed={v.id === variableId}
-                  title={v.label}
-                  onClick={() => setVariableId(v.id)}
-                  className={
-                    v.id === variableId
-                      ? "bg-map-panel-foreground! font-semibold text-map-panel! hover:bg-map-panel-foreground!"
-                      : ""
-                  }
-                >
-                  {v.short}
-                </PanelButton>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="date"
-                aria-label="Date"
-                className="h-7 rounded border bg-transparent px-1 text-sm"
-                min={isoDate(start)}
-                max={isoDate(start + (dayCount - 1) * DAY_MS)}
-                value={isoDate(start + day * DAY_MS)}
-                onChange={(e) => {
-                  const t = Date.parse(e.target.value + "T00:00:00Z")
-                  if (Number.isFinite(t)) {
-                    setPlaying(false)
-                    setDayClamped((t - start) / DAY_MS)
-                  }
-                }}
-              />
-              <span className="text-xs opacity-80" aria-live="off">
-                {isLoading
-                  ? "Loading…"
-                  : error
-                    ? "Couldn't load this day"
-                    : ""}
-              </span>
-              <div className="ml-auto flex items-center gap-1">
-                <PanelButton
-                  aria-label={`Back ${stepDays === 1 ? "a day" : "a week"}`}
-                  onClick={() => step(-stepDays)}
-                >
-                  <FaChevronLeft />
-                </PanelButton>
-                <PanelButton
-                  aria-label={playing ? "Pause" : "Play forward in time"}
-                  onClick={() => setPlaying((p) => !p)}
-                >
-                  {playing ? <FaPause /> : <FaPlay />}
-                </PanelButton>
-                <PanelButton
-                  aria-label={`Forward ${stepDays === 1 ? "a day" : "a week"}`}
-                  onClick={() => step(stepDays)}
-                >
-                  <FaChevronRight />
-                </PanelButton>
-                <div
-                  role="group"
-                  aria-label="Step size"
-                  className="ml-1 flex overflow-hidden rounded"
-                >
-                  {[
-                    { days: 1, label: "Day" },
-                    { days: 7, label: "Week" },
-                  ].map((option) => (
-                    <PanelButton
-                      key={option.days}
-                      aria-pressed={stepDays === option.days}
-                      onClick={() => setStepDays(option.days)}
-                      className={`rounded-none ${
-                        stepDays === option.days
-                          ? "bg-map-panel-foreground! font-semibold text-map-panel! hover:bg-map-panel-foreground!"
-                          : ""
-                      }`}
-                    >
-                      {option.label}
-                    </PanelButton>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <TimelineStrip
+              <ToggleGroupItem value="season">3 months</ToggleGroupItem>
+              <ToggleGroupItem value="year">Year</ToggleGroupItem>
+              <ToggleGroupItem value="all">2013–2024</ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+          <Skeleton loading={!manifest}>
+            <TimeSeriesChart
               times={times}
-              values={regionSeries?.[regionId]}
-              range={yearRange}
+              series={chartSeries}
+              range={chartRange}
               selectedIndex={day}
               onSelectIndex={(i) => {
                 setPlaying(false)
                 setDayClamped(i)
               }}
-              seasons
-              label={`Day of ${new Date(start + day * DAY_MS).getUTCFullYear()}, with the ${region?.label ?? "area"} average`}
-              formatValue={(v) => formatValue(variable, v)}
+              formatValue={(x) => x.toFixed(Math.min(variable.digits, 1))}
               formatTime={longDate}
+              height={220}
+              label={`Daily ${variable.label.toLowerCase()} in ${variable.units}`}
+              csvName={`surface-${variableId}-daily`}
             />
-            <div className="flex items-center gap-2 text-[11px] opacity-80">
-              <span className="tabular-nums">
-                {isoDate(start).slice(0, 4)}
-              </span>
-              <Slider
-                className="flex-1"
-                min={0}
-                max={dayCount - 1}
-                step={1}
-                value={[day]}
-                thumbs={[{ "aria-label": "Day, across all years" }]}
-                onValueChange={([v]) => {
-                  setPlaying(false)
-                  setDay(v)
-                }}
-              />
-              <span className="tabular-nums">
-                {isoDate(start + (dayCount - 1) * DAY_MS).slice(0, 4)}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="mr-auto text-xs opacity-80">
-                Line: {region?.label ?? "area"} average, this year
-              </span>
-              <PanelButton
-                disabled={!values || !grid}
-                onClick={() => {
-                  const r =
-                    values &&
-                    grid &&
-                    viewRef.current &&
-                    percentileRange(values, grid, viewRef.current)
-                  if (r) setRanges((prev) => ({ ...prev, [variableId]: r }))
-                }}
-              >
-                Fit colours to view
-              </PanelButton>
-              {ranges[variableId] && (
-                <PanelButton
-                  className="bg-transparent underline"
-                  onClick={() =>
-                    setRanges((prev) => {
-                      const next = { ...prev }
-                      delete next[variableId]
-                      return next
-                    })
-                  }
-                >
-                  Reset colours
-                </PanelButton>
-              )}
-            </div>
-            <p
-              className="min-h-[2.5em] text-xs tabular-nums"
-              data-testid="readout"
-            >
-              <strong data-testid="shown-date">
-                {longDate(start + shownDay * DAY_MS)}
-              </strong>
-              {" · "}
-              {hover && hoverValue !== null && hoverValue === hoverValue ? (
-                <>
-                  {formatLatLng(hover.lat, hover.lng)}:{" "}
-                  <strong>{formatValue(variable, hoverValue)}</strong>
-                </>
-              ) : hover ? (
-                <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
-              ) : (
-                <>Hover over the water to read values.</>
-              )}
-            </p>
-          </MapPanel>
-        }
-      />
+          </Skeleton>
+          <p className="mt-1 text-xs text-[#666666] dark:text-[#9c9c9c]">
+            Dashed: the {region?.label ?? "area"} average, also the line in
+            the strip on the map. Pin values are averages over the block of 8
+            × 8 model cells around the pin (about 4 km across in Puget Sound,
+            larger offshore); the map shows every cell.
+          </p>
+        </div>
+      )}
+    </section>
+  )
 
-      <div className="flex-1 gap-2">
-        <section className="not-prose mb-6 space-y-3" aria-label="Investigate">
-          <h3 className="text-lg font-semibold">Investigate</h3>
-
-          <label className="flex flex-wrap items-center gap-2 text-sm">
-            Area average:
-            <Select value={regionId} onValueChange={setRegionId}>
-              <SelectTrigger aria-label="Area to average" />
-              <SelectContent>
-                {grid?.regions.map((r) => (
-                  <SelectItem key={r.id} value={r.id}>
-                    {r.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </label>
-
-          <PinList pins={pins} onRemove={remove} />
-
-          <div>
-            <div className="mb-1 flex flex-wrap items-center gap-2 text-sm">
-              <span className="font-medium">
-                Daily {variable.label.toLowerCase()} ({variable.units})
-                {pinsLoading && " · loading pins…"}
-              </span>
-              <ToggleGroup
-                className="ml-auto"
-                value={chartWindow}
-                onValueChange={(v) => setChartWindow(v as Window)}
-                aria-label="Chart time span"
-              >
-                <ToggleGroupItem value="season">
-                  3 months
-                </ToggleGroupItem>
-                <ToggleGroupItem value="year">Year</ToggleGroupItem>
-                <ToggleGroupItem value="all">
-                  2013–2024
-                </ToggleGroupItem>
-              </ToggleGroup>
-            </div>
-            <Skeleton loading={!manifest}>
-              <TimeSeriesChart
-                times={times}
-                series={chartSeries}
-                range={chartRange}
-                selectedIndex={day}
-                onSelectIndex={(i) => {
-                  setPlaying(false)
-                  setDayClamped(i)
-                }}
-                formatValue={(x) => x.toFixed(Math.min(variable.digits, 1))}
-                formatTime={longDate}
-                height={220}
-                label={`Daily ${variable.label.toLowerCase()} in ${variable.units}`}
-                csvName={`surface-${variableId}-daily`}
-              />
-            </Skeleton>
-            <p className="mt-1 text-xs text-[#666666] dark:text-[#9c9c9c]">
-              Pin values are averages over the block of 8 × 8 model cells around
-              the pin (about 4 km across in Puget Sound, larger offshore); the
-              map shows every cell.
-            </p>
-          </div>
-        </section>
-        {children}
-      </div>
-    </div>
+  return (
+    <ExplorerLayout
+      className={PIN_COLOR_VARS}
+      panel={panel}
+      map={
+        <ClientFieldMap
+          initialLat={47.4}
+          initialLong={-123.6}
+          zoom={7}
+          heightClassName={EXPLORER_MAP_HEIGHT}
+          grid={grid}
+          values={hold(values)}
+          valuesNext={hold(valuesNext)}
+          blend={blend}
+          scale={scale}
+          pins={pins.map((p) => ({
+            id: p.id,
+            lat: p.lat,
+            lng: p.lng,
+            label: String(p.slot + 1),
+            color: PIN_COLORS[mapIsDark ? "dark" : "light"][p.slot],
+          }))}
+          onMovePin={move}
+          regionBox={null}
+          onHover={(at) =>
+            setHover(at && grid ? { ...at, cell: cellAt(at) } : null)
+          }
+          onClick={(at) => {
+            add(at.lat, at.lng)
+            if (grid) setHover({ ...at, cell: cellAt(at) })
+          }}
+          onViewChange={(view) => {
+            viewRef.current = view
+          }}
+          legend={legend}
+          readout={
+            hover && hoverKnown
+              ? {
+                  lat: hover.lat,
+                  lng: hover.lng,
+                  content: (
+                    <>
+                      <strong>{formatValue(variable, hoverValue)}</strong>
+                      <br />
+                      {longDate(start + shownDay * DAY_MS)}
+                      <br />
+                      <span className="opacity-75">
+                        {formatLatLng(hover.lat, hover.lng)}
+                      </span>
+                    </>
+                  ),
+                }
+              : null
+          }
+          controls={controls}
+        />
+      }
+    >
+      {children}
+    </ExplorerLayout>
   )
 }

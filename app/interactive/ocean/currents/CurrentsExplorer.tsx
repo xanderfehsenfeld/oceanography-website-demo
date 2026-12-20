@@ -8,8 +8,8 @@ import {
   useRef,
   useState,
 } from "react"
+import { hold } from "@/lib/ocean/held"
 import { useTheme } from "next-themes"
-import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
 import { lineRamp, makeColorScale, sequential } from "@/lib/ocean/colormap"
 import {
@@ -38,20 +38,18 @@ import ColorLegend from "@/components/charts/color-legend"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientCurrentsMap from "@/components/map/client-currents-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
-import { MapPanel } from "@/components/map/map-panel"
-import type { ParticleStats } from "@/components/map/deck/particle-layer"
 
+import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
-import PanelButton from "../_shared/PanelButton"
+import TimeDock from "../_shared/TimeDock"
 import { useMonthClock } from "../_shared/useMonthClock"
 import { monthLabel, useOcean } from "../_shared/useOcean"
+import { useReducedMotion } from "../_shared/useReducedMotion"
 import { monthIndex, monthKey } from "../hypoxia/months"
 import { useCurrentsYears } from "./useCurrentsYears"
-import { useReducedMotion } from "./useReducedMotion"
 
 const MODES = ["month", "typical"] as const
 type Mode = (typeof MODES)[number]
-const MOTIONS = ["auto", "on", "off"] as const
 
 const URL_STATE = {
   month: text("t", /^\d{4}-\d{2}$/),
@@ -59,8 +57,6 @@ const URL_STATE = {
   mode: oneOf("mode", MODES, "month"),
   /** speed as a coloured field under the particles */
   backdrop: oneOf("bg", ["off", "speed"] as const, "off"),
-  /** particles or fixed arrows; "auto" follows the system's reduce-motion setting */
-  motion: oneOf("motion", MOTIONS, "auto"),
   /** lat, lng, zoom */
   camera: mapCamera("c"),
 }
@@ -68,6 +64,7 @@ const URL_STATE = {
 // A summer month: the southward shelf current, the Columbia plume carried
 // south-west and the outflow from the Strait of Juan de Fuca are all there
 const DEFAULT_MONTH = "2021-07"
+// The shelf from the Columbia to Vancouver Island across a wide map
 const DEFAULT_CAMERA = [47.4, -124.6, 7.4]
 /** m/s; 99% of monthly-mean surface speeds are below 0.52 */
 const SPEED_RANGE: [number, number] = [0, 0.5]
@@ -109,7 +106,8 @@ function cached<K, V>(cache: Map<K, V>, key: K, make: () => V): V {
 export default function CurrentsExplorer({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
-  const systemReducedMotion = useReducedMotion()
+  // Fixed arrows instead of moving lines, and no playing on arrival
+  const reduceMotion = useReducedMotion()
 
   const { values: url, set, record, ready } = useUrlState(URL_STATE)
 
@@ -145,11 +143,15 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
     (m: number) => setMonth(Math.min(monthCount - 1, year * 12 + m)),
     [setMonth, monthCount, year]
   )
+  // Set once the first month is on the map: see `autoplay` below
+  const [started, setStarted] = useState(false)
   const clock = useMonthClock({
     month: typical ? month % 12 : month,
     monthCount: typical ? 12 : monthCount,
     monthMs: MONTH_MS,
     onChange: typical ? setCalendarMonth : setMonth,
+    // On arrival the months play, unless the link names one
+    autoplay: ready && !url.month && !reduceMotion && started,
   })
   const { playing, shownMonth, baseMonth, goTo } = clock
 
@@ -208,10 +210,9 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
   const frameNext = playing && baseMonth < last ? packedFor(baseMonth + 1) : null
   const blend = frameNext ? clock.blend : 0
   const shownFrame = frameFor(shownMonth)
+  if (frame && !started) setStarted(true)
 
   const showBackdrop = url.backdrop === "speed"
-  const reduceMotion =
-    url.motion === "off" || (url.motion === "auto" && systemReducedMotion)
 
   // Over the bare map the lines are coloured by speed. Over the coloured
   // field the field carries the speed, and the lines are plain and fainter.
@@ -235,8 +236,8 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
     () =>
       showBackdrop
         ? {
-            values: speedFor(baseMonth),
-            valuesNext: frameNext ? speedFor(baseMonth + 1) : null,
+            values: hold(speedFor(baseMonth)),
+            valuesNext: frameNext ? hold(speedFor(baseMonth + 1)) : null,
             scale: fieldScale,
           }
         : null,
@@ -289,24 +290,11 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
   const timeLabel = typical
     ? `a typical ${LONG_MONTHS[shownMonth]}`
     : monthLabel(startYear, shownMonth)
-  const loadedYears = years.filter(Boolean).length
   const missing = manifestError || gridError
   const isLoading = !grid || !frame
   const waitingForYear =
     !typical && !missing && !!manifest && !frameFor(shownMonth)
-
-  // Particle counts and frame times go straight to the page's markup: they
-  // change every second and nothing in React depends on them
-  const statsRef = useRef<HTMLSpanElement>(null)
-  const onParticleStats = useCallback((s: ParticleStats) => {
-    const el = statsRef.current
-    if (!el) return
-    el.dataset.count = String(s.count)
-    el.dataset.target = String(s.target)
-    el.dataset.frameMs = s.frameMs.toFixed(2)
-    el.dataset.cpuMs = s.cpuMs.toFixed(3)
-    el.textContent = `${s.count.toLocaleString("en-US")} particles`
-  }, [])
+  const climatologyYears = manifest?.climatology?.years ?? 11
 
   // Built with useMemo so that playback, which re-renders this component on
   // every frame to move the blend, doesn't re-render them until something
@@ -321,24 +309,11 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
           format={(v) => (v * 100).toFixed(0)}
           marker={hoverFlow?.speed}
         />
-        <div className="mt-1 text-[11px] opacity-80" data-testid="legend-note">
-          {reduceMotion
-            ? "Arrows point the way the water moves; longer is faster."
-            : "Lines move with the water; faster water moves faster."}{" "}
-          Monthly mean, tides averaged out.
-        </div>
-      </MapLegend>
-    ),
-    [showBackdrop, fieldScale, lineScale, hoverFlow?.speed, reduceMotion]
-  )
-
-  const controls = useMemo(
-    () => (
-      <MapPanel
-        className="flex flex-col gap-2 p-3"
-        onPointerMove={(e) => e.stopPropagation()}
-      >
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div
+          className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px]"
+          // The map under the card must not read this as hovering the water
+          onPointerMove={(e) => e.stopPropagation()}
+        >
           <ToggleGroup
             value={typical ? "typical" : "month"}
             aria-label="Which months"
@@ -349,14 +324,10 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
               set({ mode: v as Mode })
             }}
           >
-            <ToggleGroupItem value="month">
-              This month
-            </ToggleGroupItem>
-            <ToggleGroupItem value="typical">
-              Typical month
-            </ToggleGroupItem>
+            <ToggleGroupItem value="month">This month</ToggleGroupItem>
+            <ToggleGroupItem value="typical">Typical month</ToggleGroupItem>
           </ToggleGroup>
-          <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+          <label className="flex cursor-pointer items-center gap-1.5">
             <input
               type="checkbox"
               checked={showBackdrop}
@@ -366,57 +337,49 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
             />
             Colour the water by speed
           </label>
-          <label className="flex cursor-pointer items-center gap-1.5 text-xs">
-            <input
-              type="checkbox"
-              checked={!reduceMotion}
-              onChange={(e) => set({ motion: e.target.checked ? "on" : "off" })}
-            />
-            Animate
-          </label>
-          <div className="ml-auto flex items-center gap-1">
-            <PanelButton
-              aria-label="Previous month"
-              onClick={() => goTo(shownMonth - 1)}
-            >
-              <FaChevronLeft />
-            </PanelButton>
-            <PanelButton
-              aria-label={playing ? "Pause" : "Play through the months"}
-              onClick={clock.toggle}
-            >
-              {playing ? <FaPause /> : <FaPlay />}
-            </PanelButton>
-            <PanelButton
-              aria-label="Next month"
-              onClick={() => goTo(shownMonth + 1)}
-            >
-              <FaChevronRight />
-            </PanelButton>
-          </div>
         </div>
-        <div className="flex items-baseline justify-between gap-2">
+        <div className="mt-1 text-[11px] opacity-80" data-testid="legend-note">
+          Monthly mean: the tides are averaged out.
+        </div>
+      </MapLegend>
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- clock.toggle changes only with what is listed
+    [
+      showBackdrop,
+      fieldScale,
+      lineScale,
+      hoverFlow?.speed,
+      typical,
+      playing,
+      shownMonth,
+      set,
+    ]
+  )
+
+  const controls = useMemo(
+    () => (
+      <TimeDock
+        label={
           <Skeleton loading={isLoading && !missing}>
-            <strong className="text-sm" data-testid="month-label">
-              {typical
-                ? `${LONG_MONTHS[shownMonth]}, average of ${manifest?.climatology?.years ?? 11} years`
-                : monthLabel(startYear, shownMonth)}
-            </strong>
+            {typical
+              ? LONG_MONTHS[shownMonth]
+              : monthLabel(startYear, shownMonth)}
           </Skeleton>
-          <span className="text-xs opacity-80" data-testid="load-status">
-            {missing
-              ? "No current data"
-              : waitingForYear
-                ? `Loading ${startYear + Math.floor(shownMonth / 12)}…`
-                : "Monthly mean current at the sea surface"}
-            {!reduceMotion && !missing && (
-              <>
-                {" · "}
-                <span ref={statsRef} data-testid="particle-stats" />
-              </>
-            )}
-          </span>
-        </div>
+        }
+        status={
+          missing
+            ? "No current data"
+            : waitingForYear
+              ? `Loading ${startYear + Math.floor(shownMonth / 12)}…`
+              : typical
+                ? `Average of ${climatologyYears} years`
+                : null
+        }
+        playing={playing}
+        onTogglePlay={clock.toggle}
+        onStep={(d) => goTo(shownMonth + d)}
+        unit="month"
+      >
         <TimelineStrip
           times={times}
           values={meanSpeed}
@@ -432,53 +395,51 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
               : monthLabel(d.getUTCFullYear(), d.getUTCMonth())
           }}
         />
-        <p className="min-h-[2.5em] text-xs tabular-nums" data-testid="readout">
-          {hover && hoverFlow ? (
-            <>
-              {formatLatLng(hover.lat, hover.lng)}:{" "}
-              <strong>{fmtSpeed(hoverFlow.speed)}</strong>
-              {hoverFlow.speed > 0 && (
-                <>
-                  {" "}
-                  towards{" "}
-                  <strong>{compassPoint(hoverFlow.bearing)}</strong> (
-                  {Math.round(hoverFlow.bearing)}°)
-                </>
-              )}
-              , mean for {timeLabel}
-            </>
-          ) : hover ? (
-            <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
-          ) : (
-            <>
-              Hover over the water to read the speed and direction. Line:
-              mean surface speed over the whole map.
-            </>
-          )}
-        </p>
-      </MapPanel>
+      </TimeDock>
     ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- clock.toggle and the other handlers change only with what is listed
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- clock.toggle changes only with what is listed
     [
       typical,
-      showBackdrop,
-      reduceMotion,
       shownMonth,
       playing,
       isLoading,
       missing,
       waitingForYear,
+      climatologyYears,
       times,
       meanSpeed,
-      hover,
-      hoverFlow,
-      timeLabel,
       startYear,
-      manifest,
       goTo,
-      set,
     ]
   )
+
+  const readout = useMemo(() => {
+    if (!hover) return null
+    return {
+      lat: hover.lat,
+      lng: hover.lng,
+      content: hoverFlow ? (
+        <>
+          <strong>{fmtSpeed(hoverFlow.speed)}</strong>
+          {hoverFlow.speed > 0 && (
+            <>
+              {" "}
+              towards <strong>{compassPoint(hoverFlow.bearing)}</strong> (
+              {Math.round(hoverFlow.bearing)}°)
+            </>
+          )}
+          <br />
+          Mean for {timeLabel}
+          <br />
+          <span className="opacity-75">
+            {formatLatLng(hover.lat, hover.lng)}
+          </span>
+        </>
+      ) : (
+        <>No ocean data here</>
+      ),
+    }
+  }, [hover, hoverFlow, timeLabel])
 
   const [sparse] = useState(
     () =>
@@ -512,51 +473,42 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
           )}
         </p>
       )}
-      <div className="gap-4 lg:flex">
-        {/* The camera in the link is only read when the map is created */}
-        {ready ? (
-          <ClientCurrentsMap
-            initialLat={camera[0]}
-            initialLong={camera[1]}
-            zoom={camera[2]}
-            grid={grid}
-            frame={frame}
-            frameNext={frameNext}
-            blend={blend}
-            maxComponent={manifest?.encoding.max ?? 1}
-            scale={lineScale}
-            backdrop={backdrop}
-            arrows={arrows}
-            sparse={sparse}
-            onHover={setHover}
-            onCameraChange={({ lat, lng, zoom }) => {
-              const moved = [lat, lng, zoom].some(
-                (v, i) => Math.abs(v - DEFAULT_CAMERA[i]) > 1e-3
-              )
-              record({ camera: moved ? [lat, lng, zoom] : null })
-            }}
-            onParticleStats={onParticleStats}
-            legend={legend}
-            controls={controls}
-          />
-        ) : (
-          <ClientMapViewLoadingSkeleton />
-        )}
-
-        <div className="flex-1 gap-2">
-          <p
-            className="not-prose mb-4 text-sm text-[#666666] dark:text-[#9c9c9c]"
-            data-testid="load-progress"
-          >
-            {missing
-              ? null
-              : loadedYears < (manifest?.files.length ?? 0) && preloadAll
-                ? `Loading the other years in the background: ${loadedYears} of ${manifest?.files.length} ready.`
-                : null}
-          </p>
-          {children}
-        </div>
-      </div>
+      <ExplorerLayout
+        map={
+          // The camera in the link is only read when the map is created
+          ready ? (
+            <ClientCurrentsMap
+              initialLat={camera[0]}
+              initialLong={camera[1]}
+              zoom={camera[2]}
+              heightClassName={EXPLORER_MAP_HEIGHT}
+              grid={grid}
+              frame={hold(frame)}
+              frameNext={hold(frameNext)}
+              blend={blend}
+              maxComponent={manifest?.encoding.max ?? 1}
+              scale={lineScale}
+              backdrop={backdrop}
+              arrows={arrows}
+              sparse={sparse}
+              onHover={setHover}
+              onCameraChange={({ lat, lng, zoom }) => {
+                const moved = [lat, lng, zoom].some(
+                  (v, i) => Math.abs(v - DEFAULT_CAMERA[i]) > 1e-3
+                )
+                record({ camera: moved ? [lat, lng, zoom] : null })
+              }}
+              legend={legend}
+              readout={readout}
+              controls={controls}
+            />
+          ) : (
+            <ClientMapViewLoadingSkeleton />
+          )
+        }
+      >
+        {children}
+      </ExplorerLayout>
     </>
   )
 }

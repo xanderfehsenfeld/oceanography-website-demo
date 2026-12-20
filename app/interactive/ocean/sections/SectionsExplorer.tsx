@@ -2,7 +2,6 @@
 
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 import dynamic from "next/dynamic"
-import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
 import {
   divergingBlueRed,
@@ -21,18 +20,19 @@ import {
   SelectTrigger,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
 import SectionPlot, { type SectionHover } from "@/components/charts/section-plot"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
-import { MapPanel } from "@/components/map/map-panel"
 
-import PanelButton from "../_shared/PanelButton"
+import ExplorerLayout from "../_shared/ExplorerLayout"
+import TimeDock from "../_shared/TimeDock"
 import { useMonthClock } from "../_shared/useMonthClock"
 import { monthLabel, signed, useOcean } from "../_shared/useOcean"
+import { useReducedMotion } from "../_shared/useReducedMotion"
 import BiasNote from "../hypoxia/BiasNote"
 import { monthIndex, monthKey } from "../hypoxia/months"
-import { MAP_HEIGHT } from "./mapHeight"
 
 // deck.gl needs WebGL, so the map only renders in the browser
 const SectionMap = dynamic(() => import("./SectionMap"), {
@@ -64,8 +64,6 @@ const URL_STATE = {
   month: text("t", /^\d{4}-\d{2}$/),
   mode: oneOf("mode", MODES, "month"),
   flow: oneOf("flow", ["on", "off"] as const, "on"),
-  /** depth axis; "auto" stretches it only where the sea floor is very deep */
-  depth: oneOf("z", ["auto", "even", "stretched"] as const, "auto"),
   /** lat, lng, zoom */
   camera: mapCamera("c"),
 }
@@ -77,7 +75,10 @@ const DEFAULT_MONTH = "2021-08"
 const MONTH_MS = 600
 /** Slower mean flow than this (m/s) is treated as no flow either way */
 const STILL = 0.01
-/** Sea floors deeper than this get the stretched depth axis by default */
+/**
+ * Lines whose sea floor is deeper than this get a square-root depth axis,
+ * which gives the top of the water column more room
+ */
 const STRETCH_BELOW_M = 400
 const MONTH_NAMES = Array.from({ length: 12 }, (_, m) =>
   new Date(Date.UTC(2001, m, 1)).toLocaleDateString("en-US", {
@@ -87,25 +88,17 @@ const MONTH_NAMES = Array.from({ length: 12 }, (_, m) =>
 )
 
 /**
- * Where to put the camera so the lines sit in the part of the map the
- * docked panel leaves free: all three lines, centred above the panel.
+ * Where to put the camera (lat, lng, site zoom) so all three lines, which
+ * run from 46.5 to 48.5 N, sit between the card at the top of the map and
+ * the map's credits and the time controls at its bottom. (7 is as far out
+ * as the map zooms.)
  */
-function defaultCamera(): number[] {
-  const zoom = 7
-  const phone = window.innerWidth < 640
-  const mapHeight = phone
-    ? MAP_HEIGHT.phone
-    : Math.max(window.innerHeight * MAP_HEIGHT.windowShare, MAP_HEIGHT.min)
-  // the panel and the attribution line above it, measured
-  const dock = Math.min(phone ? 705 : 520, mapHeight - 200)
-  // pixels per degree of latitude near 47.5 N at this zoom; the lines run
-  // from 46.5 to 48.5 N
-  const pxPerDegree = ((256 * 2 ** zoom) / 360) * 1.48
-  return [47.5 - dock / 2 / pxPerDegree, -123.65, zoom]
-}
+const defaultCamera = (): number[] =>
+  window.innerWidth < 640 ? [47.05, -123.68, 7] : [47, -123.4, 7]
 
 export default function SectionsExplorer({ children }: { children: ReactNode }) {
   const { values: url, set, record, ready } = useUrlState(URL_STATE)
+  const reducedMotion = useReducedMotion()
 
   const { data: manifest, error: manifestError } = useOcean<SectionsManifest>([
     "ocean",
@@ -152,7 +145,14 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
     [set, startYear]
   )
   const { playing, shownMonth, baseMonth, blend, goTo, toggle } = useMonthClock(
-    { month, monthCount, monthMs: MONTH_MS, onChange: onMonth }
+    {
+      month,
+      monthCount,
+      monthMs: MONTH_MS,
+      onChange: onMonth,
+      // On arrival the months play, unless the link names one
+      autoplay: ready && !url.month && !reducedMotion && !!values,
+    }
   )
 
   // ------------------------------------------------------------- frames
@@ -229,10 +229,7 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
     [mode, config.digits, units]
   )
 
-  const stretch =
-    url.depth === "auto"
-      ? !!section && Math.max(...section.seabed) > STRETCH_BELOW_M
-      : url.depth === "stretched"
+  const stretch = !!section && Math.max(...section.seabed) > STRETCH_BELOW_M
 
   // ------------------------------------------------------------- series
 
@@ -306,202 +303,62 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
 
   // ------------------------------------------------------------- panels
 
-  // The colour bar sits in the panel with the section it explains, not over
-  // the map, whose free part is small
-  const legend = useMemo(
+  // Which line: a card on the map, where the lines are
+  const chooser = useMemo(
     () => (
+      // As wide as the longest line's name, so not the fixed-width MapLegend
       <div
-        className="flex flex-wrap items-start justify-end gap-x-4 gap-y-1 text-xs"
-        data-testid="section-legend"
+        className="map-surface max-w-full rounded border px-2.5 py-1.5 shadow"
+        data-testid="section-chooser"
+        onPointerMove={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start gap-2">
-          <span className="font-semibold">
-            {info?.label ?? "Loading…"}
-            {mode === "anomaly" ? ", difference from average" : ""}
-          </span>
-          <ColorLegend
-            className="w-40!"
-            scale={scale}
-            units={units}
-            format={(v) =>
-              mode === "anomaly" ? signed(v, 1) : v.toFixed(v % 1 ? 1 : 0)
-            }
-            marker={hoverValue}
-          />
-        </div>
-        {showFlow && (
-          <div
-            className="flex max-w-[15rem] items-start gap-1.5 text-[11px] leading-snug"
-            data-testid="flow-key"
+        <div className="mb-1 text-xs font-semibold">Section line</div>
+        <div className="flex">
+          <Select
+            value={section?.id ?? ""}
+            onValueChange={(id) => set({ section: id })}
           >
-            <span
-              aria-hidden
-              className="mt-0.5 inline-block h-3 w-5 shrink-0 rounded-[2px] outline outline-1 outline-map-panel-foreground/60"
-              style={{
-                background: `repeating-linear-gradient(135deg, ${scale.interpolate(0.55)} 0 4px, #fff 4px 5px)`,
-              }}
+            <SelectTrigger
+              aria-label="Section line"
+              className="max-w-full min-w-0 [&>span]:truncate"
             />
-            Hatched: mean flow toward the ocean, faster than 1 cm/s
-          </div>
-        )}
-        {variable === "oxygen" && (
-          <div className="max-w-[13rem] [&>p]:mt-0">
-            <BiasNote short />
-          </div>
-        )}
+            <SelectContent>
+              {manifest?.sections.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {s.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
     ),
-    [info?.label, mode, scale, units, hoverValue, showFlow, variable]
+    [section?.id, manifest, set]
   )
 
-  const pressed =
-    "bg-map-panel-foreground! font-semibold text-map-panel! hover:bg-map-panel-foreground!"
-  const controls = (
-    <MapPanel
-      className="flex flex-col gap-2 p-3"
-      onPointerMove={(e) => e.stopPropagation()}
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Select
-          value={section?.id ?? ""}
-          onValueChange={(id) => set({ section: id })}
-        >
-          <SelectTrigger aria-label="Section line" />
-          <SelectContent>
-            {manifest?.sections.map((s) => (
-              <SelectItem key={s.id} value={s.id}>
-                {s.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <div role="group" aria-label="Variable" className="flex gap-1">
-          {VARIABLES.map((v) => (
-            <PanelButton
-              key={v.id}
-              aria-pressed={v.id === variable}
-              title={manifest?.variables[v.id].label}
-              onClick={() => set({ variable: v.id })}
-              className={v.id === variable ? pressed : ""}
-            >
-              {v.short}
-            </PanelButton>
-          ))}
-        </div>
-        <div role="group" aria-label="What to show" className="flex gap-1">
-          {(
-            [
-              ["month", "This month"],
-              ["average", `Average ${MONTH_NAMES[shownMonth % 12].slice(0, 3)}`],
-              ["anomaly", "Difference"],
-            ] as const
-          ).map(([id, name]) => (
-            <PanelButton
-              key={id}
-              aria-pressed={id === mode}
-              title={
-                id === "month"
-                  ? "The monthly mean for this month of this year"
-                  : id === "average"
-                    ? "The mean of this calendar month over all the years"
-                    : "This month minus the average for its calendar month"
-              }
-              disabled={id !== "month" && !!manifest && !hasClimatology}
-              onClick={() => set({ mode: id })}
-              className={id === mode ? pressed : ""}
-            >
-              {name}
-            </PanelButton>
-          ))}
-        </div>
-        <div className="flex gap-1">
-          <PanelButton
-            aria-pressed={showFlow}
-            title="Hatch the water whose monthly mean flow is toward the ocean"
-            onClick={() => set({ flow: showFlow ? "off" : "on" })}
-            className={showFlow ? pressed : ""}
-          >
-            Flow
-          </PanelButton>
-          <PanelButton
-            aria-pressed={stretch}
-            title="Stretch the depth axis near the surface (square-root scale)"
-            onClick={() => set({ depth: stretch ? "even" : "stretched" })}
-            className={stretch ? pressed : ""}
-          >
-            Stretch depth
-          </PanelButton>
-        </div>
-        <div className="ml-auto flex items-center gap-1">
-          <PanelButton
-            aria-label="Previous month"
-            onClick={() => goTo(shownMonth - 1)}
-          >
-            <FaChevronLeft />
-          </PanelButton>
-          <PanelButton
-            aria-label={playing ? "Pause" : "Play through the months"}
-            onClick={toggle}
-          >
-            {playing ? <FaPause /> : <FaPlay />}
-          </PanelButton>
-          <PanelButton
-            aria-label="Next month"
-            onClick={() => goTo(shownMonth + 1)}
-          >
-            <FaChevronRight />
-          </PanelButton>
-        </div>
-      </div>
-
-      <div className="relative">
-        <SectionPlot
-          km={section?.km ?? []}
-          seabed={section?.seabed ?? []}
-          depths={depths && depths.length === size ? depths : null}
-          layers={layers}
-          values={field}
-          valuesNext={fieldNext}
-          blend={blend}
-          flow={flow}
-          flowNext={flowNext}
-          flowThreshold={STILL}
-          scale={scale}
-          places={section?.places ?? []}
-          stretch={stretch}
-          hover={at}
-          onHover={setHover}
-          height={220}
-          label={
-            section
-              ? `${info?.label ?? ""} against depth along ${section.label}, from ${section.from} to ${section.to}, ${title}`
-              : "Section"
-          }
-        />
-        {(isLoading || missing || valuesError) && (
-          <p
-            className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs"
-            data-testid="section-status"
-          >
-            <span className="rounded bg-map-panel px-2 py-1">
-              {missing
-                ? "No section data to draw."
-                : valuesError
-                  ? `The ${info?.label.toLowerCase() ?? "data"} for this line could not be loaded.`
-                  : "Loading the section…"}
-            </span>
-          </p>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+  // The one row of time controls, at the bottom of the map as on the other
+  // explorers and directly above the section it moves
+  const dock = (
+    <TimeDock
+      label={
         <Skeleton loading={isLoading}>
-          <strong className="text-sm" data-testid="month-label">
-            {title}
-          </strong>
+          {mode === "average"
+            ? MONTH_NAMES[shownMonth % 12]
+            : monthLabel(startYear, shownMonth)}
         </Skeleton>
-        {legend}
-      </div>
+      }
+      status={
+        mode === "average"
+          ? `Average, ${startYear}–${startYear + Math.ceil(monthCount / 12) - 1}`
+          : mode === "anomaly"
+            ? "Minus the average"
+            : null
+      }
+      playing={playing}
+      onTogglePlay={toggle}
+      onStep={(d) => goTo(shownMonth + d)}
+      unit="month"
+    >
       <TimelineStrip
         times={times}
         values={series}
@@ -515,49 +372,175 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
           return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
         }}
       />
-      <p className="min-h-[2.6em] text-xs tabular-nums" data-testid="readout">
-        {at && section ? (
+    </TimeDock>
+  )
+
+  // What the section shows and its colour bar: one row between the map and
+  // the section. (The map ends 20px below its box: the box counts the
+  // longitude axis above the map, the map's own height does not.)
+  const options = (
+    <div
+      className="not-prose mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs"
+      data-testid="section-options"
+    >
+      <ToggleGroup
+        value={variable}
+        aria-label="Variable"
+        onValueChange={(v) => set({ variable: v as Tracer })}
+      >
+        {VARIABLES.map((v) => (
+          <ToggleGroupItem
+            key={v.id}
+            value={v.id}
+            title={manifest?.variables[v.id].label}
+          >
+            {v.short}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <ToggleGroup
+        value={mode}
+        aria-label="What to show"
+        onValueChange={(v) => set({ mode: v as Mode })}
+      >
+        <ToggleGroupItem
+          value="month"
+          title="The monthly mean for this month of this year"
+        >
+          This month
+        </ToggleGroupItem>
+        <ToggleGroupItem
+          value="average"
+          title="The mean of this calendar month over all the years"
+          disabled={!!manifest && !hasClimatology}
+        >
+          Average
+        </ToggleGroupItem>
+        <ToggleGroupItem
+          value="anomaly"
+          title="This month minus the average for its calendar month"
+          disabled={!!manifest && !hasClimatology}
+        >
+          Difference
+        </ToggleGroupItem>
+      </ToggleGroup>
+      <label
+        className="flex cursor-pointer items-center gap-1.5"
+        title="Hatch the water whose monthly mean flow is toward the ocean, faster than 1 cm/s"
+        data-testid="flow-key"
+      >
+        <input
+          type="checkbox"
+          checked={showFlow}
+          onChange={(e) => set({ flow: e.target.checked ? "on" : "off" })}
+        />
+        <span
+          aria-hidden
+          className="inline-block h-3 w-5 shrink-0 rounded-[2px] outline outline-1 outline-foreground/60"
+          style={{
+            background: `repeating-linear-gradient(135deg, ${scale.interpolate(0.55)} 0 4px, #fff 4px 5px)`,
+          }}
+        />
+        Flow toward the ocean
+      </label>
+      <div
+        className="ml-auto flex items-start gap-2"
+        data-testid="section-legend"
+      >
+        <span className="font-semibold">{info?.label ?? "Loading…"}</span>
+        <ColorLegend
+          className="w-44!"
+          scale={scale}
+          units={units}
+          format={(v) =>
+            mode === "anomaly" ? signed(v, 1) : v.toFixed(v % 1 ? 1 : 0)
+          }
+          marker={hoverValue}
+        />
+      </div>
+    </div>
+  )
+
+  const readout =
+    at && section ? (
+      <>
+        {hoverValue !== null && hoverDepth !== null && (
           <>
-            {Math.round(section.km[at.station])} km along
-            {(() => {
-              const place = placeNear(section.places, section.km[at.station], 6)
-              return place ? ` (${place})` : ""
-            })()}
-            {hoverValue !== null && hoverDepth !== null ? (
+            <strong>{format(hoverValue)}</strong>
+            {mode === "anomaly" ? " from average" : ""}
+            <br />
+            {hoverFlow !== null && (
               <>
-                , {hoverDepth < 10 ? hoverDepth.toFixed(1) : Math.round(hoverDepth)}{" "}
-                m down: <strong>{format(hoverValue)}</strong>
-                {mode === "anomaly" ? " from average" : ""} in {when}
-                {hoverFlow !== null && (
+                Flow{" "}
+                {Math.abs(hoverFlow) < STILL ? (
+                  "under 1 cm/s"
+                ) : (
                   <>
-                    ; mean flow{" "}
-                    {Math.abs(hoverFlow) < STILL ? (
-                      "less than 1 cm/s either way"
-                    ) : (
-                      <>
-                        {(Math.abs(hoverFlow) * 100).toFixed(0)} cm/s{" "}
-                        {hoverFlow < 0 ? "toward the ocean" : "away from the ocean"}
-                      </>
-                    )}
+                    {(Math.abs(hoverFlow) * 100).toFixed(0)} cm/s{" "}
+                    {hoverFlow < 0 ? "toward the ocean" : "away from the ocean"}
                   </>
                 )}
-                . Sea floor {Math.round(section.seabed[at.station])} m down.
+                <br />
               </>
-            ) : (
-              <>: the sea floor is {Math.round(section.seabed[at.station])} m down.</>
             )}
-            {variable === "oxygen" && hoverValue !== null && (
-              <> Caution: the model&rsquo;s deep oxygen is sometimes biased low.</>
-            )}
-          </>
-        ) : (
-          <>
-            Line on the strip: the average over the whole section. Hover over
-            the section, or along the orange line on the map, to read values.
+            {hoverDepth < 10 ? hoverDepth.toFixed(1) : Math.round(hoverDepth)} m
+            down, {when}
+            <br />
           </>
         )}
-      </p>
-    </MapPanel>
+        <span className="opacity-75">
+          {Math.round(section.km[at.station])} km along
+          {(() => {
+            const place = placeNear(section.places, section.km[at.station], 6)
+            return place ? ` (${place})` : ""
+          })()}
+          , sea floor {Math.round(section.seabed[at.station])} m
+        </span>
+      </>
+    ) : null
+
+  const plot = (
+    <div className="not-prose relative mt-1">
+      <SectionPlot
+        km={section?.km ?? []}
+        seabed={section?.seabed ?? []}
+        depths={depths && depths.length === size ? depths : null}
+        layers={layers}
+        values={field}
+        valuesNext={fieldNext}
+        blend={blend}
+        flow={flow}
+        flowNext={flowNext}
+        flowThreshold={STILL}
+        scale={scale}
+        places={section?.places ?? []}
+        stretch={stretch}
+        hover={at}
+        onHover={setHover}
+        readout={readout}
+        height={240}
+        label={
+          section
+            ? `${info?.label ?? ""} against depth along ${section.label}, from ${section.from} to ${section.to}, ${title}`
+            : "Section"
+        }
+      />
+      {(isLoading || missing || valuesError) && (
+        <p
+          className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs"
+          data-testid="section-status"
+        >
+          <span className="rounded bg-background px-2 py-1">
+            {missing
+              ? "No section data to draw."
+              : valuesError
+                ? `The ${info?.label.toLowerCase() ?? "data"} for this line could not be loaded.`
+                : "Loading the section…"}
+          </span>
+        </p>
+      )}
+      {variable === "oxygen" && <BiasNote short />}
+    </div>
   )
 
   // The camera in the link is only read when the map is created
@@ -591,26 +574,38 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
           )}
         </p>
       )}
-      {cameras ? (
-        <SectionMap
-          initialCamera={cameras.initial}
-          sections={manifest?.sections ?? []}
-          selectedId={section?.id ?? null}
-          onSelect={(id) => set({ section: id })}
-          station={at?.station ?? null}
-          onHoverStation={onHoverStation}
-          onCameraChange={({ lat, lng, zoom }) => {
-            const moved = [lat, lng, zoom].some(
-              (v, i) => Math.abs(v - cameras.home[i]) > 1e-3
-            )
-            record({ camera: moved ? [lat, lng, zoom] : null })
-          }}
-          controls={controls}
-        />
-      ) : (
-        <ClientMapViewLoadingSkeleton />
-      )}
-      <div className="mt-6">{children}</div>
+      <ExplorerLayout
+        // the section plot needs the full width
+        stacked
+        map={
+          <>
+            {cameras ? (
+              <SectionMap
+                initialCamera={cameras.initial}
+                sections={manifest?.sections ?? []}
+                selectedId={section?.id ?? null}
+                onSelect={(id) => set({ section: id })}
+                station={at?.station ?? null}
+                onHoverStation={onHoverStation}
+                onCameraChange={({ lat, lng, zoom }) => {
+                  const moved = [lat, lng, zoom].some(
+                    (v, i) => Math.abs(v - cameras.home[i]) > 1e-3
+                  )
+                  record({ camera: moved ? [lat, lng, zoom] : null })
+                }}
+                legend={chooser}
+                controls={dock}
+              />
+            ) : (
+              <ClientMapViewLoadingSkeleton />
+            )}
+            {options}
+            {plot}
+          </>
+        }
+      >
+        {children}
+      </ExplorerLayout>
     </>
   )
 }

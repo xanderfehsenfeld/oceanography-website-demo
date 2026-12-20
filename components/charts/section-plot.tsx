@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { scaleLinear, scalePow } from "d3"
 
 import type { ColorScale } from "@/lib/ocean/colormap"
@@ -39,6 +39,8 @@ export interface SectionPlotProps {
   stretch: boolean
   hover: SectionHover | null
   onHover: (hover: SectionHover | null) => void
+  /** What is at `hover`, shown in a small card beside it */
+  readout?: ReactNode
   height?: number
   label: string
 }
@@ -261,6 +263,7 @@ export default function SectionPlot({
   stretch,
   hover,
   onHover,
+  readout,
   height = 240,
   label,
 }: SectionPlotProps) {
@@ -620,6 +623,22 @@ export default function SectionPlot({
         onPointerDown={(e) => hoverAt(e.clientX, e.clientY, e.currentTarget)}
         onPointerLeave={() => onHover(null)}
       />
+      {marked && readout && (
+        // Flips to the other side of the point near the right and bottom
+        // edges, so it is never cut off
+        <div
+          role="status"
+          data-testid="readout"
+          className="map-surface pointer-events-none absolute z-10 w-max max-w-60 rounded border px-2 py-1 text-xs leading-snug tabular-nums shadow"
+          style={{
+            left: MARGIN.left + markX,
+            top: MARGIN.top + (markY ?? 0),
+            transform: `translate(${markX > plotWidth - 260 ? "calc(-100% - 12px)" : "12px"}, ${(markY ?? 0) > plotHeight - 90 ? "calc(-100% - 12px)" : "12px"})`,
+          }}
+        >
+          {readout}
+        </div>
+      )}
       {unsupported && (
         <p className="absolute inset-0 flex items-center justify-center text-xs">
           This browser can&rsquo;t draw the section (WebGL 2 is unavailable).
