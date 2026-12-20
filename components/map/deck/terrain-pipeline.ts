@@ -1,12 +1,13 @@
 import { seaFloorHeight } from "./bathymetry"
 import { Martini } from "./martini"
+import { decodePng, type DecodedPng } from "./png"
 
 /**
  * Everything that happens to one elevation tile between the network and the
  * GPU: fetch, decode, clean, flatten the water, mesh, skirts and normals.
  *
- * No React, no deck.gl and no DOM beyond fetch / createImageBitmap /
- * OffscreenCanvas, so it runs in the terrain worker (terrain.worker.ts) and,
+ * No React, no deck.gl and no DOM beyond fetch and DecompressionStream,
+ * so it runs in the terrain worker (terrain.worker.ts) and,
  * where workers are unavailable, on the main thread unchanged.
  */
 
@@ -88,10 +89,15 @@ export interface TileMesh {
 
 // ─── fetch and decode ────────────────────────────────────────────────────────
 
-export function decodeTerrarium(px: Uint8ClampedArray | Uint8Array) {
-  const heights = new Float32Array(px.length / 4)
+/** Heights from Terrarium pixels, `channels` bytes each (R, G, B first) */
+export function decodeTerrarium(
+  px: Uint8ClampedArray | Uint8Array,
+  channels = 4
+) {
+  const heights = new Float32Array(px.length / channels)
   for (let i = 0; i < heights.length; i++) {
-    heights[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768
+    const p = i * channels
+    heights[i] = px[p] * 256 + px[p + 1] + px[p + 2] / 256 - 32768
   }
   return heights
 }
@@ -102,22 +108,16 @@ const abortIf = (signal?: AbortSignal) => {
 
 let canvas: OffscreenCanvas | undefined
 
-/** Heights of a tile in metres, or null when the tile does not exist (404). */
-export async function loadHeights(
-  url: string,
-  signal?: AbortSignal
-): Promise<Float32Array | null> {
-  const response = await fetch(url, { signal })
-  // A missing tile is open water in the first tile set; the second is never
-  // asked for one (see terrain-manifest.ts)
-  if (response.status === 404) return null
-  if (!response.ok) throw new Error(`Elevation tile ${url}: ${response.status}`)
-  const bitmap = await createImageBitmap(await response.blob(), {
+/**
+ * The old way to read a tile: through a canvas. Only for an image the
+ * JavaScript decoder cannot read (see png.ts for why it is not the rule).
+ */
+async function decodeWithCanvas(bytes: Uint8Array, url: string) {
+  const bitmap = await createImageBitmap(new Blob([bytes as BlobPart]), {
     premultiplyAlpha: "none",
     colorSpaceConversion: "none",
   })
   try {
-    abortIf(signal)
     if (bitmap.width !== TILE_PX || bitmap.height !== TILE_PX)
       throw new Error(
         `Elevation tile ${url}: ${bitmap.width} x ${bitmap.height} px`
@@ -130,6 +130,33 @@ export async function loadHeights(
   } finally {
     bitmap.close()
   }
+}
+
+/** Heights of a tile in metres, or null when the tile does not exist (404). */
+export async function loadHeights(
+  url: string,
+  signal?: AbortSignal
+): Promise<Float32Array | null> {
+  const response = await fetch(url, { signal })
+  // A missing tile is open water in the first tile set; the second is never
+  // asked for one (see terrain-manifest.ts)
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`Elevation tile ${url}: ${response.status}`)
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  abortIf(signal)
+  // The file's own bytes, never through a canvas: a canvas may change a
+  // channel by one, which here is a 256 m spike (png.ts)
+  let png: DecodedPng
+  try {
+    png = await decodePng(bytes)
+  } catch (error) {
+    console.warn(`Elevation tile ${url}: read through a canvas (${error})`)
+    return decodeWithCanvas(bytes, url)
+  }
+  abortIf(signal)
+  if (png.width !== TILE_PX || png.height !== TILE_PX)
+    throw new Error(`Elevation tile ${url}: ${png.width} x ${png.height} px`)
+  return decodeTerrarium(png.data, png.channels)
 }
 
 // ─── cleaning ────────────────────────────────────────────────────────────────
@@ -376,7 +403,8 @@ export function buildMesh(heights: Float32Array, job: TileJob): TileMesh {
     if (z > maxZ) maxZ = z
     texCoords[i * 2] = x / TILE_PX
     texCoords[i * 2 + 1] = y / TILE_PX
-    if (depths && depthGrid) depths.fill(depthGrid[y * GRID + x], i * 3, i * 3 + 3)
+    if (depths && depthGrid)
+      depths.fill(depthGrid[y * GRID + x], i * 3, i * 3 + 3)
     // Gradient of the exaggerated surface
     const dzdx =
       ((sample(x + 1, y) - sample(x - 1, y)) / (2 * pixelMeters)) *

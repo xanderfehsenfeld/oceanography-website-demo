@@ -14,20 +14,21 @@ export type BathymetryMode = "on" | "subtle" | "off"
 
 /**
  * Depths are compressed before they are drawn: height = -C * ln(1 + d / C).
- * Near the shore that is the depth itself; far down it flattens out, so the
- * 250 m basins of Puget Sound and the 3 km abyss off the shelf both fit in
- * a relief no taller than the hills around them. Without it the tilted view
- * looks down a canyon wherever the camera is over deep water, and data on
- * the surface seems to float far from the floor it belongs to.
+ * Down to a couple of hundred metres that is close to the depth itself, so
+ * the basins of Puget Sound are drawn nearly as deep as they are; far down
+ * it flattens out, so the 3 km abyss off the shelf is not a canyon that
+ * swallows the tilted view.
  */
-export const DEPTH_COMPRESSION_M = 120
+export const DEPTH_COMPRESSION_M = 400
 
 /**
- * The floor's relief relative to the land's (which is drawn exaggerated,
- * see TERRAIN_EXAGGERATION): half as tall, as the floor is context for the
- * data above it and must not compete with it.
+ * The floor's relief relative to the land's: five times as deep. The sea
+ * floor's shapes (sills, channels, the shelf break) are gentle and broad,
+ * and at the land's own exaggeration they hardly read under the water. On
+ * top of this it gets the land's exaggeration (TERRAIN_EXAGGERATION) and
+ * fades with zoom as the land does (`reliefForZoom` in terrain.ts).
  */
-export const DEPTH_SCALE = 0.5
+export const DEPTH_SCALE = 5
 
 /**
  * Where the floor meets the shore, in metres before exaggeration: just

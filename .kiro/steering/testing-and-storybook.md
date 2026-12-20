@@ -84,11 +84,11 @@ No test currently mocks deck.gl, and none renders a deck.gl canvas (jsdom has no
 
 ```ts
 // DrifterTracks.test.tsx
-vi.mock(import("@/app/interactive/fetchData"), () => ({
-  fetchPoints: vi.fn(),
-  fetchTimes: vi.fn(),
+vi.mock(import("@/app/interactive/fetchData"), async (importOriginal) => ({
+  ...(await importOriginal()),
   fetchData: vi.fn(),
 }))
+// then: vi.mocked(fetchData).mockResolvedValue({ times: ["time"], tracks: EMPTY_TRACKS })
 ```
 
 If a test ever needs to keep the map out entirely, mock the wrapper at the module level:
@@ -133,7 +133,7 @@ stories/
   MapView.stories.tsx      ← DrifterMap (deck.gl)
   Video.stories.tsx
   Configure.mdx
-  sample-points.json       ← IPoints[] fixture for the map stories
+  sample-points.json       ← per-frame GeoJSON fixture, converted to a TrackBuffer in the map stories
   assets/
 ```
 
@@ -165,13 +165,15 @@ Use `satisfies Meta<typeof Component>` — not `as Meta<typeof Component>`.
 
 ### Map Stories
 
-`stories/MapView.stories.tsx` renders `DrifterMap` from `@/components/map/deck/drifter-map` directly (not the `ClientMapView` dynamic wrapper) with no decorator. Data comes from `stories/sample-points.json` or a small inline `IPoints[]`:
+`stories/MapView.stories.tsx` renders `DrifterMap` from `@/components/map/deck/drifter-map` directly (not the `ClientMapView` dynamic wrapper) with no decorator. Data is a `TrackBuffer`, converted from `stories/sample-points.json` (`toTracks`) or written inline:
 
 ```tsx
 import DrifterMap from "@/components/map/deck/drifter-map"
-import { IPoints } from "@/app/interactive/fetchData"
+import { TrackBuffer } from "@/app/interactive/fetchData"
 
-import points from "./sample-points.json"
+import samplePoints from "./sample-points.json"
+
+const sampleTracks = toTracks(samplePoints as SampleFrame[])
 
 const meta = {
   title: "Components/MapView",
@@ -181,7 +183,7 @@ const meta = {
 } satisfies Meta<typeof DrifterMap>
 
 export const ShowLines: Story = {
-  args: { showAllLines: true, allPoints: points as unknown as IPoints[] },
+  args: { showAllLines: true, tracks: sampleTracks },
 }
 ```
 

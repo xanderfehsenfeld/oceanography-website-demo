@@ -389,9 +389,9 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
       panel={panel}
       map={
         <ClientFieldMap
-          initialLat={47.7}
-          initialLong={-124.0}
-          zoom={7.6}
+          initialLat={47.4}
+          initialLong={-123.6}
+          zoom={7}
           heightClassName={EXPLORER_MAP_HEIGHT}
           grid={grid}
           values={hold(values)}

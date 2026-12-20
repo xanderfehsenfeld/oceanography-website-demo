@@ -50,9 +50,9 @@ A feature of a new kind gets its own `"use client"` component. `_tracks/DrifterT
 
 #### The map comes first
 
-**On any page with a map, the map is the page.** It should be most of the first screen (well over half of it on a desktop window); everything else is there to serve it. Rules, decided 2026-12-20 after the first explorers shipped with more panel than map:
+**On any page with a map, the map is the page.** It is as tall as the first screen allows and takes the left half of the content; everything else is there to serve it. Rules, decided 2026-12-20 after the first explorers shipped with more panel than map:
 
-- Lay the page out with `ExplorerLayout` (`app/interactive/ocean/_shared/ExplorerLayout.tsx`): the map across the full width of the content, then charts and tables (`panel`) and the explanation (`children`) under it. Never put text or charts beside the map. Give the map `heightClassName={EXPLORER_MAP_HEIGHT}` so it fills what is left of the window under the title.
+- Lay the page out with `ExplorerLayout` (`app/interactive/ocean/_shared/ExplorerLayout.tsx`): the map on the left, and to its right the charts and tables (`panel`) followed by the explanation (`children`); they stack under the map on narrow screens. (The owner tried the map across the full width with the text under it, and on 2026-12-21 chose the text to the right instead.) A page whose map comes with a wide plot of its own passes `stacked` (cross-sections). Give the map `heightClassName={EXPLORER_MAP_HEIGHT}` so it fills what is left of the window under the title.
 - The panel docked to the bottom of the map is **one row**: `TimeDock` (`_shared/TimeDock.tsx`) for anything with time (step back, play/pause, step forward, the time, the strip to drag). No headings, sentences, status prose or hover read-outs in it.
 - What the map shows (variable, threshold, anomaly or value) is chosen in the legend card at the top left (`_shared/MapLegend.tsx`), as a compact `ToggleGroup` next to the colour bar it changes.
 - What is under the pointer is shown beside the pointer (`readout` on `FieldMap` / `CurrentsMap`, or `MapReadout`), and nothing is shown over land.

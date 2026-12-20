@@ -1,4 +1,4 @@
-import { IPoints } from "../../fetchData"
+import { TrackBuffer } from "../../fetchData"
 
 export type TimesResponse = TimesData[]
 
@@ -8,7 +8,7 @@ export interface TimesData {
 
 export interface IMapDataProps {
   times: string[]
-  points: IPoints[]
+  tracks: TrackBuffer
 }
 
 export interface IDataFileNames {

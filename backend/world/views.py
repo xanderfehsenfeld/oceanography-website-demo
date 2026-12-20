@@ -3,9 +3,14 @@ from datetime import datetime
 from django.http import JsonResponse, HttpResponse, Http404
 from django.core.serializers import serialize
 from django.shortcuts import get_object_or_404
+from django.utils.cache import patch_cache_control
 from .models import DrifterSnapshot, Feature, FeatureCollection, FeatureProperties, GeometryPoint, LiveOceanDrifterForecast, Track
 import requests
 from django.contrib.gis.db import models
+
+
+# How long browsers and caches may reuse a drifter forecast response
+FORECAST_MAX_AGE_SECONDS = 300
 
 
 def snapshots(request, tracks_filename, times_filename):
@@ -53,4 +58,8 @@ def forecast_drifters(request, tracks_filename, times_filename):
 
         result.save()
 
-    return JsonResponse(result.toJSON(), safe=False)
+    response = JsonResponse(result.toJSON(), safe=False)
+    # The forecast changes once a day, so a few minutes' caching is safe and
+    # spares repeat visits the download
+    patch_cache_control(response, public=True, max_age=FORECAST_MAX_AGE_SECONDS)
+    return response
