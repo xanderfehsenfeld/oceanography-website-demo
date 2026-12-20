@@ -1,11 +1,16 @@
 import Link from "next/link"
 
+import { toMetadata } from "@/lib/search/metadata"
 import { Separator } from "@/components/ui/separator"
 import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
 import HypoxiaExplorer from "./HypoxiaExplorer"
+import { searchMeta } from "./search-meta"
+
+// Tab title and SEO come from the same object the search index reads
+export const metadata = toMetadata(searchMeta, "/interactive/ocean/hypoxia")
 
 export default async function Pages() {
   return (
@@ -13,14 +18,9 @@ export default async function Pages() {
       <ArticleBreadcrumb paths={["ocean", "hypoxia"]} prefix={"/interactive"} />
       <div className="space-y-4">
         <h1 className="text-3xl font-semibold">
-          Hypoxia Tracker: Oxygen at the Sea Floor
+          {searchMeta.heading ?? searchMeta.title}
         </h1>
-        <p className="text-sm">
-          See where and when the water at the sea floor runs low on oxygen in
-          the LiveOcean model, month by month from 2014 to 2024, and how much of
-          Hood Canal, Puget Sound, the Strait of Georgia and the Washington and
-          Oregon shelf is affected.
-        </p>
+        <p className="text-sm">{searchMeta.description}</p>
         <Separator />
       </div>
 
