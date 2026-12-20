@@ -1,23 +1,26 @@
 import Link from "next/link"
 
+import { toMetadata } from "@/lib/search/metadata"
 import { Separator } from "@/components/ui/separator"
 import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
 import SurfaceExplorer from "./SurfaceExplorer"
+import { searchMeta } from "./search-meta"
+
+// Tab title and SEO come from the same object the search index reads
+export const metadata = toMetadata(searchMeta, "/interactive/ocean/surface")
 
 export default async function Pages() {
   return (
     <section className="flex-3">
       <ArticleBreadcrumb paths={["ocean", "surface"]} prefix={"/interactive"} />
       <div className="space-y-4">
-        <h1 className="text-3xl font-semibold">Daily Ocean Surface Explorer</h1>
-        <p className="text-sm">
-          Browse every day from 2013 to 2024 of surface temperature, salinity,
-          oxygen, phytoplankton and nitrate from the LiveOcean model, at the
-          model&apos;s full resolution.
-        </p>
+        <h1 className="text-3xl font-semibold">
+          {searchMeta.heading ?? searchMeta.title}
+        </h1>
+        <p className="text-sm">{searchMeta.description}</p>
         <Separator />
       </div>
 

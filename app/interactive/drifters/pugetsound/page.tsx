@@ -1,9 +1,14 @@
+import { toMetadata } from "@/lib/search/metadata"
 import { Separator } from "@/components/ui/separator"
 import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
 import DriftersPugetSound from "./DriftersPugetSound"
+import { searchMeta } from "./search-meta"
+
+// Tab title and SEO come from the same object the search index reads
+export const metadata = toMetadata(searchMeta, "/interactive/drifters/pugetsound")
 
 export default async function Pages() {
   return (
@@ -13,11 +18,10 @@ export default async function Pages() {
         prefix={"/interactive"}
       />
       <div className="space-y-4">
-        <h1 className="text-3xl font-semibold">Puget Sound: Drifter Tracks</h1>
-        <p className="text-sm">
-          The map plot shows tracks from simulated surface drifter tracks over
-          three days from the most recent LiveOcean daily forecast.
-        </p>
+        <h1 className="text-3xl font-semibold">
+          {searchMeta.heading ?? searchMeta.title}
+        </h1>
+        <p className="text-sm">{searchMeta.description}</p>
         <Separator />
       </div>
 

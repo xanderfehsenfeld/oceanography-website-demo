@@ -1,11 +1,16 @@
 import Link from "next/link"
 
+import { toMetadata } from "@/lib/search/metadata"
 import { Separator } from "@/components/ui/separator"
 import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
 import CurrentsExplorer from "./CurrentsExplorer"
+import { searchMeta } from "./search-meta"
+
+// Tab title and SEO come from the same object the search index reads
+export const metadata = toMetadata(searchMeta, "/interactive/ocean/currents")
 
 export default async function Pages() {
   return (
@@ -16,14 +21,9 @@ export default async function Pages() {
       />
       <div className="space-y-4">
         <h1 className="text-3xl font-semibold">
-          Surface Currents: the Monthly Mean Flow
+          {searchMeta.heading ?? searchMeta.title}
         </h1>
-        <p className="text-sm">
-          Watch which way the surface water moves, on average, in each month
-          from 2014 to 2024 in the LiveOcean model: out of the Strait of Juan
-          de Fuca, along the Washington and Oregon shelf, and with the Columbia
-          River&rsquo;s plume.
-        </p>
+        <p className="text-sm">{searchMeta.description}</p>
         <Separator />
       </div>
 
@@ -60,16 +60,17 @@ export default async function Pages() {
             <p>
               Drag the strip below the map, use the arrow buttons, or press play
               to move through the months; while playing, the flow changes
-              smoothly from one month to the next. <strong>Typical month</strong>{" "}
-              shows the average of each calendar month over all eleven years
-              instead of one particular month. Hover over the water to read the
-              speed and the direction the water is moving towards. You can pan,
-              zoom and tilt the map as usual, and the lines keep flowing while
-              you do. <strong>Colour the water by speed</strong> adds the speed
-              as a coloured layer under the lines. If your device is set to
-              reduce motion, or you untick <strong>Animate</strong>, the lines
-              are replaced with fixed arrows. The address of the page records
-              what you are looking at, so you can share the link.
+              smoothly from one month to the next.{" "}
+              <strong>Typical month</strong> shows the average of each calendar
+              month over all eleven years instead of one particular month. Hover
+              over the water to read the speed and the direction the water is
+              moving towards. You can pan, zoom and tilt the map as usual, and
+              the lines keep flowing while you do.{" "}
+              <strong>Colour the water by speed</strong> adds the speed as a
+              coloured layer under the lines. If your device is set to reduce
+              motion, or you untick <strong>Animate</strong>, the lines are
+              replaced with fixed arrows. The address of the page records what
+              you are looking at, so you can share the link.
             </p>
 
             <h4>Things to look for</h4>
@@ -113,8 +114,8 @@ export default async function Pages() {
               <Link href="/docs/aboutthemodel/data_access">Data Access</Link>{" "}
               page. The top layer is thin and follows the sea surface: a small
               fraction of the depth, thicker over the deep ocean than in shallow
-              water. The model&rsquo;s eastward and northward velocities
-              are averaged from the faces of each grid cell to its centre. The
+              water. The model&rsquo;s eastward and northward velocities are
+              averaged from the faces of each grid cell to its centre. The
               typical months are averages of the monthly velocities, so where
               the flow reverses from year to year they are weaker than any one
               year. The lines stop at the model&rsquo;s coastline, which is

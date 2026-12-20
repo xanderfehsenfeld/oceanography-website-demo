@@ -117,12 +117,32 @@ the Web app is built using the following:
 * **Next.js** and **React** as the framework
 * **Tailwind CSS** to manage styling
 * **TypeScript**
-* **deck.gl** for the maps and **d3.js** for the charts.
+* **deck.gl** to render the interactive maps on the GPU (3D terrain, a vector basemap, drifters, tracks and ocean fields), and **d3.js** for charts, axes and the Observation Viewer.
+* **SWR** for client-side data fetching.
 * **remark-mdx** for handling markdown pages.
+* **Vitest**, **Testing Library** and **Storybook** for tests and component stories.
+
+### Common commands
+
+```bash
+pnpm run dev            # dev server on http://localhost:3000
+pnpm run lint           # ESLint
+pnpm run test -- --run  # Vitest, single run
+pnpm run storybook      # Storybook on http://localhost:6006
+```
 
 ---
 
 ## Features
+
+### Interactive tools
+
+- Drifter forecasts for Puget Sound and for Willapa Bay & Grays Harbor: simulated drifters moving with the forecast currents, with a time slider, playback, and a 2D/3D map
+- Drifter pathways: where the water passing through a chosen spot comes from and goes to
+- Stations: model output at mooring and tide-gauge locations
+- Marine Heatwaves: monthly sea surface temperature anomalies, 2014–2024
+- Daily Ocean Surface Explorer: daily surface temperature, salinity, oxygen, phytoplankton and nitrate, 2013–2024
+- Observation Viewer: bottle observations compared with the model
 
 ### Content Management
 
@@ -144,10 +164,71 @@ the Web app is built using the following:
 - Built-in light/dark mode with auto-detection
 - SEO-ready with dynamic meta tags
 
-### Search & Future Enhancements
+### Search
 
-- Fuzzy search with term highlighting
+Search (`/` or `Ctrl/Cmd+K`) covers every page: the MDX articles by section, the
+interactive tools, the home page and the validation stations. It runs in the
+browser, in a Web Worker, with [Orama](https://github.com/oramasearch/orama): no
+server and no hosted service. It matches from the first letter typed, tolerates
+typos, and knows the abbreviations in `settings/search-synonyms.ts`.
 
+- The index is `public/search/index.json`. It is not committed: it is built by
+  `scripts/search/build-index.ts` whenever `next dev` or `next build` starts (see
+  `next.config.mjs`), or by hand with `pnpm run search:index`.
+- An MDX file is indexed as soon as it exists; its frontmatter needs a `title` and
+  a `description`. A React page needs a `search-meta.ts` beside its `page.tsx`,
+  which also gives the page its tab title. The build stops, naming the file, when
+  either is missing.
+- Nothing but the search button is loaded until search is opened.
+- `pnpm run search:eval` scores search against the queries in
+  `scripts/search/eval-set.ts` (top-1 and top-5), and fails below the targets.
+
+#### Meaning-based ("smart") search
+
+Search also ranks by meaning, so "crabs suffocating" finds the pages about low
+oxygen. A small sentence-embedding model does this, in the visitor's browser: the
+query never leaves the device.
+
+- The model is set in `settings/search-model.ts`
+  (`Snowflake/snowflake-arctic-embed-xs`, 8-bit, 23 MB, pinned to a revision).
+- **Its files are not in git.** `pnpm run search:index` (so also `next dev` and
+  `next build`) downloads them once from the Hugging Face Hub into
+  `public/models/`, and copies the ONNX Runtime WebAssembly build (14 MB) there
+  from `node_modules`. `public/models/` is git-ignored and is served by the site
+  itself; visitors' browsers never contact a third party.
+- The same step embeds every search record and writes `public/search/vectors.bin`
+  and `meta.json`. Embeddings are cached in `.cache/search-embeddings.json`, so
+  only changed text is embedded again.
+- **Without the model the site still works**, with keyword and typo-tolerant
+  search only. That is what happens when the download fails (a build with no
+  network prints a warning and carries on), or when `SEARCH_SEMANTIC=0` is set.
+- In the browser the model is loaded only after search is opened, inside the
+  worker, and kept in the browser's cache. It is not downloaded on a data-saver
+  connection or on a device reporting less than 4 GB of memory. Keyword results
+  appear at once; the meaning-based order follows when the model is ready, without
+  moving the result under the cursor.
+- Model choice, on the 60 queries of the evaluation set (top-1 / top-5):
+
+  | Search                              | All         | "Meaning" queries (20) |
+  | ----------------------------------- | ----------- | ---------------------- |
+  | Keyword and typo-tolerant, no model | 77% / 95%   | 45% / 85%              |
+  | + `Xenova/all-MiniLM-L6-v2` (23 MB) | 85% / 98%   | 75% / 95%              |
+  | + `Xenova/bge-small-en-v1.5` (34 MB) | 87% / 98%  | 70% / 95%              |
+  | + `snowflake-arctic-embed-xs` (23 MB) | 87% / 100% | 75% / 100%            |
+
+  `pnpm run search:eval --models` repeats the comparison (it downloads the other
+  two). The weights (`textWeight`, `minSimilarity`) were tuned on this same set,
+  so expect a little less on queries it does not contain.
+
+### Planned work
+
+Requirements and design notes for upcoming features are in [`.kiro/specs/`](.kiro/specs/README.md):
+
+- **Map UI fixes**: theme-switch glitch on the map, control colours, fullscreen scales, cursor, a visible reticule on the pathways pages
+- **Map layers**: land always drawn above ocean data, named water bodies (straits, inlets, basins) as unobtrusive labels, sharp detail at maximum zoom without terrain spikes, and subtle bathymetry under semi-transparent water
+- **Visualizations**: an interactive forecast explorer to replace the embedded forecast movies, animated currents, water-column cross-sections, a hypoxia tracker and bloom timing
+- **Site search**: typo-tolerant and meaning-based search across every page, running in the browser
+- **Design system**: one component approach (shadcn/ui on Radix primitives) and a visual refresh
 
 
 ---
@@ -166,7 +247,9 @@ oceanography-website-demo is designed to support:
 
 ## Contributing
 
-We welcome contributions to improve this project. 
+We welcome contributions to improve this project.
+
+Project conventions (stack, component and styling patterns, map layers, data fetching, testing) are documented in [`.kiro/steering/`](.kiro/steering/), with an index for coding agents in [`AGENTS.md`](AGENTS.md).
 
 1. Fork the repository
 2. Create a feature branch
