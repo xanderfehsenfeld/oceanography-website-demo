@@ -561,12 +561,9 @@ function DeckMap({
         id: "sea-floor",
         elevationData: ELEVATION_SOURCE.url,
         mode: terrainMode,
-        extent: [
-          MAX_BOUNDS.west,
-          MAX_BOUNDS.south,
-          MAX_BOUNDS.east,
-          MAX_BOUNDS.north,
-        ],
+        // all of the tile set, not just where the camera may be centred:
+        // near the edges the view reaches past MAX_BOUNDS
+        extent: BASEMAP_TILES.bounds,
         material: TERRAIN_MATERIAL,
         floorField,
         relief,
@@ -590,12 +587,9 @@ function DeckMap({
         id: "terrain",
         elevationData: ELEVATION_SOURCE.url,
         mode: terrainMode,
-        extent: [
-          MAX_BOUNDS.west,
-          MAX_BOUNDS.south,
-          MAX_BOUNDS.east,
-          MAX_BOUNDS.north,
-        ],
+        // all of the tile set, not just where the camera may be centred:
+        // near the edges the view reaches past MAX_BOUNDS
+        extent: BASEMAP_TILES.bounds,
         // Draw the mesh in the land colour; the vector basemap is draped on it
         operation: "terrain+draw",
         color: colors.background.slice(0, 3) as [number, number, number],
