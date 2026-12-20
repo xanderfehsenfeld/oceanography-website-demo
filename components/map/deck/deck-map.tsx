@@ -90,7 +90,15 @@ const PICKING_RADIUS = 2
 /** At most this often is the hover re-picked while the pointer is still */
 const HOVER_REFRESH_MS = 250
 
-const MAP_VIEW = new MapView({ id: "map", repeat: false })
+/**
+ * deck.gl puts the far clipping plane just past the ground (z = 0). The sea
+ * floor lies below it, by more than the camera's own height once zoomed in,
+ * and was clipped away in the flat view: the page's background showed
+ * where the water should be. The far plane is pushed well past the deepest
+ * floor instead. (Depth precision near the ground depends on the near
+ * plane, not the far one, so this costs nothing there.)
+ */
+const MAP_VIEW = new MapView({ id: "map", repeat: false, farZMultiplier: 60 })
 
 /** Mask of the basemap's sea: the terrain is cut out along it */
 const SEA_MASK_ID = "sea-mask"
