@@ -121,11 +121,46 @@ describe("arrows", () => {
 // The pipeline's own cross-check prints these (backend/oceanpipe/currents.py,
 // read face by face from the source files); cm/s east, north
 const KNOWN = [
-  { name: "Juan de Fuca, mid-strait", lat: 48.25, lon: -123.6, month: 7, east: -35.5, north: -5.3 },
-  { name: "Washington shelf", lat: 47.0, lon: -124.6, month: 7, east: -4.8, north: -41.2 },
-  { name: "Washington shelf", lat: 47.0, lon: -124.6, month: 0, east: -4.5, north: 18.5 },
-  { name: "North of the Columbia", lat: 46.6, lon: -124.25, month: 0, east: 2.4, north: 8.3 },
-  { name: "South-west of the Columbia", lat: 45.95, lon: -124.45, month: 7, east: -16.7, north: -22.7 },
+  {
+    name: "Juan de Fuca, mid-strait",
+    lat: 48.25,
+    lon: -123.6,
+    month: 7,
+    east: -35.5,
+    north: -5.3,
+  },
+  {
+    name: "Washington shelf",
+    lat: 47.0,
+    lon: -124.6,
+    month: 7,
+    east: -4.8,
+    north: -41.2,
+  },
+  {
+    name: "Washington shelf",
+    lat: 47.0,
+    lon: -124.6,
+    month: 0,
+    east: -4.5,
+    north: 18.5,
+  },
+  {
+    name: "North of the Columbia",
+    lat: 46.6,
+    lon: -124.25,
+    month: 0,
+    east: 2.4,
+    north: 8.3,
+  },
+  {
+    name: "South-west of the Columbia",
+    lat: 45.95,
+    lon: -124.45,
+    month: 7,
+    east: -16.7,
+    north: -22.7,
+  },
 ]
 
 const DATA = path.resolve(__dirname, "../../../public/data/ocean")
@@ -133,11 +168,15 @@ describe.skipIf(!existsSync(path.join(DATA, "currents/manifest.json")))(
   "generated current data",
   () => {
     const read = (name: string) => readFileSync(path.join(DATA, name))
-    const manifest: CurrentsManifest = JSON.parse(
-      read("currents/manifest.json").toString()
-    )
-    const grid = buildGrid(JSON.parse(read("grid.json").toString()))
-    const cells = grid.rows * grid.cols
+    // Read inside the tests: vitest still runs this body when the block is
+    // skipped, and the files are not there then
+    const load = () => {
+      const manifest: CurrentsManifest = JSON.parse(
+        read("currents/manifest.json").toString()
+      )
+      const grid = buildGrid(JSON.parse(read("grid.json").toString()))
+      return { manifest, grid, cells: grid.rows * grid.cols }
+    }
     const nearest = (centres: Float64Array, v: number) => {
       let best = 0
       for (let i = 1; i < centres.length; i++)
@@ -146,6 +185,7 @@ describe.skipIf(!existsSync(path.join(DATA, "currents/manifest.json")))(
     }
 
     it("has whole frames for every month, with the same land in each", async () => {
+      const { manifest, cells } = load()
       const file = await gunzipIfNeeded(
         new Uint8Array(read(`currents/${manifest.files[0]}`))
       )
@@ -159,6 +199,7 @@ describe.skipIf(!existsSync(path.join(DATA, "currents/manifest.json")))(
     })
 
     it("reads the velocities the pipeline read from the model, 2014", async () => {
+      const { manifest, grid, cells } = load()
       const table = velocityTable(manifest.encoding)
       const file = await gunzipIfNeeded(
         new Uint8Array(read(`currents/${manifest.files[0]}`))
@@ -169,8 +210,12 @@ describe.skipIf(!existsSync(path.join(DATA, "currents/manifest.json")))(
           nearest(grid.lat, point.lat) * grid.cols +
           nearest(grid.lon, point.lon)
         // within half a byte step, which is under 1 cm/s at these speeds
-        expect(Math.abs(table[frame.east[k]] * 100 - point.east)).toBeLessThan(1)
-        expect(Math.abs(table[frame.north[k]] * 100 - point.north)).toBeLessThan(1)
+        expect(Math.abs(table[frame.east[k]] * 100 - point.east)).toBeLessThan(
+          1
+        )
+        expect(
+          Math.abs(table[frame.north[k]] * 100 - point.north)
+        ).toBeLessThan(1)
       }
     })
   }
