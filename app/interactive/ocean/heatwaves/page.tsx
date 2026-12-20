@@ -38,7 +38,7 @@ export default async function Pages() {
               month. Here, &ldquo;usual&rdquo; is the average of all eleven
               years of the same month (all eleven Januaries, for example), a
               monthly <em>climatology</em>. Red areas were warmer than usual and
-              blue areas cooler. The map opens on February 2015, when the Blob
+              blue areas cooler. The map starts in February 2015, when the Blob
               had spread a band of water more than 2 °C warmer than normal
               across the coastal ocean.
             </p>
@@ -46,34 +46,42 @@ export default async function Pages() {
             <h4>Exploring the map</h4>
 
             <p>
-              Use the slider, the arrow buttons or the play button below the map
-              to move through the months. Hover over the water to read the
-              temperature at that spot, what is normal for that month, and the
-              anomaly; the marker on the colour bar shows where that value
-              falls. Switch between <strong>Anomaly</strong> and{" "}
-              <strong>Temperature</strong> to see the departures from normal or
-              the actual temperatures. You can pan and zoom the map as usual.
+              The months play when the page opens. Pause, drag the strip at the
+              bottom of the map or use the arrow buttons to choose a month. The
+              line in the strip is the average anomaly over the whole map,
+              shaded where it is warmer or cooler than usual. Point at the water
+              to read the anomaly, the temperature and what is normal for that
+              month; the marker on the colour bar shows where that value falls.
+              Switch between <strong>Anomaly</strong> and{" "}
+              <strong>Temperature</strong> under the colour bar to see the
+              departures from normal or the actual temperatures. You can pan,
+              zoom and tilt the map as usual. The address of the page records
+              what you are looking at, so you can share the link.
             </p>
 
             <h4>Investigating places and times</h4>
 
             <p>
-              Click the water to drop a numbered pin (up to three), and drag a
-              pin to move it. The chart compares the pins with the average over
-              an area you choose: the whole map, the open ocean, the shelf, the
-              Columbia River plume, the Strait of Juan de Fuca, Puget Sound or
-              the Strait of Georgia. The areas are simple boxes, outlined on the
-              map, so they are approximate. Click the chart to jump to a month,
-              or use the arrow keys after clicking it. Use{" "}
-              <strong>Download CSV</strong> to take the numbers into a
-              spreadsheet.
+              The table next to this text gives the average anomaly and
+              temperature of seven areas for the month on the map: the whole
+              map, the open ocean, the shelf, the Columbia River plume, the
+              Strait of Juan de Fuca, Puget Sound and the Strait of Georgia. The
+              areas are simple boxes, so they are approximate.
             </p>
 
             <p>
               The grid of coloured squares shows every month at once, one row
-              per year, for the area or for a pin. Long runs of red show a
-              heatwave that lasted for months; a column of the same colour in
-              every row would show a season that is always unusual.
+              per year. Long runs of red show a heatwave that lasted for months;
+              a column of the same colour in every row would show a season that
+              is always unusual. Click a square to jump to that month.
+            </p>
+
+            <p>
+              Click the water to drop a numbered pin (up to three), and drag a
+              pin to move it. A chart then compares the pins with the whole-map
+              average, and the grid of squares can show a pin instead. Click the
+              chart to jump to a month, and use <strong>Download CSV</strong> to
+              take the numbers into a spreadsheet.
             </p>
 
             <h4>Questions to explore</h4>

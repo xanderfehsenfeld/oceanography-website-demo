@@ -8,6 +8,7 @@ import { Slider } from "@/components/ui/slider"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { MapTextBoxPlacement } from "@/components/map/deck/map-text-box"
 import { MapPanel } from "@/components/map/map-panel"
+import ExplorerLayout from "@/app/interactive/ocean/_shared/ExplorerLayout"
 import type { PathwaysSelection } from "@/components/map/deck/pathways-map"
 
 import { useFetchData } from "../../useFetchData"
@@ -130,7 +131,8 @@ export default function DrifterPathways({
   const endLabel = withoutYear(times[endFrame])
 
   return (
-    <div className="gap-4 lg:flex">
+    <ExplorerLayout
+      map={
       <PathwaysMap
         points={points}
         startFrame={startFrame}
@@ -196,7 +198,9 @@ export default function DrifterPathways({
           </div>
         }
       />
-      <div className="flex-1 gap-2">{children}</div>
-    </div>
+      }
+    >
+      {children}
+    </ExplorerLayout>
   )
 }
