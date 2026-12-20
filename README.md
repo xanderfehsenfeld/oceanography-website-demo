@@ -83,14 +83,16 @@ To try changes to the pipeline, run it on your machine (needs
 [uv](https://docs.astral.sh/uv/)) and point the site at its output:
 
 ```bash
-pnpm run ocean:data         # ~25 min in total; writes public/data/ocean/ (git-ignored)
+pnpm run ocean:data         # ~1 hour in total; writes public/data/ocean/ (git-ignored)
 NEXT_PUBLIC_OCEAN_DATA_BASE=/data/ocean pnpm run dev
 ```
 
 When and how the pipeline runs in the cloud is described in
 [backend/oceanpipe/README.md](backend/oceanpipe/README.md). The daily maps
 themselves are read straight from the model output on `s3.kopah.uw.edu`,
-through the `/api/cas7/` proxy.
+through the `/api/cas7/` proxy. Playing through time uses prerendered
+half-resolution frames (`surface/frames/`, the pipeline's last step) where
+they exist, and whole days where they do not.
 
 ### Environment variables
 
