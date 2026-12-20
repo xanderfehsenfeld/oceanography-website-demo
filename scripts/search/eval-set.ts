@@ -64,6 +64,10 @@ const EXCHANGE = "/docs/background/exchange_flow"
 const HAB_MOVIE = "/docs/forecastmovies/p5_Phab_full_salt_top"
 const HEATWAVES = "/interactive/ocean/heatwaves"
 const SURFACE = "/interactive/ocean/surface"
+const HYPOXIA = "/interactive/ocean/hypoxia"
+const SECTIONS = "/interactive/ocean/sections"
+const CURRENTS = "/interactive/ocean/currents"
+const BLOOM = "/interactive/ocean/bloom"
 const OBSERVATIONS = "/interactive/observationsviewer"
 const STATIONS = "/interactive/stations"
 
@@ -100,8 +104,13 @@ export const evalSet: EvalCase[] = [
   {
     query: "surface currents puget sound",
     kind: "keyword",
-    expect: ["/docs/forecastmovies/p5_PS_speed_top"],
+    // Surface Currents maps the monthly mean flow, Puget Sound included
+    expect: ["/docs/forecastmovies/p5_PS_speed_top", CURRENTS],
   },
+  { query: "hypoxia tracker", kind: "keyword", expect: [HYPOXIA] },
+  { query: "cross-sections", kind: "keyword", expect: [SECTIONS] },
+  { query: "monthly mean flow", kind: "keyword", expect: [CURRENTS] },
+  { query: "spring bloom timing", kind: "keyword", expect: [BLOOM] },
   {
     query: "parker maccready",
     kind: "keyword",
@@ -148,7 +157,12 @@ export const evalSet: EvalCase[] = [
   { query: "bottom DO", kind: "synonym", expect: oxygen },
 
   // Same meaning, other words
-  { query: "where does the water go", kind: "meaning", expect: drifters },
+  {
+    query: "where does the water go",
+    kind: "meaning",
+    // Surface Currents shows which way the surface water moves on average
+    expect: [...drifters, CURRENTS],
+  },
   { query: "low oxygen", kind: "meaning", expect: oxygen },
   {
     query: "how do I download the data",
@@ -194,7 +208,8 @@ export const evalSet: EvalCase[] = [
   {
     query: "river water mixing with seawater",
     kind: "meaning",
-    expect: [EXCHANGE, "/docs/gallery/salinity_year"],
+    // Cross-sections shows the fresh layer over the salt one along a line
+    expect: [EXCHANGE, "/docs/gallery/salinity_year", SECTIONS],
   },
   {
     query: "corrosive water harming oysters",
@@ -216,4 +231,24 @@ export const evalSet: EvalCase[] = [
     expect: [OBSERVATIONS, HOW_WE_TEST, STATIONS],
   },
   { query: "when do plankton bloom", kind: "meaning", expect: phytoplankton },
+  {
+    query: "what is the water like deep down",
+    kind: "meaning",
+    expect: [SECTIONS, OBSERVATIONS, HYPOXIA],
+  },
+  {
+    query: "which direction does the sea move in summer",
+    kind: "meaning",
+    expect: [CURRENTS],
+  },
+  {
+    query: "is the algae season starting sooner",
+    kind: "meaning",
+    expect: [BLOOM],
+  },
+  {
+    query: "dead zones on the sea floor",
+    kind: "meaning",
+    expect: oxygen,
+  },
 ]
