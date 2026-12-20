@@ -45,6 +45,7 @@ import MapLegend from "../_shared/MapLegend"
 import PanelButton from "../_shared/PanelButton"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins"
+import { useMonthClock } from "../_shared/useMonthClock"
 import { monthLabel, useOcean } from "../_shared/useOcean"
 import { useYearFiles } from "../_shared/useYearFiles"
 import BiasNote from "./BiasNote"
@@ -122,51 +123,19 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
     monthIndex(DEFAULT_MONTH, startYear, monthCount) ??
     0
 
-  // While playing, the playhead (a fractional month) is the clock; paused,
-  // the month in the URL is.
-  const [playhead, setPlayhead] = useState<number | null>(null)
-  const playheadRef = useRef(0)
-  const playing = playhead !== null
-  const shownMonth = playing
-    ? Math.min(monthCount - 1, Math.round(playhead))
-    : month
-
-  const goTo = useCallback(
-    (index: number) => {
-      setPlayhead(null)
-      set({
-        month: monthKey(
-          startYear,
-          Math.min(monthCount - 1, Math.max(0, index))
-        ),
-      })
-    },
-    [set, startYear, monthCount]
+  // While playing, the clock's playhead (a fractional month) is the time;
+  // paused, the month in the URL is.
+  const onMonth = useCallback(
+    (m: number) => set({ month: monthKey(startYear, m) }),
+    [set, startYear]
   )
-
-  useEffect(() => {
-    if (!playing) return
-    let last = performance.now()
-    let frame = requestAnimationFrame(function tick(now) {
-      // A long gap (a hidden tab) shouldn't skip months
-      const next = playheadRef.current + Math.min(100, now - last) / MONTH_MS
-      last = now
-      if (next >= monthCount - 1) {
-        goTo(monthCount - 1)
-        return
-      }
-      playheadRef.current = next
-      setPlayhead(next)
-      frame = requestAnimationFrame(tick)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [playing, monthCount, goTo])
-
-  const togglePlay = () => {
-    if (playing) return goTo(shownMonth)
-    playheadRef.current = month >= monthCount - 1 ? 0 : month
-    setPlayhead(playheadRef.current)
-  }
+  const clock = useMonthClock({
+    month,
+    monthCount,
+    monthMs: MONTH_MS,
+    onChange: onMonth,
+  })
+  const { playing, shownMonth, baseMonth, goTo, toggle: togglePlay } = clock
 
   // ------------------------------------------------------------- fields
 
@@ -209,16 +178,14 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
     [bytesFor, table]
   )
 
-  const baseMonth = playing
-    ? Math.min(monthCount - 1, Math.floor(playhead))
-    : month
   const field = useMemo(() => fieldFor(baseMonth), [fieldFor, baseMonth])
   const nextField = useMemo(
     () =>
       playing && baseMonth + 1 < monthCount ? fieldFor(baseMonth + 1) : null,
     [fieldFor, playing, baseMonth, monthCount]
   )
-  const blend = playing && nextField ? playhead - baseMonth : 0
+  // No blend towards a month that hasn't loaded
+  const blend = nextField ? clock.blend : 0
 
   const scale = useMemo(
     () => makeColorScale(reversed(sequential("oranges")), OXYGEN_RANGE),
