@@ -74,7 +74,6 @@ Components use Tailwind utility classes inline in JSX. No CSS modules are used.
 
 ### Scoped CSS files
 A few components have companion `.css` files for third-party library overrides that cannot be done with Tailwind:
-- `components/map/map-view.css` — Leaflet control overrides
 - `components/map/time-controls.css` — Radix UI theme overrides
 - `components/video.css`
 

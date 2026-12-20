@@ -1,11 +1,16 @@
 import Link from "next/link"
 
+import { toMetadata } from "@/lib/search/metadata"
 import { Separator } from "@/components/ui/separator"
 import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
 import HeatwaveExplorer from "./HeatwaveExplorer"
+import { searchMeta } from "./search-meta"
+
+// Tab title and SEO come from the same object the search index reads
+export const metadata = toMetadata(searchMeta, "/interactive/ocean/heatwaves")
 
 export default async function Pages() {
   return (
@@ -16,13 +21,9 @@ export default async function Pages() {
       />
       <div className="space-y-4">
         <h1 className="text-3xl font-semibold">
-          Marine Heatwaves: Sea Surface Temperature Anomalies
+          {searchMeta.heading ?? searchMeta.title}
         </h1>
-        <p className="text-sm">
-          Explore eleven years of monthly sea surface temperature from the
-          LiveOcean model, 2014–2024, compared with what is normal for each
-          month, including the &ldquo;Blob&rdquo; marine heatwave of 2014–2016.
-        </p>
+        <p className="text-sm">{searchMeta.description}</p>
         <Separator />
       </div>
 
