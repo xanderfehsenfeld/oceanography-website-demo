@@ -32,7 +32,7 @@ import {
   type OceanGrid,
 } from "@/lib/ocean/grid"
 import type { CurrentsManifest } from "@/lib/ocean/types"
-import { numbers, oneOf, text, useUrlState } from "@/lib/url-state"
+import { mapCamera, oneOf, text, useUrlState } from "@/lib/url-state"
 import ColorLegend from "@/components/charts/color-legend"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientCurrentsMap from "@/components/map/client-currents-map"
@@ -60,7 +60,7 @@ const URL_STATE = {
   /** particles or fixed arrows; "auto" follows the system's reduce-motion setting */
   motion: oneOf("motion", MOTIONS, "auto"),
   /** lat, lng, zoom */
-  camera: numbers("c", 3),
+  camera: mapCamera("c"),
 }
 
 // A summer month: the southward shelf current, the Columbia plume carried

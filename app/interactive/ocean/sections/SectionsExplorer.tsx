@@ -14,7 +14,7 @@ import {
 import { fetchSectionValues } from "@/lib/ocean/fetchers"
 import { frameMeans, placeNear, smoothAlongLine } from "@/lib/ocean/sections"
 import type { SectionsManifest, SectionVariable } from "@/lib/ocean/types"
-import { numbers, oneOf, text, useUrlState } from "@/lib/url-state"
+import { mapCamera, oneOf, text, useUrlState } from "@/lib/url-state"
 import ColorLegend from "@/components/charts/color-legend"
 import SectionPlot, { type SectionHover } from "@/components/charts/section-plot"
 import TimelineStrip from "@/components/charts/timeline-strip"
@@ -60,7 +60,7 @@ const URL_STATE = {
   /** depth axis; "auto" stretches it only where the sea floor is very deep */
   depth: oneOf("z", ["auto", "even", "stretched"] as const, "auto"),
   /** lat, lng, zoom */
-  camera: numbers("c", 3),
+  camera: mapCamera("c"),
 }
 
 // August 2021: late summer, when Hood Canal's deep water is lowest in

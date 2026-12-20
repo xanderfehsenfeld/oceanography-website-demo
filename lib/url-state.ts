@@ -23,6 +23,11 @@ export interface UrlParam<T> {
   /** undefined for text that isn't a valid value (the fallback is used) */
   parse: (raw: string) => T | undefined
   format: (value: T) => string
+  /**
+   * Other parameters that say the same thing and are dropped from the URL
+   * once the page has written this one (see `mapCamera`).
+   */
+  replaces?: string[]
 }
 
 type Schema = Record<string, UrlParam<any>> // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -71,6 +76,20 @@ export const numbers = (
   format: (v) => (v ? v.map((n) => +n.toFixed(digits)).join(",") : ""),
 })
 
+/**
+ * The map's camera, "lat,lng,zoom" (zoom in the site's scale).
+ *
+ * Every map also opens where a link's `lat`, `lng` and `zoom` say (DeckMap
+ * reads those itself, and they win over the page's initial camera). Once
+ * the page records its own camera, that is where the map is, so those
+ * three are removed: otherwise a reload would go back to where the link
+ * pointed, not to where the reader left the map.
+ */
+export const mapCamera = (key: string): UrlParam<number[] | null> => ({
+  ...numbers(key, 3),
+  replaces: ["lat", "lng", "zoom"],
+})
+
 /** Any number of such lists, such as pins "47.1,-123;48,-124.5". */
 export const numberLists = (
   key: string,
@@ -110,13 +129,19 @@ export function parseSearch<S extends Schema>(
   return out as UrlValues<S>
 }
 
-/** The query string ("" or "?a=1&b=2") holding `values` and any other keys already in `search`. */
+/**
+ * The query string ("" or "?a=1&b=2") holding `values` and any other keys
+ * already in `search`, less what the parameters named in `written` replace.
+ */
 export function formatSearch<S extends Schema>(
   schema: S,
   values: UrlValues<S>,
-  search = ""
+  search = "",
+  written: Iterable<keyof S> = []
 ): string {
   const params = new URLSearchParams(search)
+  for (const name of written)
+    for (const key of schema[name].replaces ?? []) params.delete(key)
   for (const name in schema) {
     const { key, format, fallback } = schema[name]
     const text = format(values[name])
@@ -140,6 +165,8 @@ export function useUrlState<S extends Schema>(schema: S) {
   const [values, setValues] = useState(() => defaultsOf(schema))
   const [ready, setReady] = useState(false)
   const latest = useRef(values)
+  /** the parameters this page has written since it opened */
+  const written = useRef(new Set<keyof S>())
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   useEffect(() => {
@@ -156,7 +183,12 @@ export function useUrlState<S extends Schema>(schema: S) {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => {
       const { pathname, search, hash } = window.location
-      const next = formatSearch(schema, latest.current, search)
+      const next = formatSearch(
+        schema,
+        latest.current,
+        search,
+        written.current
+      )
       if (next !== search) {
         // Next.js keeps its router state in history.state: pass it through
         window.history.replaceState(
@@ -172,6 +204,7 @@ export function useUrlState<S extends Schema>(schema: S) {
   const set = useCallback(
     (patch: Partial<UrlValues<S>>) => {
       latest.current = { ...latest.current, ...patch }
+      for (const name in patch) written.current.add(name)
       setValues(latest.current)
       write()
     },
@@ -186,6 +219,7 @@ export function useUrlState<S extends Schema>(schema: S) {
   const record = useCallback(
     (patch: Partial<UrlValues<S>>) => {
       latest.current = { ...latest.current, ...patch }
+      for (const name in patch) written.current.add(name)
       write()
     },
     [write]

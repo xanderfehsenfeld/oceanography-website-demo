@@ -24,7 +24,7 @@ import {
   type OceanGrid,
 } from "@/lib/ocean/grid"
 import type { HypoxiaAreas, HypoxiaManifest } from "@/lib/ocean/types"
-import { numberLists, numbers, oneOf, text, useUrlState } from "@/lib/url-state"
+import { mapCamera, numberLists, oneOf, text, useUrlState } from "@/lib/url-state"
 import ColorLegend from "@/components/charts/color-legend"
 import TimeSeriesChart, {
   type ChartSeries,
@@ -57,7 +57,7 @@ const URL_STATE = {
   region: text("region", /^[a-z]+$/, "shelf"),
   chart: oneOf("chart", ["timeline", "years"] as const, "timeline"),
   /** lat, lng, zoom */
-  camera: numbers("c", 3),
+  camera: mapCamera("c"),
   /** lat, lng of each pin */
   pins: numberLists("p", 2),
 }

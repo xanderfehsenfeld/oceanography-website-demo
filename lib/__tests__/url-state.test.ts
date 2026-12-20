@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  mapCamera,
   defaultsOf,
   formatSearch,
   numberLists,
@@ -59,5 +60,24 @@ describe("url state", () => {
         camera: [47.123456, -122, 9],
       })
     ).toBe("?c=47.123,-122,9")
+  })
+
+  it("drops a link's lat, lng and zoom once the page writes its own camera", () => {
+    const withCamera = { ...schema, camera: mapCamera("c") }
+    const link = "?lat=47.6&lng=-122.9&zoom=10&th=3"
+    const values = { ...defaultsOf(withCamera), threshold: "3" as const }
+    // not until the camera has been written: the link is still what counts
+    expect(formatSearch(withCamera, values, link)).toBe(link)
+    expect(formatSearch(withCamera, values, link, ["threshold"])).toBe(link)
+    expect(
+      formatSearch(
+        withCamera,
+        { ...values, camera: [47.2, -123, 9] },
+        link,
+        ["camera"]
+      )
+    ).toBe("?th=3&c=47.2,-123,9")
+    // back at the page's default camera, which the URL leaves out
+    expect(formatSearch(withCamera, values, link, ["camera"])).toBe("?th=3")
   })
 })
