@@ -3,9 +3,9 @@
 ## TypeScript Conventions
 
 ### Types vs interfaces
-- Use `interface` for object shapes that describe data or props: `interface IFeature`, `interface IMapDataProps`
+- Use `interface` for object shapes that describe data or props: `interface TrackBuffer`, `interface IMapDataProps`
 - Use `type` for unions, derived types, and aliases: `type Paths = { ... } | { spacer: true }`, `type TimesResponse = TimesData[]`
-- Prefix interfaces with `I` when they describe data/domain objects (existing convention: `IPoints`, `IFeature`, `IProperties`, `IMapDataProps`, `IDataFileNames`)
+- Prefix interfaces with `I` when they describe data/domain objects (existing convention: `IMapDataProps`, `IDataFileNames`)
 - Do **not** create a separate `Props` type alias unless the type is reused. Inline props directly on function params:
   ```ts
   const MyComponent = ({ value, onChange }: { value: number; onChange: (v: number) => void }) => { ... }
@@ -74,7 +74,7 @@ No global state library. Use:
 | `useState` | UI state: playback speed, slider value, loading flags, tooltip position |
 | `useRef` | DOM nodes and values that must not trigger a re-render (map container element, latest hover origin, throttle timestamps) |
 | `useSWR` | Server data fetching — always wrap in a custom hook (`useFetchData`) |
-| `useMemo` | Typed-array buffers and layer data derived from `IPoints[]` — never rebuild these per frame |
+| `useMemo` | Typed-array buffers and layer data derived from the `TrackBuffer` — never rebuild these per frame |
 | `useTheme()` | Dark/light mode from `next-themes`; read `resolvedTheme`, not `theme` |
 | Context | Minimal — only `ThemeProvider`, `MetadataProvider`, `SWRConfig` |
 

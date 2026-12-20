@@ -1,118 +1,95 @@
-import * as d3 from "d3"
-import { path } from "d3-path"
+import { curveCatmullRom } from "d3"
 
-interface IPointData {
-  x: number
-  y: number
-}
+/** Frames drawn per hour-long step of the forecast */
+export const FRAMES_PER_STEP = 10
 
-// Evaluate a cubic bezier at parameter t (0–1)
-function cubicBezierPoint(
-  p0: IPointData,
-  p1: IPointData,
-  p2: IPointData,
-  p3: IPointData,
-  t: number
-): IPointData {
-  const mt = 1 - t
-  return {
-    x:
-      mt ** 3 * p0.x +
-      3 * mt ** 2 * t * p1.x +
-      3 * mt * t ** 2 * p2.x +
-      t ** 3 * p3.x,
-    y:
-      mt ** 3 * p0.y +
-      3 * mt ** 2 * t * p1.y +
-      3 * mt * t ** 2 * p2.y +
-      t ** 3 * p3.y,
-  }
-}
+/** How many frames a track of `pointCount` points becomes */
+export const interpolatedFrameCount = (
+  pointCount: number,
+  framesPerStep: number = FRAMES_PER_STEP
+) => (pointCount < 2 ? pointCount : (pointCount - 1) * framesPerStep + 1)
 
-// Approximate arc length of a cubic bezier segment by sampling
-function bezierLength(
-  p0: IPointData,
-  p1: IPointData,
-  p2: IPointData,
-  p3: IPointData,
-  samples: number = 50
+/**
+ * Draws a centripetal Catmull-Rom spline (alpha 0.5) through one track and
+ * writes `framesPerStep` evenly spaced points per step (by curve parameter)
+ * into `out` as `[x, y]` pairs from `offset`, ending on the track's last point.
+ * Each original point lands exactly on a frame.
+ *
+ * d3 works out the curve's Bezier segments; this samples them as d3 hands
+ * them over, without building a path string or any per-point objects.
+ *
+ * Returns how many frames were written: `interpolatedFrameCount(xs.length)`.
+ */
+export function sampleSpline(
+  xs: ArrayLike<number | string>,
+  ys: ArrayLike<number | string>,
+  out: Float32Array,
+  offset: number,
+  framesPerStep: number = FRAMES_PER_STEP
 ): number {
-  let length = 0
-  let prev = cubicBezierPoint(p0, p1, p2, p3, 0)
-  for (let i = 1; i <= samples; i++) {
-    const curr = cubicBezierPoint(p0, p1, p2, p3, i / samples)
-    length += Math.hypot(curr.x - prev.x, curr.y - prev.y)
-    prev = curr
-  }
-  return length
-}
+  let o = offset
+  let cx = 0
+  let cy = 0
 
-// Extract cubic bezier segments from a CatmullRom curve via d3-path
-function extractBezierSegments(
-  points: IPointData[]
-): [IPointData, IPointData, IPointData, IPointData][] {
-  const segments: [IPointData, IPointData, IPointData, IPointData][] = []
-
-  const recorder = path()
-  d3
-    .line<IPointData>()
-    .x((d) => d.x)
-    .y((d) => d.y)
-    .curve(d3.curveCatmullRom.alpha(0.5))
-    // @ts-ignore
-    .context(recorder)(points)
-
-  // d3-path stores commands internally — serialize and parse them
-  const pathString = recorder.toString()
-  const commandRegex = /([MLC])\s*([\d.\s,e+-]+)/g
-  let match: RegExpExecArray | null
-  let current: IPointData = { x: 0, y: 0 }
-
-  while ((match = commandRegex.exec(pathString)) !== null) {
-    const cmd = match[1]
-    const nums = match[2]
-      .trim()
-      .split(/[\s,]+/)
-      .map(Number)
-
-    if (cmd === "M") {
-      current = { x: nums[0], y: nums[1] }
-    } else if (cmd === "C") {
-      // C cp1x,cp1y cp2x,cp2y ex,ey
-      for (let i = 0; i < nums.length; i += 6) {
-        const cp1 = { x: nums[i], y: nums[i + 1] }
-        const cp2 = { x: nums[i + 2], y: nums[i + 3] }
-        const end = { x: nums[i + 4], y: nums[i + 5] }
-        segments.push([current, cp1, cp2, end])
-        current = end
-      }
-    } else if (cmd === "L") {
-      // Straight line — treat as a degenerate bezier
-      const end = { x: nums[0], y: nums[1] }
-      segments.push([current, current, end, end])
-      current = end
+  const segment = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    x: number,
+    y: number
+  ) => {
+    // t = 1 is the next segment's t = 0, so it is left to that segment
+    for (let i = 0; i < framesPerStep; i++) {
+      const t = i / framesPerStep
+      const mt = 1 - t
+      const a = mt * mt * mt
+      const b = 3 * mt * mt * t
+      const c = 3 * mt * t * t
+      const d = t * t * t
+      out[o++] = a * cx + b * x1 + c * x2 + d * x
+      out[o++] = a * cy + b * y1 + c * y2 + d * y
     }
+    cx = x
+    cy = y
   }
 
-  return segments
-}
-
-export function interpolatePoints(
-  points: IPointData[],
-  numPointsPerSegment: number = 10
-): IPointData[] {
-  const segments = extractBezierSegments(points)
-  const result: IPointData[] = []
-
-  for (let s = 0; s < segments.length; s++) {
-    const [p0, p1, p2, p3] = segments[s]
-    const count = numPointsPerSegment
-    // Skip the last point of each segment except the final one to avoid duplicates
-    const end = s === segments.length - 1 ? count : count - 1
-    for (let i = 0; i <= end; i++) {
-      result.push(cubicBezierPoint(p0, p1, p2, p3, i / count))
-    }
+  const context = {
+    moveTo(x: number, y: number) {
+      cx = x
+      cy = y
+    },
+    // d3 draws a two-point track as a line: a Bezier whose controls are its ends
+    lineTo(x: number, y: number) {
+      segment(cx, cy, x, y, x, y)
+    },
+    bezierCurveTo(
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      x: number,
+      y: number
+    ) {
+      segment(x1, y1, x2, y2, x, y)
+    },
+    closePath() {},
   }
 
-  return result
+  const n = Math.min(xs.length, ys.length)
+  if (n === 0) return 0
+
+  // d3's curve types expect a canvas or d3-path context; it only calls these
+  const curve = curveCatmullRom.alpha(0.5)(
+    context as unknown as CanvasRenderingContext2D
+  )
+  curve.lineStart()
+  for (let i = 0; i < n; i++) curve.point(Number(xs[i]), Number(ys[i]))
+  curve.lineEnd()
+
+  // The last point
+  out[o++] = cx
+  out[o++] = cy
+
+  return (o - offset) / 2
 }

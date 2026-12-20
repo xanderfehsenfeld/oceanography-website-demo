@@ -99,7 +99,7 @@ export default function DrifterPathways({
   const {
     isLoading: isLoadingTracks,
     times,
-    points,
+    tracks,
   } = useFetchData(dataFilenames.tracks, dataFilenames.times)
 
   const [isLoadingRender, setIsLoadingRender] = useState(true)
@@ -109,7 +109,7 @@ export default function DrifterPathways({
   const onLoadData = useCallback(() => setIsLoadingRender(false), [])
 
   // The slider works in whole hours; frames are interpolated (several per hour)
-  const frameCount = points.length
+  const { frameCount } = tracks
   const hoursPerFrame = useMemo(
     // If labels can't be parsed, fall back to the 3-day forecast length
     () => getHoursPerFrame(times) ?? 72 / Math.max(frameCount - 1, 1),
@@ -134,7 +134,7 @@ export default function DrifterPathways({
     <ExplorerLayout
       map={
       <PathwaysMap
-        points={points}
+        tracks={tracks}
         startFrame={startFrame}
         durationFrames={endFrame - startFrame}
         onLoadData={onLoadData}

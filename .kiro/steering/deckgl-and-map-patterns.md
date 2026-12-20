@@ -106,16 +106,16 @@ The ocean explorers: `FieldMap` (`field-map.tsx`; heatwaves, surface, hypoxia, b
 
 ## Drifter Data Buffers (`drifter-map.tsx`)
 
-`useDrifterBuffers(allPoints)` re-packs the per-frame GeoJSON (`IPoints[]`) into typed arrays **once**, memoized on `allPoints`:
+`useDrifterBuffers(tracks)` derives its typed arrays from the `TrackBuffer` **once**, memoized on `tracks`:
 
 - `frames[f]` — `Float32Array` of `[lng, lat, …]` for every drifter at frame `f`
-- `tracks` — one `Float32Array`, drifter-major: each drifter's whole track is contiguous; `startIndices` marks where each begins
+- `tracks` — the `TrackBuffer`'s own `positions`, drifter-major: each drifter's whole track is contiguous; `startIndices` marks where each begins
 - `distances` — cumulative metres along each track (`cumulativeMeters`), used by the ants layer
 - `track(id)` — `subarray` views of one drifter's path and distances
 
 The `drifters` `ScatterplotLayer` uses deck.gl's binary data form, `data: { length, attributes: { getPosition: { value: frames[frame], size: 2 } } }`. Playback only swaps which `Float32Array` is passed; no objects are rebuilt per frame. Background tracks use the same form with `getPath` / `getTimestamps` attributes and `_pathType: "open"`. Colours are accessor functions keyed on `index`, with `updateTriggers` of `[selected, hovered?.id, isDark]`.
 
-The drifter id is its index in each frame's `features` array. `onLoadData` fires once `drifterCount > 0`.
+The drifter id is its index in the forecast's track list (`0 … drifterCount - 1`). `onLoadData` fires once `drifterCount > 0`.
 
 ## Playback (`app/interactive/drifters/usePlayback.ts`)
 

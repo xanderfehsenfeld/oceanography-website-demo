@@ -1,4 +1,4 @@
-import { IPoints } from "../../fetchData"
+import { TrackBuffer } from "../../fetchData"
 
 /**
  * Zoom level (256 px tiles) of the layer-coordinate basis used for searching.
@@ -37,21 +37,19 @@ export interface TrailIndex {
   ys: Float32Array
 }
 
-export function buildTrailIndex(points: IPoints[]): TrailIndex {
-  const frameCount = points.length
-  const drifterCount = frameCount ? points[0].features.length : 0
+export function buildTrailIndex({
+  frameCount,
+  drifterCount,
+  positions,
+}: TrackBuffer): TrailIndex {
   const xs = new Float32Array(drifterCount * frameCount)
   const ys = new Float32Array(drifterCount * frameCount)
 
-  for (let f = 0; f < frameCount; f++) {
-    const features = points[f].features
-    for (let d = 0; d < drifterCount; d++) {
-      const { latitude, longitude } = features[d].properties
-      const { x, y } = projectToLayer(latitude, longitude)
-      const i = d * frameCount + f
-      xs[i] = x
-      ys[i] = y
-    }
+  // Same drifter-major order as `positions`, one [lng, lat] pair per entry
+  for (let i = 0; i < drifterCount * frameCount; i++) {
+    const { x, y } = projectToLayer(positions[i * 2 + 1], positions[i * 2])
+    xs[i] = x
+    ys[i] = y
   }
 
   return { drifterCount, frameCount, xs, ys }

@@ -25,94 +25,54 @@ export const useFetchData = (tracksFilename: string, timesFilename: string) => {
     fetchDataKey(tracksFilename, timesFilename),
     ([_key, tracks, times]) => fetchData(tracks, times)
   )
-  return { points: data?.points ?? [], times: data?.times ?? [], isLoading }
+  return { tracks: data?.tracks ?? EMPTY_TRACKS, times: data?.times ?? [], isLoading }
 }
 ```
 
-Key format is a tuple `['fetchData', ...args]` — the string prefix lets the global SWR fetcher dispatch correctly. Export `fetchDataKey` from both the hook and the server-side prefetch module so the keys always match.
+Key format is a tuple `['fetchData', ...args]` — the string prefix lets the global SWR fetcher in `providers/swr` dispatch correctly. The hook passes the same fetcher itself, so it also works without the provider (as in the component tests).
 
-## Server-Side Prefetch
+## Why not render the drifters on the server
 
-> **Not currently wired up:** `prefetchFetchData` exists in `app/interactive/useFetchData.ts` and `Providers` accepts `swrFallback`, but `app/layout.tsx` renders `<Providers>` without it. The intended pattern is:
-
-For data needed immediately on first load (like Puget Sound drifters), prefetch on the server in the root layout:
-
-```ts
-// In app/layout.tsx (server component)
-const swrFallback = await prefetchFetchData('PS_tracks.json', 'PS_times.json')
-// Pass to <Providers swrFallback={swrFallback}> which populates the SWR cache
-```
-
-This eliminates the loading state on first render for the primary dataset.
+The map is WebGL and only renders in the browser, and the interpolated data (~11.6 MB of float32 for Puget Sound) is bigger than the raw forecast, so interpolating on the server would make the download worse. Keep the response small (the data service gzips it and allows 5 minutes of caching) and the client work cheap (see the next section).
 
 ## Fetch Function Conventions
 
 ```ts
-// For combined track+time data (live forecast)
 export const fetchData = async (
   tracksFilename: string,
   timesFilename: string
-): Promise<IMapDataProps> => { ... }
-
-// For static files with long cache TTL
-export const fetchPoints = async (filename: string) => {
-  const response = await fetch(`/api/liveocean-web/${filename}`, {
-    cache: "force-cache",
-    next: { revalidate: 3600 },
-  })
-  ...
-}
+): Promise<IMapDataProps> => { ... }  // throws if the response is not ok
 ```
 
-Use `cache: "force-cache"` and `next: { revalidate: 3600 }` for static reference data. Do not add cache headers to live forecast requests.
+Do not add `force-cache` to live forecast requests; the data service sets `Cache-Control` itself.
 
-## Service Worker Offload
+## Interpolation
 
-> **Currently disabled:** the offload block in `fetchData.ts` is commented out (it measured ~6× slower); interpolation runs on the main thread. `public/sw.js` still exists.
-
-`fetchData` was written to offload Catmull-Rom interpolation to a service worker at `/sw.js` using `MessageChannel`. If it is re-enabled it is a progressive enhancement — always provide the main-thread fallback:
-
-```ts
-// Attempt SW offload
-if (typeof window !== "undefined" && 'serviceWorker' in navigator) {
-  try {
-    // ... MessageChannel communication ...
-    if (workerResult?.points && workerResult?.times) return workerResult
-  } catch (err) {
-    console.warn('Service worker interpolation failed, falling back:', err)
-  }
-}
-// Fallback: main-thread interpolation
-```
+`buildTrackBuffer` (in `fetchData.ts`) interpolates each track with `sampleSpline` (`interpolate.ts`): d3's centripetal Catmull-Rom curve (`curveCatmullRom.alpha(0.5)`) is drawn into a small context object that samples each Bezier segment straight into the `Float32Array`. For Puget Sound (2016 drifters × 73 steps → 721 frames) this takes ~50 ms on the main thread, so no worker is needed. Do not go back to building GeoJSON features per point: that took 2–3 s and over a GB of memory.
 
 ## Domain Types
 
 Core types in `app/interactive/fetchData.ts` and `app/interactive/drifters/pugetsound/types.ts`:
 
 ```ts
-// Raw forecast data from API
-interface Track { x: number[]; y: number[] }  // x=longitude arrays, y=latitude arrays
+// Raw forecast data from the API; values arrive as strings, e.g. "-122.895"
+interface Track { x: (number | string)[]; y: (number | string)[] }  // x = longitudes, y = latitudes
 
-// Processed: one FeatureCollection per time step
-interface IPoints {
-  type: "FeatureCollection"
-  features: IFeature[]
+// Processed: every drifter's interpolated positions in one flat array
+interface TrackBuffer {
+  frameCount: number
+  drifterCount: number
+  positions: Float32Array  // drifter-major [lng, lat]; use positionIndex(tracks, drifter, frame)
 }
 
-interface IFeature {
-  type: "Feature"
-  properties: IProperties  // { latitude, longitude, id: string }
-  geometry: { type: "Point"; coordinates: [number, number] }  // [longitude, latitude]
-}
-
-// What useFetchData returns
+// What useFetchData returns (EMPTY_TRACKS until loaded)
 interface IMapDataProps {
-  points: IPoints[]
-  times: string[]  // formatted time strings e.g. "Jan 11, 2026, 4:00 PM"
+  tracks: TrackBuffer
+  times: string[]  // one formatted label per frame, e.g. "Jan 11, 2026, 4:00 PM"
 }
 ```
 
-GeoJSON `coordinates` follow the standard `[longitude, latitude]` order. The `id` field in properties is a string — `parseInt()` when needed as a number.
+A drifter's id is its index in the track list (`0 … drifterCount - 1`).
 
 ## Loading States
 
@@ -128,7 +88,7 @@ Show `<Skeleton loading={isLoading}>` from `@/components/ui/skeleton` on time di
 Time strings from the API look like `"01/11/2026 - 04PM PST"`. The parsing/interpolation pipeline:
 1. Normalize the string (replace separators, add `:00`, strip timezone)
 2. Parse with `new Date(normalized)`
-3. Interpolate using `d3.interpolateDate` (produces 10× more steps)
+3. Interpolate using `d3.interpolateDate` (10 labels per step, one per frame) — `interpolateTimes` in `fetchData.ts`
 4. Format with `Intl.DateTimeFormat` in `"America/Los_Angeles"` timezone
 
 Always display times in the `America/Los_Angeles` timezone.

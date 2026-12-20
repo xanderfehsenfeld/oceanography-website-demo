@@ -19,7 +19,7 @@ import {
   projectToLayer,
   queryDriftersAt,
 } from "@/app/interactive/drifters/_pathways/trailIndex"
-import { IPoints } from "@/app/interactive/fetchData"
+import { positionIndex, TrackBuffer } from "@/app/interactive/fetchData"
 
 import { pathwaysRadiusPx } from "../map-utils"
 import DeckMap, { SEA_LEVEL_OVERLAY } from "./deck-map"
@@ -103,7 +103,7 @@ interface Trail {
  * screens.
  */
 export default function PathwaysMap({
-  points,
+  tracks,
   startFrame,
   durationFrames,
   onLoadData,
@@ -115,7 +115,8 @@ export default function PathwaysMap({
   textBox,
   textBoxContent,
 }: {
-  points: IPoints[]
+  /** Every drifter's position at every frame */
+  tracks: TrackBuffer
   /** Frame at which drifters are matched to the cursor position */
   startFrame: number
   /** How many frames forward from the start to draw each path */
@@ -131,7 +132,7 @@ export default function PathwaysMap({
   textBox?: MapTextBoxPlacement
   textBoxContent?: ReactNode
 }) {
-  const index = useMemo(() => buildTrailIndex(points), [points])
+  const index = useMemo(() => buildTrailIndex(tracks), [tracks])
   const endFrame = pathEndFrame(index, startFrame, durationFrames)
   const totalFrames = Math.max(endFrame - startFrame, 0)
 
@@ -179,16 +180,13 @@ export default function PathwaysMap({
         const n = totalFrames + 1
         const path = new Float32Array(n * 2)
         const timestamps = new Float32Array(n)
-        for (let i = 0; i < n; i++) {
-          const { longitude, latitude } =
-            points[startFrame + i].features[id].properties
-          path[i * 2] = longitude
-          path[i * 2 + 1] = latitude
-          timestamps[i] = i
-        }
+        // A drifter's frames are contiguous in `positions`
+        const start = positionIndex(tracks, id, startFrame)
+        path.set(tracks.positions.subarray(start, start + n * 2))
+        for (let i = 0; i < n; i++) timestamps[i] = i
         return { id, path, timestamps }
       }),
-    [hitIds, points, startFrame, totalFrames]
+    [hitIds, tracks, startFrame, totalFrames]
   )
 
   // Restart the animation whenever the selection or time range changes

@@ -4,7 +4,7 @@ import { ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 import { PickingInfo } from "@deck.gl/core"
 import { PathLayer, ScatterplotLayer } from "@deck.gl/layers"
 
-import { IPoints } from "@/app/interactive/fetchData"
+import { EMPTY_TRACKS, TrackBuffer } from "@/app/interactive/fetchData"
 
 import { Tooltip } from "../../ui/tooltip"
 import { getDistanceInMiles } from "../map-utils"
@@ -61,29 +61,23 @@ const withAlpha = ([r, g, b]: RGBA, a: number): RGBA => [r, g, b, a]
 interface Track { id: number; path: Float32Array; distances: Float32Array }
 
 /**
- * Re-pack the per-frame GeoJSON into flat typed arrays once, so playback only
- * swaps which frame's buffer the GPU reads instead of rebuilding objects.
+ * Lay the drifter-major tracks out frame by frame as well, once, so playback
+ * only swaps which frame's buffer the GPU reads instead of rebuilding objects.
  */
-function useDrifterBuffers(allPoints: IPoints[]) {
+function useDrifterBuffers(trackBuffer: TrackBuffer) {
   return useMemo(() => {
-    const frameCount = allPoints.length
-    const drifterCount = frameCount ? allPoints[0].features.length : 0
+    const { frameCount, drifterCount } = trackBuffer
+    // drifter-major: one drifter's full track
+    const tracks = trackBuffer.positions
 
     // frame-major: positions of every drifter at one frame
     const frames: Float32Array[] = []
-    // drifter-major: one drifter's full track
-    const tracks = new Float32Array(drifterCount * frameCount * 2)
-
     for (let f = 0; f < frameCount; f++) {
       const frame = new Float32Array(drifterCount * 2)
-      const features = allPoints[f].features
       for (let i = 0; i < drifterCount; i++) {
-        const [lng, lat] = features[i].geometry.coordinates
-        frame[i * 2] = lng
-        frame[i * 2 + 1] = lat
         const t = (i * frameCount + f) * 2
-        tracks[t] = lng
-        tracks[t + 1] = lat
+        frame[i * 2] = tracks[t]
+        frame[i * 2 + 1] = tracks[t + 1]
       }
       frames.push(frame)
     }
@@ -115,15 +109,15 @@ function useDrifterBuffers(allPoints: IPoints[]) {
       startIndices,
       track,
     }
-  }, [allPoints])
+  }, [trackBuffer])
 }
 
 export interface DrifterMapProps {
   initialLat: number
   initialLong: number
   zoom: number
-  /** Every frame of drifter positions. */
-  allPoints?: IPoints[]
+  /** Every drifter's position at every frame. */
+  tracks?: TrackBuffer
   /** The frame (time step) to show. */
   frame?: number
   /** Real time between frames, used for the speed in the tooltip. */
@@ -141,7 +135,7 @@ function DrifterMap({
   initialLat,
   initialLong,
   zoom,
-  allPoints = [],
+  tracks = EMPTY_TRACKS,
   frame = 0,
   timeDeltaMS = 0,
   showAllLines = false,
@@ -150,7 +144,7 @@ function DrifterMap({
   controls,
   heightClassName,
 }: DrifterMapProps) {
-  const buffers = useDrifterBuffers(allPoints)
+  const buffers = useDrifterBuffers(tracks)
   const { frames, frameCount, drifterCount } = buffers
   const safeFrame = Math.min(Math.max(frame, 0), Math.max(frameCount - 1, 0))
   const positions = frames[safeFrame]
@@ -176,7 +170,7 @@ function DrifterMap({
   useEffect(() => {
     setSelected(new Set())
     setHovered(null)
-  }, [allPoints])
+  }, [tracks])
 
   const onHover = useCallback((info: PickingInfo) => {
     if (info.layer?.id === "drifters" && info.index >= 0) {
