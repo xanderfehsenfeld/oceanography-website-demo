@@ -50,6 +50,8 @@ const temperature = [
 const phytoplankton = [
   "/docs/gallery/phytoplankton_year",
   "/interactive/ocean/surface",
+  // Spring Bloom Timing is the page about when blooms start
+  "/interactive/ocean/bloom",
 ]
 
 const DATA_ACCESS = "/docs/aboutthemodel/data_access"
