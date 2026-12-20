@@ -1,23 +1,26 @@
 import Link from "next/link"
 
+import { toMetadata } from "@/lib/search/metadata"
 import { Separator } from "@/components/ui/separator"
 import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
 import BloomExplorer from "./BloomExplorer"
+import { searchMeta } from "./search-meta"
+
+// Tab title and SEO come from the same object the search index reads
+export const metadata = toMetadata(searchMeta, "/interactive/ocean/bloom")
 
 export default async function Pages() {
   return (
     <section className="flex-3">
       <ArticleBreadcrumb paths={["ocean", "bloom"]} prefix={"/interactive"} />
       <div className="space-y-4">
-        <h1 className="text-3xl font-semibold">Spring Bloom Timing</h1>
-        <p className="text-sm">
-          See when the spring phytoplankton bloom starts in the LiveOcean model,
-          place by place and year by year from 2013 to 2024, and whether it is
-          getting earlier.
-        </p>
+        <h1 className="text-3xl font-semibold">
+          {searchMeta.heading ?? searchMeta.title}
+        </h1>
+        <p className="text-sm">{searchMeta.description}</p>
         <Separator />
       </div>
 
