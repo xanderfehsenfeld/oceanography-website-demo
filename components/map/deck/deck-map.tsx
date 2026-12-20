@@ -24,7 +24,7 @@ import {
 import { SolidPolygonLayer } from "@deck.gl/layers"
 import DeckGL, { DeckGLRef } from "@deck.gl/react"
 import { useTheme } from "next-themes"
-import { LuBox, LuCompass } from "react-icons/lu"
+import { LuBox, LuCompass, LuWaves } from "react-icons/lu"
 import {
   RxEnterFullScreen,
   RxExitFullScreen,
@@ -37,8 +37,20 @@ import { Button } from "@/components/ui/button"
 import { Attribution } from "../attribution"
 import MapScale, { MapBounds } from "../map-scale"
 import { BASEMAP_TILES, basemapColors, basemapLayers } from "./basemap"
-import { ELEVATION_SOURCE, LOW_GROUND_Z, TerrainTilesLayer } from "./terrain"
-import { useTerrainMode } from "./use-terrain-mode"
+import {
+  BathymetryMode,
+  DEEP_WATER_SHADE,
+  SEA_FLOOR_COLOR,
+  SEA_FLOOR_MIN_M,
+  WATER_TINT,
+} from "./bathymetry"
+import {
+  ELEVATION_SOURCE,
+  LOW_GROUND_Z,
+  TERRAIN_EXAGGERATION,
+  TerrainTilesLayer,
+} from "./terrain"
+import { useSeaFloorChoice, useTerrainMode } from "./use-terrain-mode"
 import { stackLayers, waterMaskLayer } from "./water-mask"
 
 export const MAX_BOUNDS = {
@@ -87,14 +99,19 @@ export const WATER_MASK_ID = "water-mask"
  */
 const WATER_SURFACE_Z = LOW_GROUND_Z - 2
 const [TILES_WEST, TILES_SOUTH, TILES_EAST, TILES_NORTH] = BASEMAP_TILES.bounds
-const WATER_SURFACE = [
+// Under the sea floor when that is drawn: what shows where a floor tile is
+// still loading, or where the tile set has none
+const WATER_BACKDROP_Z = SEA_FLOOR_MIN_M * TERRAIN_EXAGGERATION - 10
+const waterRectangle = (z: number) => [
   [
-    [TILES_WEST, TILES_SOUTH, WATER_SURFACE_Z],
-    [TILES_EAST, TILES_SOUTH, WATER_SURFACE_Z],
-    [TILES_EAST, TILES_NORTH, WATER_SURFACE_Z],
-    [TILES_WEST, TILES_NORTH, WATER_SURFACE_Z],
+    [TILES_WEST, TILES_SOUTH, z],
+    [TILES_EAST, TILES_SOUTH, z],
+    [TILES_EAST, TILES_NORTH, z],
+    [TILES_WEST, TILES_NORTH, z],
   ],
 ]
+const WATER_SURFACE = waterRectangle(WATER_SURFACE_Z)
+const WATER_BACKDROP = waterRectangle(WATER_BACKDROP_Z)
 
 // Hillshade lighting: brightness = ambient + sun * cos(angle to sun).
 // `flat` is the brightness of level ground. Light mode's land colour is
@@ -181,6 +198,13 @@ export interface DeckMapProps {
   /** Called with the current viewport after every move or resize. */
   onViewportChange?: (viewport: WebMercatorViewport) => void
   /**
+   * The sea floor under the water, where the terrain tiles have depths:
+   * `on` (the default), `subtle` for a quieter floor, `off` for the plain
+   * sea, without the button that toggles it. For maps whose data is a
+   * field that covers the water anyway.
+   */
+  bathymetry?: BathymetryMode
+  /**
    * Draw the latitude/longitude scales over the map in fullscreen. Turn off
    * for maps with their own overlays along the edges (e.g. a colour bar).
    */
@@ -235,6 +259,7 @@ function DeckMap({
   onPointerLeave,
   onViewStateChange,
   onViewportChange,
+  bathymetry = "on",
   fullscreenScale = true,
   controls,
   overlay,
@@ -351,7 +376,16 @@ function DeckMap({
   }
 
   // ── layers ────────────────────────────────────────────────────────────────
-  const terrainMode = useTerrainMode().status
+  const terrain = useTerrainMode()
+  const terrainMode = terrain.status
+  // The sea floor: only where the tile set has it, the page wants it and
+  // the reader has not switched it off
+  const hasSeaFloor = bathymetry !== "off" && terrain.manifest?.bathymetry === true
+  const [wantsSeaFloor, toggleSeaFloor] = useSeaFloorChoice()
+  const seaFloorTint =
+    bathymetry !== "off" && hasSeaFloor && wantsSeaFloor
+      ? WATER_TINT[bathymetry]
+      : null
   const colors = basemapColors(isDark)
   const lighting = isDark ? LIGHTING.dark : LIGHTING.light
 
@@ -373,18 +407,53 @@ function DeckMap({
 
   // The sea: one flat surface under the terrain, seen wherever the terrain
   // is cut away. In the colour the draped, lit water fill had.
+  const waterColor = useMemo(
+    () =>
+      colors.water.slice(0, 3).map((c) => Math.round(c * lighting.flat)) as [
+        number,
+        number,
+        number,
+      ],
+    [colors, lighting]
+  )
+  const hasFloor = seaFloorTint !== null
   const waterSurface = useMemo(
     () =>
       new SolidPolygonLayer<number[][]>({
         id: "water-surface",
-        data: WATER_SURFACE,
+        data: hasFloor ? WATER_BACKDROP : WATER_SURFACE,
         getPolygon: (ring) => ring as never,
-        getFillColor: colors.water
-          .slice(0, 3)
-          .map((c) => Math.round(c * lighting.flat)) as [number, number, number],
+        getFillColor: waterColor,
         pickable: false,
       }),
-    [colors, lighting]
+    [waterColor, hasFloor]
+  )
+
+  // The sea floor, between that surface and the land (see bathymetry.ts)
+  const seaFloorLayer = useMemo(
+    () =>
+      seaFloorTint &&
+      new TerrainTilesLayer({
+        id: "sea-floor",
+        elevationData: ELEVATION_SOURCE.url,
+        mode: terrainMode,
+        extent: [
+          MAX_BOUNDS.west,
+          MAX_BOUNDS.south,
+          MAX_BOUNDS.east,
+          MAX_BOUNDS.north,
+        ],
+        material: TERRAIN_MATERIAL,
+        seaFloor: {
+          floorColor: isDark ? SEA_FLOOR_COLOR.dark : SEA_FLOOR_COLOR.light,
+          waterColor: waterColor.map((c) =>
+            Math.round(c * DEEP_WATER_SHADE[isDark ? "dark" : "light"])
+          ) as [number, number, number],
+          tint: seaFloorTint,
+        },
+        pickable: false,
+      }),
+    [seaFloorTint, terrainMode, isDark, waterColor]
   )
 
   // See needsSharperCover in terrain.ts
@@ -426,7 +495,12 @@ function DeckMap({
   const context = { isDark, viewState }
   const allLayers = stackLayers({
     masks,
-    base: [waterSurface, terrainLayer, ...basemap],
+    base: [
+      waterSurface,
+      ...(seaFloorLayer ? [seaFloorLayer] : []),
+      terrainLayer,
+      ...basemap,
+    ],
     data: layers?.(context) ?? [],
     overlay: overlayLayers?.(context) ?? [],
     waterMaskId: hasWaterMasks ? WATER_MASK_ID : null,
@@ -573,6 +647,19 @@ function DeckMap({
               <LuBox className="h-[1.1rem] w-[1.1rem]" />
             )}
           </Button>
+          {hasSeaFloor && (
+            <Button
+              variant="map"
+              size="icon"
+              title={wantsSeaFloor ? "Hide the sea floor" : "Show the sea floor"}
+              aria-label="Sea floor"
+              aria-pressed={wantsSeaFloor}
+              className={`h-11 w-11 cursor-pointer ${wantsSeaFloor ? "" : "opacity-60"}`}
+              onClick={toggleSeaFloor}
+            >
+              <LuWaves className="h-[1.1rem] w-[1.1rem]" />
+            </Button>
+          )}
         </div>
 
         {/* top-right: theme toggle (only in fullscreen, like before) */}
@@ -599,7 +686,7 @@ function DeckMap({
           : overlay}
 
         <div ref={bottomRef} className="absolute right-0 bottom-0 left-0 z-20">
-          <Attribution />
+          <Attribution sources={terrain.manifest?.attribution} />
           {controls}
         </div>
 

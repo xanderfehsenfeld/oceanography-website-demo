@@ -159,6 +159,8 @@ function FieldMap({
       initialLong={initialLong}
       zoom={zoom}
       initialPitch={0}
+      // the field covers the water
+      bathymetry="off"
       fullscreenScale={false}
       onHover={(info) => onHover(positionOf(info))}
       onClick={(info) => {

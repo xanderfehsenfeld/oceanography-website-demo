@@ -52,6 +52,29 @@ describe("theme-dependent map layers", () => {
     )
   })
 
+  test("the sea floor's colours are update triggers too", () => {
+    const floor = (isDark: boolean) => {
+      const layer = new TerrainTilesLayer({
+        id: "sea-floor",
+        elevationData: "https://example.com/{z}/{x}/{y}.png",
+        mode: "v2",
+        seaFloor: {
+          floorColor: isDark ? [54, 60, 66] : [210, 217, 218],
+          waterColor: basemapColors(isDark).water.slice(0, 3) as [number, number, number],
+          tint: { shallow: 0.35, deep: 0.88, fadeDepthM: 90 },
+        },
+      })
+      layer.state = {}
+      return layer.renderLayers()
+    }
+    expect(triggersOf(floor(true)).renderSubLayers).not.toEqual(
+      triggersOf(floor(false)).renderSubLayers
+    )
+    expect(triggersOf(floor(true)).getTileData).toEqual(
+      triggersOf(floor(false)).getTileData
+    )
+  })
+
   test("every basemap colour accessor has a trigger that changes with the theme", () => {
     const light = basemapLayers(false, 10)
     const dark = basemapLayers(true, 10)

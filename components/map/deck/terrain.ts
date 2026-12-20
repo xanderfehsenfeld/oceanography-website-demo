@@ -10,8 +10,10 @@ import { MaskExtension } from "@deck.gl/extensions"
 import { TileLayer, _Tileset2D as Tileset2D } from "@deck.gl/geo-layers"
 import { SimpleMeshLayer } from "@deck.gl/mesh-layers"
 
+import { WaterTint } from "./bathymetry"
 import { loadTerrainTile } from "./terrain-client"
 import {
+  FLOOR_RULES,
   getTerrainMode,
   LAND_RULES,
   RefinementRules,
@@ -117,6 +119,13 @@ export const ELEVATION_SOURCE = {
 export const meshErrorForZoom = (z: number) =>
   3 * 2 ** Math.min(5, Math.max(0, 12 - z))
 
+/**
+ * The sea floor is drawn compressed and at half the land's relief (see
+ * bathymetry.ts), so an error that is invisible on a mountainside would
+ * flatten it away.
+ */
+const FLOOR_ERROR_DIVISOR = 8
+
 type TileIndicesOptions = Parameters<Tileset2D["getTileIndices"]>[0]
 
 /** Tile selection from the manifest; see terrain-manifest.ts for the rules. */
@@ -138,6 +147,11 @@ export class ManifestTileset extends Tileset2D {
       this.rules
     )
   }
+}
+
+/** The sea floor's tiles (only ever used with a manifest) */
+export class SeaFloorTileset extends ManifestTileset {
+  protected rules = FLOOR_RULES
 }
 
 // ─── the land mesh ───────────────────────────────────────────────────────────
@@ -245,6 +259,87 @@ if (mask.enabled && coast.color.a > 0.0 && !bool(picking.isActive)) {
   }
 }
 
+// ─── the sea floor mesh ──────────────────────────────────────────────────────
+
+/** How the sea floor is coloured; see bathymetry.ts */
+export interface SeaFloorLook {
+  floorColor: RGB
+  /** The water's colour as it is on screen (it is not lit again) */
+  waterColor: RGB
+  tint: WaterTint
+}
+
+const seaFloorUniformBlock = `\
+layout(std140) uniform seaFloorUniforms {
+  vec4 floorColor;
+  vec4 waterColor;
+  // share of water at the shore, share at depth, depth of the fade (m)
+  vec4 tint;
+} seaFloor;
+`
+
+const seaFloorUniforms = {
+  name: "seaFloor",
+  vs: seaFloorUniformBlock,
+  fs: seaFloorUniformBlock,
+  uniformTypes: {
+    floorColor: "vec4<f32>",
+    waterColor: "vec4<f32>",
+    tint: "vec4<f32>",
+  },
+} as const
+
+/**
+ * One tile of sea floor, seen through water. The mesh's vertex colour is
+ * not a colour but the depth in metres (terrain-pipeline.ts); the fragment
+ * shader lights the bare floor like the land, then mixes in the water
+ * colour by depth. The water is painted into the floor rather than drawn
+ * as a second, blended surface above it: one opaque pass, no sorting
+ * against the data, and a look that does not change with the camera angle.
+ */
+class SeaFloorMeshLayer extends SimpleMeshLayer<unknown, { look: SeaFloorLook }> {
+  static layerName = "SeaFloorMeshLayer"
+  static defaultProps = { look: { type: "object", value: null } } as never
+
+  getShaders() {
+    const shaders = super.getShaders()
+    return {
+      ...shaders,
+      modules: [...shaders.modules, seaFloorUniforms],
+      inject: {
+        ...shaders.inject,
+        "fs:#main-end": `\
+if (!bool(picking.isActive)) {
+  float depth = max(vColor.r, 0.0);
+  vec3 bare = lighting_getLightColor(seaFloor.floorColor.rgb, cameraPosition, position_commonspace.xyz, normal);
+  float water = mix(seaFloor.tint.y, seaFloor.tint.x, exp(-depth / seaFloor.tint.z));
+  fragColor = vec4(mix(bare, seaFloor.waterColor.rgb, water), 1.0);
+}
+`,
+      },
+    }
+  }
+
+  draw(opts: Parameters<SimpleMeshLayer["draw"]>[0]) {
+    const { floorColor, waterColor, tint } = this.props.look
+    const model = (
+      this.state as {
+        model?: {
+          shaderInputs: { setProps: (props: Record<string, unknown>) => void }
+        }
+      }
+    ).model
+    model?.shaderInputs.setProps({
+      seaFloor: {
+        floorColor: [...floorColor.map((c) => c / 255), 1],
+        waterColor: [...waterColor.map((c) => c / 255), 1],
+        tint: [tint.shallow, tint.deep, tint.fadeDepthM, 0],
+      },
+    })
+    super.draw(opts)
+  }
+}
+
 // ─── the tiled layer ─────────────────────────────────────────────────────────
 
 export interface TerrainTilesLayerProps {
@@ -267,6 +362,11 @@ export interface TerrainTilesLayerProps {
    * ceil(camera zoom + 0.5). See `needsSharperCover`.
    */
   detailZoom: number
+  /**
+   * Draw the sea floor instead of the land (tile sets with bathymetry
+   * only), looking like this.
+   */
+  seaFloor?: SeaFloorLook | null
 }
 
 /**
@@ -286,6 +386,7 @@ interface DeckMesh {
     POSITION: { value: Float32Array; size: 3 }
     NORMAL: { value: Float32Array; size: 3 }
     TEXCOORD_0: { value: Float32Array; size: 2 }
+    COLOR_0?: { value: Float32Array; size: 3 }
   }
   indices: { value: Uint32Array; size: 1 }
   header: {
@@ -303,6 +404,7 @@ export function toDeckMesh(
       POSITION: { value: mesh.positions, size: 3 },
       NORMAL: { value: mesh.normals, size: 3 },
       TEXCOORD_0: { value: mesh.texCoords, size: 2 },
+      ...(mesh.depths && { COLOR_0: { value: mesh.depths, size: 3 } }),
     },
     indices: { value: mesh.indices, size: 1 },
     header: {
@@ -340,6 +442,7 @@ const defaultProps: DefaultProps<TerrainTilesLayerProps> = {
   material: { type: "object", value: true as never },
   seaMaskId: { type: "object", value: "" as never },
   detailZoom: { type: "number", value: 0 },
+  seaFloor: { type: "object", value: null },
 }
 
 /**
@@ -365,10 +468,14 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
   }
 
   private async loadTile(tile: TileHeader) {
-    const { elevationData } = this.props
+    const { elevationData, seaFloor } = this.props
     const mode = getTerrainMode()
-    const exists =
-      mode.status !== "v2" || tileKind(mode.manifest, tile.index) !== "."
+    const kind =
+      mode.status === "v2" ? tileKind(mode.manifest, tile.index) : null
+    const exists = kind !== "."
+    // No floor to draw under a tile that is all land, or beyond the tiles
+    if (seaFloor && (kind === null || kind === "L" || kind === "."))
+      return null
     const { viewport } = this.context
     const [minX, minY] = viewport.projectFlat([tile.bbox.west, tile.bbox.south])
     const [maxX, maxY] = viewport.projectFlat([tile.bbox.east, tile.bbox.north])
@@ -378,7 +485,9 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
         url: exists ? tileUrl(elevationData, tile.index) : null,
         bounds,
         legacy: mode.status === "legacy",
-        meshMaxError: meshErrorForZoom(tile.index.z),
+        meshMaxError:
+          meshErrorForZoom(tile.index.z) / (seaFloor ? FLOOR_ERROR_DIVISOR : 1),
+        surface: seaFloor ? "floor" : "land",
       },
       tile.signal
     )
@@ -390,7 +499,21 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
   ) {
     const { data: mesh, tile } = props
     if (!mesh) return null
-    const { color, coastColor, material, seaMaskId, detailZoom } = this.props
+    const { color, coastColor, material, seaMaskId, detailZoom, seaFloor } =
+      this.props
+    if (seaFloor)
+      return new SeaFloorMeshLayer(props as never, {
+        data: DUMMY_DATA,
+        mesh,
+        _instanced: false,
+        coordinateSystem: COORDINATE_SYSTEM.CARTESIAN,
+        getPosition: () => [0, 0, 0],
+        // white: the vertex colour (the depth) reaches the shader as it is
+        getColor: [255, 255, 255],
+        material,
+        look: seaFloor,
+        pickable: false,
+      } as never)
     const sharper = needsSharperCover(tile.index.z, detailZoom)
     return new LandMeshLayer(props as never, {
       id: sharper ? `${props.id}-sharper` : props.id,
@@ -427,18 +550,32 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
   }
 
   renderLayers(): Layer {
-    const { elevationData, mode, extent, color, coastColor, seaMaskId, detailZoom } =
-      this.props
+    const {
+      elevationData,
+      mode,
+      extent,
+      color,
+      coastColor,
+      seaMaskId,
+      detailZoom,
+      seaFloor,
+    } = this.props
     return new TileLayer(
       this.getSubLayerProps({ id: "tiles" }),
       {
-        TilesetClass: ManifestTileset,
+        TilesetClass: seaFloor ? SeaFloorTileset : ManifestTileset,
         getTileData: this.loadTile.bind(this),
         renderSubLayers: this.renderTile.bind(this),
         onViewportLoad: this.onViewportLoad.bind(this),
         updateTriggers: {
           getTileData: [elevationData, mode],
-          renderSubLayers: [...color, ...coastColor, seaMaskId, detailZoom],
+          renderSubLayers: seaFloor
+            ? [
+                ...seaFloor.floorColor,
+                ...seaFloor.waterColor,
+                ...Object.values(seaFloor.tint),
+              ]
+            : [...color, ...coastColor, seaMaskId, detailZoom],
         },
         zRange: this.state.zRange || null,
         extent,
