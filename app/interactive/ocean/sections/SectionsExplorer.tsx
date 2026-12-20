@@ -2,7 +2,6 @@
 
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 import dynamic from "next/dynamic"
-import { Select, Skeleton } from "@radix-ui/themes"
 import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
 import {
@@ -15,6 +14,13 @@ import { fetchSectionValues } from "@/lib/ocean/fetchers"
 import { frameMeans, placeNear, smoothAlongLine } from "@/lib/ocean/sections"
 import type { SectionsManifest, SectionVariable } from "@/lib/ocean/types"
 import { mapCamera, oneOf, text, useUrlState } from "@/lib/url-state"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
 import ColorLegend from "@/components/charts/color-legend"
 import SectionPlot, { type SectionHover } from "@/components/charts/section-plot"
 import TimelineStrip from "@/components/charts/timeline-strip"
@@ -356,20 +362,19 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
       onPointerMove={(e) => e.stopPropagation()}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Select.Root
+        <Select
           value={section?.id ?? ""}
           onValueChange={(id) => set({ section: id })}
-          size="1"
         >
-          <Select.Trigger aria-label="Section line" />
-          <Select.Content>
+          <SelectTrigger aria-label="Section line" />
+          <SelectContent>
             {manifest?.sections.map((s) => (
-              <Select.Item key={s.id} value={s.id}>
+              <SelectItem key={s.id} value={s.id}>
                 {s.label}
-              </Select.Item>
+              </SelectItem>
             ))}
-          </Select.Content>
-        </Select.Root>
+          </SelectContent>
+        </Select>
         <div role="group" aria-label="Variable" className="flex gap-1">
           {VARIABLES.map((v) => (
             <PanelButton

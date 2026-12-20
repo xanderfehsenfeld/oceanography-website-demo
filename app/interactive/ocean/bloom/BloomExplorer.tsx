@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
 } from "react"
-import { SegmentedControl, Select, Skeleton } from "@radix-ui/themes"
 import { useTheme } from "next-themes"
 import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
@@ -41,13 +40,27 @@ import type {
   BloomStats,
   SurfaceManifest,
 } from "@/lib/ocean/types"
-import { mapCamera, numberLists, oneOf, text, useUrlState } from "@/lib/url-state"
+import {
+  mapCamera,
+  numberLists,
+  oneOf,
+  text,
+  useUrlState,
+} from "@/lib/url-state"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientFieldMap from "@/components/map/client-field-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
-import { MapPanel } from "@/components/map/map-panel"
 import { NO_VALUE } from "@/components/map/deck/field-layer"
+import { MapPanel } from "@/components/map/map-panel"
 
 import MapLegend from "../_shared/MapLegend"
 import PanelButton from "../_shared/PanelButton"
@@ -331,19 +344,14 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
           <span className="text-xs" id="view-label">
             Show
           </span>
-          <SegmentedControl.Root
-            size="1"
+          <ToggleGroup
             value={view}
             aria-labelledby="view-label"
             onValueChange={(v) => set({ view: v as View })}
           >
-            <SegmentedControl.Item value="date">
-              Start date
-            </SegmentedControl.Item>
-            <SegmentedControl.Item value="diff">
-              Versus usual
-            </SegmentedControl.Item>
-          </SegmentedControl.Root>
+            <ToggleGroupItem value="date">Start date</ToggleGroupItem>
+            <ToggleGroupItem value="diff">Versus usual</ToggleGroupItem>
+          </ToggleGroup>
           <div className="ml-auto flex items-center gap-1">
             <PanelButton
               aria-label="Previous year"
@@ -400,10 +408,7 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
             </>
           )}
         </p>
-        <p
-          className="min-h-[2.5em] text-xs tabular-nums"
-          data-testid="readout"
-        >
+        <p className="min-h-[2.5em] text-xs tabular-nums" data-testid="readout">
           {hover && hover.cell && shownBytes ? (
             <>
               {formatLatLng(hover.lat, hover.lng)}:{" "}
@@ -474,20 +479,19 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
 
         <label className="flex flex-wrap items-center gap-2 text-sm">
           Region:
-          <Select.Root
+          <Select
             value={region?.id ?? ""}
             onValueChange={(id) => set({ region: id })}
-            size="1"
           >
-            <Select.Trigger aria-label="Region" />
-            <Select.Content>
+            <SelectTrigger aria-label="Region" />
+            <SelectContent>
               {regions?.map((r) => (
-                <Select.Item key={r.id} value={r.id}>
+                <SelectItem key={r.id} value={r.id}>
                   {r.label}
-                </Select.Item>
+                </SelectItem>
               ))}
-            </Select.Content>
-          </Select.Root>
+            </SelectContent>
+          </Select>
         </label>
 
         <p className="text-sm" data-testid="region-summary">

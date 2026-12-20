@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
 } from "react"
-import { SegmentedControl, Skeleton } from "@radix-ui/themes"
 import { useTheme } from "next-themes"
 import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
@@ -33,6 +32,8 @@ import {
 } from "@/lib/ocean/grid"
 import type { CurrentsManifest } from "@/lib/ocean/types"
 import { mapCamera, oneOf, text, useUrlState } from "@/lib/url-state"
+import { Skeleton } from "@/components/ui/skeleton"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientCurrentsMap from "@/components/map/client-currents-map"
@@ -338,8 +339,7 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
         onPointerMove={(e) => e.stopPropagation()}
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <SegmentedControl.Root
-            size="1"
+          <ToggleGroup
             value={typical ? "typical" : "month"}
             aria-label="Which months"
             onValueChange={(v) => {
@@ -349,13 +349,13 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
               set({ mode: v as Mode })
             }}
           >
-            <SegmentedControl.Item value="month">
+            <ToggleGroupItem value="month">
               This month
-            </SegmentedControl.Item>
-            <SegmentedControl.Item value="typical">
+            </ToggleGroupItem>
+            <ToggleGroupItem value="typical">
               Typical month
-            </SegmentedControl.Item>
-          </SegmentedControl.Root>
+            </ToggleGroupItem>
+          </ToggleGroup>
           <label className="flex cursor-pointer items-center gap-1.5 text-xs">
             <input
               type="checkbox"

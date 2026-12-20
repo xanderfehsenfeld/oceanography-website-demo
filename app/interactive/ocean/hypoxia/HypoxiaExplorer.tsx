@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
 } from "react"
-import { SegmentedControl, Select, Skeleton } from "@radix-ui/themes"
 import { useTheme } from "next-themes"
 import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
@@ -25,6 +24,14 @@ import {
 } from "@/lib/ocean/grid"
 import type { HypoxiaAreas, HypoxiaManifest } from "@/lib/ocean/types"
 import { mapCamera, numberLists, oneOf, text, useUrlState } from "@/lib/url-state"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
 import TimeSeriesChart, {
   type ChartSeries,
@@ -338,18 +345,17 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
           <span className="text-xs" id="threshold-label">
             Low oxygen is below
           </span>
-          <SegmentedControl.Root
-            size="1"
+          <ToggleGroup
             value={threshold}
             aria-labelledby="threshold-label"
             onValueChange={(v) => set({ threshold: v as Threshold })}
           >
             {THRESHOLDS.map((t) => (
-              <SegmentedControl.Item key={t} value={t}>
+              <ToggleGroupItem key={t} value={t}>
                 {t} mg/L
-              </SegmentedControl.Item>
+              </ToggleGroupItem>
             ))}
-          </SegmentedControl.Root>
+          </ToggleGroup>
           <div className="ml-auto flex items-center gap-1">
             <PanelButton
               aria-label="Previous month"
@@ -483,20 +489,19 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
 
         <label className="flex flex-wrap items-center gap-2 text-sm">
           Region:
-          <Select.Root
+          <Select
             value={region?.id ?? ""}
             onValueChange={(id) => set({ region: id })}
-            size="1"
           >
-            <Select.Trigger aria-label="Region" />
-            <Select.Content>
+            <SelectTrigger aria-label="Region" />
+            <SelectContent>
               {regions?.map((r) => (
-                <Select.Item key={r.id} value={r.id}>
+                <SelectItem key={r.id} value={r.id}>
                   {r.label}
-                </Select.Item>
+                </SelectItem>
               ))}
-            </Select.Content>
-          </Select.Root>
+            </SelectContent>
+          </Select>
         </label>
 
         <p className="text-sm" data-testid="area-summary">
@@ -521,36 +526,34 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
             <span className="font-medium">
               Area below {threshold} mg/L, km²
             </span>
-            <SegmentedControl.Root
-              size="1"
+            <ToggleGroup
               value={url.chart}
               onValueChange={(v) => set({ chart: v as "timeline" | "years" })}
             >
-              <SegmentedControl.Item value="timeline">
+              <ToggleGroupItem value="timeline">
                 All months
-              </SegmentedControl.Item>
-              <SegmentedControl.Item value="years">
+              </ToggleGroupItem>
+              <ToggleGroupItem value="years">
                 Compare years
-              </SegmentedControl.Item>
-            </SegmentedControl.Root>
+              </ToggleGroupItem>
+            </ToggleGroup>
             {compare && (
-              <Select.Root
+              <Select
                 value={String(selectedYear)}
                 onValueChange={(y) => goTo(Number(y) * 12 + (shownMonth % 12))}
-                size="1"
               >
-                <Select.Trigger aria-label="Year to emphasise" />
-                <Select.Content>
+                <SelectTrigger aria-label="Year to emphasise" />
+                <SelectContent>
                   {Array.from(
                     { length: Math.ceil(monthCount / 12) },
                     (_, i) => (
-                      <Select.Item key={i} value={String(i)}>
+                      <SelectItem key={i} value={String(i)}>
                         {startYear + i}
-                      </Select.Item>
+                      </SelectItem>
                     )
                   )}
-                </Select.Content>
-              </Select.Root>
+                </SelectContent>
+              </Select>
             )}
           </div>
           {chartSeries.length === 0 ? null : compare ? (
