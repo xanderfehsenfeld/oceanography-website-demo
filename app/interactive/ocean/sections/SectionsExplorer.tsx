@@ -575,6 +575,8 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
         </p>
       )}
       <ExplorerLayout
+        // the section plot needs the full width
+        stacked
         map={
           <>
             {cameras ? (

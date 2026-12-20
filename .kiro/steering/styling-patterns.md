@@ -55,7 +55,7 @@ Two tokens exist only for controls: `--control-accent` (the blue of the slider f
 
 ### The map is the page
 
-On a page with a map, the map takes most of the first screen and the controls on it stay small: a legend card top left, one row of time controls docked at the bottom, a read-out beside the pointer. Text, tables and charts go under the map, never beside it. The full rules are in `adding-new-features.md` ("The map comes first").
+On a page with a map, the map takes most of the first screen and the controls on it stay small: a legend card top left, one row of time controls docked at the bottom, a read-out beside the pointer. Text, tables and charts go in a column to the right of the map (under it on narrow screens). The full rules are in `adding-new-features.md` ("The map comes first").
 
 ## Utility Patterns
 
