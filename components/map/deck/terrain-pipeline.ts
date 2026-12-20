@@ -1,3 +1,4 @@
+import { seaFloorHeight } from "./bathymetry"
 import { Martini } from "./martini"
 
 /**
@@ -56,6 +57,12 @@ export interface TileJob {
   legacy: boolean
   /** Height error allowed in the mesh of a shore tile, exaggerated metres */
   meshMaxError: number
+  /**
+   * `floor` meshes the sea floor instead of the land: depths compressed
+   * (see bathymetry.ts), everything at or above sea level flat at the
+   * shore's height. Only for tile sets with bathymetry.
+   */
+  surface?: "land" | "floor"
 }
 
 export interface TileMesh {
@@ -72,6 +79,11 @@ export interface TileMesh {
   triangles: number
   /** No water anywhere in the tile */
   inland: boolean
+  /**
+   * Sea floor only: the depth in metres at each vertex, three times over
+   * (it travels as the mesh's vertex colour).
+   */
+  depths?: Float32Array
 }
 
 // ─── fetch and decode ────────────────────────────────────────────────────────
@@ -282,9 +294,19 @@ function metersPerUnit(minY: number, maxY: number) {
  */
 export function buildMesh(heights: Float32Array, job: TileJob): TileMesh {
   const [minX, minY, maxX, maxY] = job.bounds
-  if (job.legacy) heights = despike(heights, TILE_PX, TILE_PX)
-  const inland = !flattenWater(heights)
-  const grid = cornerGrid(heights)
+  const isFloor = job.surface === "floor"
+  let inland = false
+  let depthGrid: Float32Array | undefined
+  if (isFloor) {
+    // depth, 0 on land
+    for (let i = 0; i < heights.length; i++)
+      heights[i] = heights[i] < 0 ? -heights[i] : 0
+    depthGrid = cornerGrid(heights)
+  } else {
+    if (job.legacy) heights = despike(heights, TILE_PX, TILE_PX)
+    inland = !flattenWater(heights)
+  }
+  const grid = depthGrid ? depthGrid.map(seaFloorHeight) : cornerGrid(heights)
 
   martini ??= new Martini(GRID)
   const maxError = job.meshMaxError * (inland ? INLAND_ERROR_FACTOR : 1)
@@ -327,6 +349,7 @@ export function buildMesh(heights: Float32Array, job: TileJob): TileMesh {
   const positions = new Float32Array(vertexCount * 3)
   const texCoords = new Float32Array(vertexCount * 2)
   const normals = new Float32Array(vertexCount * 3)
+  const depths = depthGrid && new Float32Array(vertexCount * 3)
   const indices = new Uint32Array(triangles.length + skirtTriangles * 3)
   indices.set(triangles)
 
@@ -353,6 +376,7 @@ export function buildMesh(heights: Float32Array, job: TileJob): TileMesh {
     if (z > maxZ) maxZ = z
     texCoords[i * 2] = x / TILE_PX
     texCoords[i * 2 + 1] = y / TILE_PX
+    if (depths && depthGrid) depths.fill(depthGrid[y * GRID + x], i * 3, i * 3 + 3)
     // Gradient of the exaggerated surface
     const dzdx =
       ((sample(x + 1, y) - sample(x - 1, y)) / (2 * pixelMeters)) *
@@ -381,6 +405,7 @@ export function buildMesh(heights: Float32Array, job: TileJob): TileMesh {
       normals[v * 3] = normals[top * 3]
       normals[v * 3 + 1] = normals[top * 3 + 1]
       normals[v * 3 + 2] = normals[top * 3 + 2]
+      depths?.copyWithin(v * 3, top * 3, top * 3 + 3)
       if (k > 0) {
         const previousTop = side[k - 1]
         indices[t++] = previousTop
@@ -403,6 +428,7 @@ export function buildMesh(heights: Float32Array, job: TileJob): TileMesh {
     maxZ,
     triangles: triangles.length / 3,
     inland,
+    depths,
   }
 }
 
@@ -426,4 +452,5 @@ export const meshBuffers = (mesh: TileMesh) => [
   mesh.texCoords.buffer,
   mesh.normals.buffer,
   mesh.indices.buffer,
+  ...(mesh.depths ? [mesh.depths.buffer] : []),
 ]

@@ -106,6 +106,8 @@ export function tileKind(
  * by how far behind the camera the tile is.
  */
 export interface RefinementRules {
+  /** Shore tiles; left out, they go as far as the tile set does */
+  shore?: { lag: number; maxZoom: number }
   inland: { lag: number; maxZoom: number }
   sea: { lag: number; maxZoom: number }
 }
@@ -115,14 +117,29 @@ export const LAND_RULES: RefinementRules = {
   sea: { lag: 2, maxZoom: 9 },
 }
 
+/**
+ * The same for the sea floor, where the kinds swap roles: all-sea tiles
+ * carry the relief, and inland tiles carry none (they are never loaded for
+ * the floor, see terrain.ts), so they stay as coarse as they come. The floor
+ * is seen through water, a zoom behind the camera is plenty, and the
+ * soundings behind it are no finer than zoom 11.
+ */
+export const FLOOR_RULES: RefinementRules = {
+  shore: { lag: 1, maxZoom: 11 },
+  inland: { lag: 99, maxZoom: 0 },
+  sea: { lag: 1, maxZoom: 11 },
+}
+
 const stopZoom = (
   kind: TileKind,
   targetZoom: number,
   manifest: TerrainManifest,
   rules: RefinementRules
 ) => {
-  if (kind === "S") return Math.min(targetZoom, manifest.maxzoom)
-  const { lag, maxZoom } = kind === "L" ? rules.inland : rules.sea
+  if (kind === "S" && !rules.shore)
+    return Math.min(targetZoom, manifest.maxzoom)
+  const { lag, maxZoom } =
+    kind === "S" ? rules.shore! : kind === "L" ? rules.inland : rules.sea
   // never coarser than the lowest zoom, whatever the lag
   return Math.max(manifest.minzoom, Math.min(targetZoom - lag, maxZoom))
 }
