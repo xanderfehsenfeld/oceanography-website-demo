@@ -163,6 +163,7 @@ const coastUniformBlock = `\
 layout(std140) uniform coastUniforms {
   vec4 color;
   float width;
+  float relief;
 } coast;
 `
 
@@ -172,7 +173,7 @@ const coastUniforms = {
   // presence in the vertex shader
   vs: coastUniformBlock,
   fs: coastUniformBlock,
-  uniformTypes: { color: "vec4<f32>", width: "f32" },
+  uniformTypes: { color: "vec4<f32>", width: "f32", relief: "f32" },
 } as const
 
 interface LandMeshProps {
@@ -180,6 +181,8 @@ interface LandMeshProps {
   coastColor?: RGBA
   /** Its width, in screen pixels */
   coastWidth?: number
+  /** The z scale the mesh is drawn at (see `reliefForZoom`) */
+  relief?: number
 }
 
 /**
@@ -194,6 +197,7 @@ class LandMeshLayer extends SimpleMeshLayer<unknown, LandMeshProps> {
   static defaultProps = {
     coastColor: { type: "color", value: [0, 0, 0, 0] },
     coastWidth: { type: "number", value: 1.5 },
+    relief: { type: "number", value: 1 },
   } as never
 
   getShaders() {
@@ -203,6 +207,12 @@ class LandMeshLayer extends SimpleMeshLayer<unknown, LandMeshProps> {
       modules: [...shaders.modules, coastUniforms],
       inject: {
         ...shaders.inject,
+        // The mesh is drawn flatter than it was built (getScale), so its
+        // slopes, and with them the shading, are scaled to match. (deck.gl
+        // would turn the normals the wrong way for a non-uniform scale.)
+        "vs:#main-end": `\
+normals_commonspace = project_normal(vec3(normals.xy * coast.relief, normals.z));
+`,
         "fs:#decl": `\
 float coast_water(vec2 uv) {
   vec4 m = texture(mask_texture, uv);
@@ -241,7 +251,7 @@ if (mask.enabled && coast.color.a > 0.0 && !bool(picking.isActive)) {
   }
 
   draw(opts: Parameters<SimpleMeshLayer["draw"]>[0]) {
-    const { coastColor = [0, 0, 0, 0], coastWidth = 1.5 } = this.props
+    const { coastColor = [0, 0, 0, 0], coastWidth = 1.5, relief = 1 } = this.props
     const model = (
       this.state as {
         model?: {
@@ -253,6 +263,7 @@ if (mask.enabled && coast.color.a > 0.0 && !bool(picking.isActive)) {
       coast: {
         color: coastColor.map((c) => c / 255),
         width: coastWidth,
+        relief,
       },
     })
     super.draw(opts)
@@ -367,6 +378,22 @@ export interface TerrainTilesLayerProps {
    * only), looking like this.
    */
   seaFloor?: SeaFloorLook | null
+  /** The land's heights are multiplied by this; see `reliefForZoom` */
+  relief?: number
+}
+
+/**
+ * How tall the land is drawn at a camera zoom, relative to the mesh (which
+ * is built at TERRAIN_EXAGGERATION, twice true height). A regional view
+ * needs that much or the mountains read as flat. Close up it does harm:
+ * ground cut by many small ravines (the Willapa Hills, say) becomes a field
+ * of needles that look like trees. So the exaggeration fades out as the
+ * camera closes in, to true height from deck.gl zoom 12. In steps, so that
+ * zooming does not rebuild every tile's layer on every frame.
+ */
+export function reliefForZoom(zoom: number) {
+  const t = Math.min(1, Math.max(0, (zoom - 9) / 3))
+  return Math.round((1 - 0.5 * t) * 20) / 20
 }
 
 /**
@@ -499,8 +526,15 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
   ) {
     const { data: mesh, tile } = props
     if (!mesh) return null
-    const { color, coastColor, material, seaMaskId, detailZoom, seaFloor } =
-      this.props
+    const {
+      color,
+      coastColor,
+      material,
+      seaMaskId,
+      detailZoom,
+      seaFloor,
+      relief = 1,
+    } = this.props
     if (seaFloor)
       return new SeaFloorMeshLayer(props as never, {
         data: DUMMY_DATA,
@@ -523,6 +557,8 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
       coordinateSystem: COORDINATE_SYSTEM.CARTESIAN,
       getPosition: () => [0, 0, 0],
       getColor: color,
+      getScale: [1, 1, relief],
+      relief,
       material,
       coastColor,
       extensions: seaClip,
@@ -559,6 +595,7 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
       seaMaskId,
       detailZoom,
       seaFloor,
+      relief = 1,
     } = this.props
     return new TileLayer(
       this.getSubLayerProps({ id: "tiles" }),
@@ -575,7 +612,7 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
                 ...seaFloor.waterColor,
                 ...Object.values(seaFloor.tint),
               ]
-            : [...color, ...coastColor, seaMaskId, detailZoom],
+            : [...color, ...coastColor, seaMaskId, detailZoom, relief],
         },
         zRange: this.state.zRange || null,
         extent,
