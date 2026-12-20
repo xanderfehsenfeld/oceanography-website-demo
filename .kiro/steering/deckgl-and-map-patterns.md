@@ -28,7 +28,7 @@ page.tsx (server)
 | `overlayLayers` | Same signature as `layers`, drawn last and not clipped to water: reticule, outlines, lines that cross land |
 | `hoverTarget` | `"none"` (default) or `"clickable"`: what the pointer is over, from the page's own hover state. `DeckMap` turns it into the cursor (`grab` / `pointer` / `grabbing`) |
 | `bathymetry` | `"on"` (default), `"subtle"` or `"off"`: the sea floor under the water. `"off"` where a field or particles cover the water |
-| `heightClassName` | Tailwind min-h/max-h classes for the map's height (default 80% of the window); the cross-sections page passes a taller one for its docked plot |
+| `heightClassName` | Tailwind min-h/max-h classes for the map's height (default 80% of the window); explorer pages pass `EXPLORER_MAP_HEIGHT`, the cross-sections page a shorter one so its plot shares the first screen |
 | `onInteractingChange` | `true` while dragging / panning / rotating / zooming |
 | `onPointerLeave`, `onViewStateChange` | Pointer left the map; clamped view state after each change |
 | `controls` | ReactNode docked to the bottom of the map (time slider etc.) |

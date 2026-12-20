@@ -58,18 +58,20 @@ export default async function Pages() {
             <h4>Exploring the map</h4>
 
             <p>
-              Drag the strip below the map, use the arrow buttons, or press play
-              to move through the months; while playing, the flow changes
-              smoothly from one month to the next.{" "}
+              The months play when the page opens. Pause with the button at the
+              bottom of the map, step with the arrows beside it, or drag the
+              strip to choose a month; while playing, the flow changes smoothly
+              from one month to the next, and the line on the strip is the mean
+              surface speed over the whole map. Hover over the water to read
+              the speed and the direction the water is moving towards. You can
+              pan, zoom and tilt the map as usual, and the lines keep flowing
+              while you do. In the card at the top of the map,{" "}
               <strong>Typical month</strong> shows the average of each calendar
-              month over all eleven years instead of one particular month. Hover
-              over the water to read the speed and the direction the water is
-              moving towards. You can pan, zoom and tilt the map as usual, and
-              the lines keep flowing while you do.{" "}
+              month over all eleven years instead of one particular month, and{" "}
               <strong>Colour the water by speed</strong> adds the speed as a
               coloured layer under the lines. If your device is set to reduce
-              motion, or you untick <strong>Animate</strong>, the lines are
-              replaced with fixed arrows. The address of the page records what
+              motion, the lines are replaced with fixed arrows and the months
+              wait for you to press play. The address of the page records what
               you are looking at, so you can share the link.
             </p>
 

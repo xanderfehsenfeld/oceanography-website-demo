@@ -9,7 +9,13 @@ import type { SectionDefinition } from "@/lib/ocean/types"
 import DeckMap, { toSiteZoom } from "@/components/map/deck/deck-map"
 
 import { PIN_COLORS } from "../_shared/pins"
-import { HEIGHT_CLASSES } from "./mapHeight"
+
+/**
+ * About half the window (more on a phone, where the time controls and the
+ * credits leave the lines less room), so the section under the map starts on the first screen.
+ */
+const HEIGHT_CLASSES =
+  "min-h-[max(22rem,68vh)] max-h-[max(22rem,68vh)] sm:min-h-[max(22rem,47vh)] sm:max-h-[max(22rem,47vh)]"
 
 const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
 /** How close (px) the pointer has to be to a line to count as on it */
@@ -38,6 +44,8 @@ export interface SectionMapProps {
   /** Called with the selected section's station under the pointer, or null */
   onHoverStation: (station: number | null) => void
   onCameraChange: (camera: { lat: number; lng: number; zoom: number }) => void
+  /** The card at the top of the map: which line */
+  legend?: ReactNode
   controls: ReactNode
 }
 
@@ -53,6 +61,7 @@ export default function SectionMap({
   station,
   onHoverStation,
   onCameraChange,
+  legend,
   controls,
 }: SectionMapProps) {
   // The line under the pointer, for the cursor
@@ -174,6 +183,11 @@ export default function SectionMap({
       }}
       overlay={({ viewport }) => (
         <>
+          {legend && (
+            <div className="absolute top-2.5 left-[4.25rem] z-10 max-w-[calc(100%-5rem)]">
+              {legend}
+            </div>
+          )}
           {/* Which end is which: the plot's left edge is 0 km */}
           {selected &&
             [0, selected.lon.length - 1].map((i) => {

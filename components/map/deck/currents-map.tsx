@@ -12,8 +12,8 @@ import type { Box } from "@/lib/ocean/types"
 
 import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
 import { fieldLayer } from "./field-layer"
-import type { MapCamera, MapPosition } from "./field-map"
-import { ParticleLayer, type ParticleStats } from "./particle-layer"
+import { MapReadout, type MapCamera, type MapPosition } from "./field-map"
+import { ParticleLayer } from "./particle-layer"
 
 export interface CurrentsBackdrop {
   /** speed at each cell, in the scale's units */
@@ -49,10 +49,13 @@ export interface CurrentsMapProps {
   onHover: (position: MapPosition | null) => void
   /** Called with the camera after every move (e.g. to keep it in the URL). */
   onCameraChange?: (camera: MapCamera) => void
-  onParticleStats?: (stats: ParticleStats) => void
   /** Colour bar etc., shown at the top of the map */
   legend?: ReactNode
+  /** What is under the pointer, shown beside it (as on FieldMap) */
+  readout?: (MapPosition & { content: ReactNode }) | null
   controls: ReactNode
+  /** See DeckMap: min-h and max-h classes for the map */
+  heightClassName?: string
 }
 
 /** Distance between arrows, in pixels, at a whole-number zoom */
@@ -81,9 +84,10 @@ function CurrentsMap({
   sparse = false,
   onHover,
   onCameraChange,
-  onParticleStats,
   legend,
+  readout,
   controls,
+  heightClassName,
 }: CurrentsMapProps) {
   // Only the arrows need the view in React; the particle layer reads it on
   // the GPU side. Rounded, so a drag re-renders a few times, not per frame.
@@ -189,7 +193,6 @@ function CurrentsMap({
             scale,
             areaPerParticle: sparse ? 130 : 90,
             maxParticles: sparse ? 20000 : 60000,
-            onStats: onParticleStats,
             // Tested against the terrain's depth, so in the 3D view hills
             // in front of the water hide it
             parameters: SEA_LEVEL_OVERLAY,
@@ -203,14 +206,22 @@ function CurrentsMap({
             parameters: SEA_LEVEL_OVERLAY,
           } as never),
       ]}
-      overlay={
-        legend && (
-          <div className="absolute top-2.5 left-[4.25rem] z-10 max-w-[calc(100%-5rem)]">
-            {legend}
-          </div>
-        )
-      }
+      overlay={({ viewport }) => (
+        <>
+          {legend && (
+            <div className="absolute top-2.5 left-[4.25rem] z-10 max-w-[calc(100%-5rem)]">
+              {legend}
+            </div>
+          )}
+          {readout && (
+            <MapReadout viewport={viewport} at={readout}>
+              {readout.content}
+            </MapReadout>
+          )}
+        </>
+      )}
       controls={controls}
+      heightClassName={heightClassName}
     />
   )
 }
