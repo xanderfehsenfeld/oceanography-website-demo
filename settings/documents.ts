@@ -94,10 +94,6 @@ export const Documents: Paths[] = [
         href: "/drifters/willapaandgrays",
       },
       {
-        title: "Drifter Pathways: Willapa & Grays",
-        href: "/drifters/willapaandgrayspathways",
-      },
-      {
         title: "Drifters: Willapa 2025 Custom",
         href: "/drifters/custom",
       },
