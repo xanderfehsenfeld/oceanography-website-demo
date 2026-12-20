@@ -579,7 +579,6 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
     shownYear,
     region,
     regions,
-    years,
     missing,
     manifest,
     pins,
@@ -596,7 +595,6 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
     noBloom,
     units,
     remove,
-    goTo,
   ])
 
   const mapPins = useMemo(
