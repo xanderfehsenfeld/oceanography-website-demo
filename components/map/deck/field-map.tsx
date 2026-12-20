@@ -10,7 +10,11 @@ import type { OceanGrid } from "@/lib/ocean/grid"
 import type { Box } from "@/lib/ocean/types"
 
 import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
-import { fieldLayer, type FieldContour } from "./field-layer"
+import {
+  fieldLayer,
+  type FieldContour,
+  type FieldNoValue,
+} from "./field-layer"
 import { waterMaskLayer } from "./water-mask"
 
 export interface MapPin {
@@ -46,6 +50,8 @@ export interface FieldMapProps {
   blend?: number
   /** Outline the area below a value; drawn from the same values as the colours */
   contour?: FieldContour | null
+  /** Draw cells holding NO_VALUE (field-layer.ts) flat and hatched */
+  noValue?: FieldNoValue | null
   pins: MapPin[]
   /** Return false to refuse the move (e.g. dropped on land). */
   onMovePin: (id: number, lat: number, lng: number) => boolean
@@ -108,6 +114,7 @@ function FieldMap({
   valuesNext,
   blend,
   contour,
+  noValue,
   pins,
   onMovePin,
   regionBox,
@@ -228,6 +235,7 @@ function FieldMap({
             valuesNext,
             blend,
             contour,
+            noValue,
             opacity: 0.92,
             extensions: maskedByWater,
             maskId: WATER_MASK_ID,

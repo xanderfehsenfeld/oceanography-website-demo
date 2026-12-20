@@ -122,6 +122,10 @@ export const Documents: Paths[] = [
         href: "/ocean/currents",
       },
       {
+        title: "Spring Bloom Timing",
+        href: "/ocean/bloom",
+      },
+      {
         title: "Observation Viewer",
         href: "/observationsviewer",
       },

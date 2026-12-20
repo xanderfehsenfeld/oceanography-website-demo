@@ -16,6 +16,14 @@ export interface ChartSeries {
   hideFromLegend?: boolean
 }
 
+/** A labelled vertical line at one time, such as a detected date. */
+export interface ChartMarker {
+  index: number
+  label: string
+  color: string
+  dashed?: boolean
+}
+
 const MARGIN = { top: 10, right: 12, bottom: 24, left: 44 }
 
 function useWidth<T extends HTMLElement>() {
@@ -58,6 +66,7 @@ export default function TimeSeriesChart({
   formatTime,
   formatTick,
   baseline,
+  markers,
   height = 200,
   label,
   csvName,
@@ -75,6 +84,8 @@ export default function TimeSeriesChart({
   formatTick?: (t: Date) => string
   /** draw a reference line at this value (e.g. 0 for anomalies) */
   baseline?: number
+  /** vertical lines with a label at the top, drawn over the series */
+  markers?: ChartMarker[]
   height?: number
   label: string
   csvName?: string
@@ -276,6 +287,35 @@ export default function TimeSeriesChart({
                 strokeDasharray={p.dashed ? "4 3" : undefined}
               />
             ))}
+            {markers?.map(
+              (m, k) =>
+                m.index >= i0 &&
+                m.index <= i1 && (
+                  <g key={`${m.index}-${m.label}`} data-testid="chart-marker">
+                    <line
+                      x1={x(times[m.index])}
+                      x2={x(times[m.index])}
+                      y1={MARGIN.top}
+                      y2={height - MARGIN.bottom}
+                      stroke={m.color}
+                      strokeWidth={m.dashed ? 1.5 : 2}
+                      strokeDasharray={m.dashed ? "3 3" : undefined}
+                    />
+                    <text
+                      x={x(times[m.index])}
+                      y={MARGIN.top + 9 + k * 12}
+                      dx={x(times[m.index]) > width / 2 ? -5 : 5}
+                      textAnchor={
+                        x(times[m.index]) > width / 2 ? "end" : "start"
+                      }
+                      className="fill-[#191919] stroke-white text-[10px] font-medium [paint-order:stroke] dark:fill-[#efefef] dark:stroke-[#191919]"
+                      strokeWidth={3}
+                    >
+                      {m.label}
+                    </text>
+                  </g>
+                )
+            )}
             {inView && (
               <line
                 x1={x(times[selectedIndex])}

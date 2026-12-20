@@ -3,6 +3,7 @@ import {
   interpolateGreens,
   interpolateLab,
   interpolateOrRd,
+  interpolatePuOr,
   interpolatePurples,
   interpolateViridis,
   interpolateYlGnBu,
@@ -32,6 +33,24 @@ export function divergingBlueRed(): Interpolator {
     "#d6393a",
     "#7a1517",
   ])
+}
+
+/**
+ * Dates within a season: viridis, dark purple (early) to yellow (late).
+ * Its lightness rises steadily, so earlier and later read without telling
+ * hues apart, and it has no grey, which is kept for "no date".
+ */
+export function dateRamp(): Interpolator {
+  return (t: number) => interpolateViridis(0.04 + t * 0.96)
+}
+
+/**
+ * Earlier <-> later than usual: purple (the early end of dateRamp) through
+ * near-white to orange. Not the blue-red of temperature anomalies, because
+ * early and late are neither cold nor warm.
+ */
+export function divergingEarlyLate(): Interpolator {
+  return (t: number) => interpolatePuOr(0.06 + t * 0.88)
 }
 
 const SEQUENTIAL = {

@@ -67,6 +67,78 @@ export interface HypoxiaManifest {
   areas: string
 }
 
+/** What "the bloom starts" means: backend/oceanpipe/bloom.py, DEFINITION. */
+export interface BloomDefinition {
+  /** centred running mean applied first, days */
+  smoothDays: number
+  /** the threshold is the year's median raised by this fraction */
+  aboveMedian: number
+  /** days in a row the smoothed series must stay above the threshold */
+  persistDays: number
+  /** [month, day], inclusive */
+  windowStart: [number, number]
+  windowEnd: [number, number]
+}
+
+export interface BloomManifest {
+  title: string
+  model: string
+  variable: string
+  longName: string
+  /** the model's own units, as read from the source files */
+  sourceUnits: string
+  layer: string
+  years: number[]
+  definition: BloomDefinition
+  /** frame byte for water where no start was found (255 is land) */
+  noBloom: number
+  /** share of water cells without a start, per year */
+  noBloomFraction: number[]
+  /** one frame per year; a byte is the day of year (1 = 1 January) */
+  start: { encoding: Encoding; files: string[] }
+  /** each cell's median start day over the years */
+  median: { encoding: Encoding; file: string; minYears: number }
+  /** the detection on the surface series' block averages, year-major */
+  blocks: {
+    blockSize: number
+    rows: number
+    cols: number
+    start: string
+    threshold: string
+  }
+  regions: RegionDefinition[]
+  stats: string
+}
+
+export interface BloomTrend {
+  n: number
+  /** days per year; null with too few years */
+  slope: number | null
+  /** the slope is slope ± ci95 with 95% confidence */
+  ci95: number | null
+  /** the line's value at meanYear */
+  intercept: number | null
+  meanYear: number | null
+  distinguishable: boolean
+}
+
+export interface BloomStats {
+  units: string
+  years: number[]
+  /** by region id; one value per year (null where no cell has a start) */
+  regions: Record<
+    string,
+    {
+      cells: number
+      median: (number | null)[]
+      q25: (number | null)[]
+      q75: (number | null)[]
+      found: number[]
+      trend: BloomTrend
+    }
+  >
+}
+
 export interface CurrentsManifest {
   title: string
   model: string

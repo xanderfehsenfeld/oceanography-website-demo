@@ -4,6 +4,8 @@ import { buildGrid, type OceanGrid } from "./grid"
 import { decodeUint16, readFloat32 } from "./sections"
 import { loadChunkOffThread } from "./surface-decoder"
 import type {
+  BloomManifest,
+  BloomStats,
   CurrentsManifest,
   GridJson,
   HypoxiaAreas,
@@ -106,6 +108,43 @@ export const fetchHypoxiaDepth = () =>
   once("hypoxia-depth", async () => {
     const manifest = await fetchHypoxiaManifest()
     return fetchBinary(`hypoxia/${manifest.depth.file}`)
+  })
+
+// ------------------------------------------------------ spring bloom timing
+
+export const fetchBloomManifest = () =>
+  fetchJson<BloomManifest>("bloom/manifest.json")
+
+export const fetchBloomStats = async () =>
+  fetchJson<BloomStats>(`bloom/${(await fetchBloomManifest()).stats}`)
+
+/** One year's map of bloom start days, as bytes (see lib/ocean/bloom.ts). */
+export const fetchBloomYear = (fileIndex: number) =>
+  once(`bloom-year/${fileIndex}`, async () => {
+    const manifest = await fetchBloomManifest()
+    return fetchBinary(`bloom/${manifest.start.files[fileIndex]}`)
+  })
+
+/** Each cell's median start day over the years, as bytes. */
+export const fetchBloomMedian = () =>
+  once("bloom-median", async () => {
+    const manifest = await fetchBloomManifest()
+    return fetchBinary(`bloom/${manifest.median.file}`)
+  })
+
+/**
+ * The detection run on the 8 x 8-cell block averages that the surface
+ * series tiles hold: start day (bytes) and threshold for every year and
+ * block, year-major.
+ */
+export const fetchBloomBlocks = () =>
+  once("bloom-blocks", async () => {
+    const { blocks } = await fetchBloomManifest()
+    const [start, threshold] = await Promise.all([
+      fetchBinary(`bloom/${blocks.start}`),
+      fetchBinary(`bloom/${blocks.threshold}`),
+    ])
+    return { start, threshold: readFloat32(threshold) }
   })
 
 // -------------------------------------------------------- surface currents
@@ -279,6 +318,10 @@ export type OceanKey =
   | readonly ["ocean", "hypoxia-areas"]
   | readonly ["ocean", "hypoxia-year", number]
   | readonly ["ocean", "hypoxia-depth"]
+  | readonly ["ocean", "bloom-manifest"]
+  | readonly ["ocean", "bloom-stats"]
+  | readonly ["ocean", "bloom-median"]
+  | readonly ["ocean", "bloom-blocks"]
   | readonly ["ocean", "currents-manifest"]
   | readonly ["ocean", "currents-climatology"]
   | readonly ["ocean", "sections-manifest"]
@@ -310,6 +353,14 @@ export function oceanFetcher(key: OceanKey): Promise<unknown> {
       return fetchHypoxiaYear(key[2])
     case "hypoxia-depth":
       return fetchHypoxiaDepth()
+    case "bloom-manifest":
+      return fetchBloomManifest()
+    case "bloom-stats":
+      return fetchBloomStats()
+    case "bloom-median":
+      return fetchBloomMedian()
+    case "bloom-blocks":
+      return fetchBloomBlocks()
     case "currents-manifest":
       return fetchCurrentsManifest()
     case "currents-climatology":

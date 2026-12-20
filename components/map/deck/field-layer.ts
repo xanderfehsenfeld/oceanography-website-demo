@@ -27,7 +27,10 @@ import type { OceanGrid } from "@/lib/ocean/grid"
  * they can never disagree with the colours:
  *   - `valuesNext` + `blend` fade between two time steps, for playback that
  *     doesn't jump from one step to the next;
- *   - `contour` outlines (and hatches) everything below a threshold.
+ *   - `contour` outlines (and hatches) everything below a threshold;
+ *   - `noValue` marks water cells that have nothing to show (no bloom start,
+ *     say) in a flat hatched colour, and keeps them out of every blend, so
+ *     they are never mistaken for a value.
  *
  * The coastline is not drawn by this layer. The field overshoots the model's
  * own blocky coast, and the map masks it with the basemap's water polygons
@@ -56,6 +59,16 @@ export type FieldLayerProps = Omit<
   blend?: number
   /** Outline the area below this value, in the field's units */
   contour?: FieldContour | null
+  /** Draw cells holding a marker value flat, instead of as a colour of the scale */
+  noValue?: FieldNoValue | null
+}
+
+/** The marker `FieldNoValue` cells hold: far above any real value. */
+export const NO_VALUE = 1e30
+
+export interface FieldNoValue {
+  /** cells with NO_VALUE are drawn in this colour (0..255 each), hatched */
+  color: [number, number, number]
 }
 
 export interface FieldContour {
@@ -75,6 +88,8 @@ layout(std140) uniform fieldUniforms {
   float threshold;
   float hatch;
   float pixelRatio;
+  float noValueOn;
+  vec3 noValueColor;
 } field;
 `
 
@@ -92,6 +107,8 @@ const fieldUniforms = {
     threshold: "f32",
     hatch: "f32",
     pixelRatio: "f32",
+    noValueOn: "f32",
+    noValueColor: "vec3<f32>",
   },
 } as const
 
@@ -118,6 +135,11 @@ bool isData(float v) {
   return v > -1.0e29;
 }
 
+// Water with nothing to show (see FieldNoValue)
+bool isNoValue(float v) {
+  return field.noValueOn > 0.5 && v > 1.0e29;
+}
+
 // Continuous cell coordinate at a position 0..1 across the field
 float cellCoordinate(highp sampler2D lookup, float t) {
   float x = clamp(t, 0.0, 1.0) * (field.lookupSize - 1.0);
@@ -135,7 +157,10 @@ float cellValue(ivec2 cell) {
   if (field.blend > 0.0) {
     // Part-way to the next time step. Land is the same in both.
     float next = texelFetch(nextValuesTexture, at, 0).r;
-    if (isData(v) && isData(next)) {
+    if (isNoValue(v) || isNoValue(next)) {
+      // A marker can't be faded into a value: switch half-way instead
+      v = field.blend < 0.5 ? v : next;
+    } else if (isData(v) && isData(next)) {
       v = mix(v, next, field.blend);
     }
   }
@@ -155,11 +180,14 @@ void main(void) {
   // Bilinear blend of the four surrounding cells, ignoring land
   float sum = 0.0;
   float weight = 0.0;
+  float noValueWeight = 0.0;
   for (int dy = 0; dy <= 1; dy++) {
     for (int dx = 0; dx <= 1; dx++) {
       float v = cellValue(base + ivec2(dx, dy));
       float w = (dx == 0 ? 1.0 - f.x : f.x) * (dy == 0 ? 1.0 - f.y : f.y);
-      if (isData(v)) {
+      if (isNoValue(v)) {
+        noValueWeight += w;
+      } else if (isData(v)) {
         sum += v * w;
         weight += w;
       }
@@ -167,7 +195,10 @@ void main(void) {
   }
 
   float value;
-  if (weight > 0.001) {
+  if (noValueWeight > weight) {
+    // Mostly inside marked cells: theirs is the pixel
+    value = 1.0e30;
+  } else if (weight > 0.001) {
     value = sum / weight;
   } else {
     // On land: take the nearest water cell, if one is close. (A round
@@ -199,6 +230,16 @@ void main(void) {
     1.0
   );
   vec4 color = texture(lutTexture, vec2((t * 255.0 + 0.5) / 256.0, 0.5));
+  if (isNoValue(value)) {
+    // Flat, with thin lines the other way from the contour's hatching, so
+    // "nothing to show" doesn't rest on colour alone
+    float stripe = mod(gl_FragCoord.x - gl_FragCoord.y, 7.0 * field.pixelRatio);
+    color.rgb = mix(
+      field.noValueColor,
+      vec3(1.0),
+      0.45 * step(stripe, 1.2 * field.pixelRatio)
+    );
+  }
 
   if (field.contourOn > 0.5) {
     // Distance to the threshold in screen pixels, from how fast the value
@@ -259,6 +300,7 @@ const defaultProps: DefaultProps<FieldLayerProps> = {
   valuesNext: { type: "object", value: null },
   blend: { type: "number", value: 0 },
   contour: { type: "object", value: null },
+  noValue: { type: "object", value: null },
 }
 
 class FieldBitmapLayer extends BitmapLayer<FieldLayerProps> {
@@ -359,7 +401,7 @@ class FieldBitmapLayer extends BitmapLayer<FieldLayerProps> {
         draw: (renderPass: unknown) => void
       }
     }
-    const { grid, scale, blend, contour } = this
+    const { grid, scale, blend, contour, noValue } = this
       .props as unknown as FieldLayerProps
     if (!state.model || !state.hasValues) return
     const blending = !!state.nextValuesTexture && !!blend && blend > 0
@@ -394,6 +436,8 @@ class FieldBitmapLayer extends BitmapLayer<FieldLayerProps> {
         hatch: contour?.hatch ? 1 : 0,
         // Line widths are in CSS pixels; gl_FragCoord counts device pixels
         pixelRatio: this.context.device.canvasContext?.cssToDeviceRatio() ?? 1,
+        noValueOn: noValue ? 1 : 0,
+        noValueColor: (noValue?.color ?? [128, 128, 128]).map((c) => c / 255),
       },
     })
     state.model.draw(this.context.renderPass)
