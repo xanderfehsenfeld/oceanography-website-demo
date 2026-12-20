@@ -19,7 +19,6 @@ const drifters = [
   "/interactive/drifters/pugetsound",
   "/interactive/drifters/pugetsoundpathways",
   "/interactive/drifters/willapaandgrays",
-  "/interactive/drifters/willapaandgrayspathways",
   "/interactive/drifters/custom",
 ]
 const oxygen = [
