@@ -1,6 +1,5 @@
 "use client"
 
-import { Theme } from "@radix-ui/themes"
 import {
   ThemeProvider as NextThemesProvider,
   ThemeProviderProps,
@@ -8,8 +7,9 @@ import {
 
 export function ThemeProvider({ children, ...props }: ThemeProviderProps) {
   return (
-    <Theme>
+    // The page's base font, colours and stacking context: see globals.css
+    <div className="site-root">
       <NextThemesProvider {...props}>{children}</NextThemesProvider>
-    </Theme>
+    </div>
   )
 }
