@@ -19,6 +19,7 @@ import ColorLegend from "@/components/charts/color-legend"
 import SectionPlot, { type SectionHover } from "@/components/charts/section-plot"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
+import { MapPanel } from "@/components/map/map-panel"
 
 import PanelButton from "../_shared/PanelButton"
 import { useMonthClock } from "../_shared/useMonthClock"
@@ -329,7 +330,7 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
           >
             <span
               aria-hidden
-              className="mt-0.5 inline-block h-3 w-5 shrink-0 rounded-[2px] outline outline-1 outline-white/60"
+              className="mt-0.5 inline-block h-3 w-5 shrink-0 rounded-[2px] outline outline-1 outline-map-panel-foreground/60"
               style={{
                 background: `repeating-linear-gradient(135deg, ${scale.interpolate(0.55)} 0 4px, #fff 4px 5px)`,
               }}
@@ -347,212 +348,211 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
     [info?.label, mode, scale, units, hoverValue, showFlow, variable]
   )
 
-  const pressed = "bg-white! font-semibold text-black! hover:bg-white!"
+  const pressed =
+    "bg-map-panel-foreground! font-semibold text-map-panel! hover:bg-map-panel-foreground!"
   const controls = (
-    <div className="dark">
-      <div
-        className="flex flex-col gap-2 border bg-background p-3 text-foreground"
-        onPointerMove={(e) => e.stopPropagation()}
-      >
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Select.Root
-            value={section?.id ?? ""}
-            onValueChange={(id) => set({ section: id })}
-            size="1"
+    <MapPanel
+      className="flex flex-col gap-2 p-3"
+      onPointerMove={(e) => e.stopPropagation()}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Select.Root
+          value={section?.id ?? ""}
+          onValueChange={(id) => set({ section: id })}
+          size="1"
+        >
+          <Select.Trigger aria-label="Section line" />
+          <Select.Content>
+            {manifest?.sections.map((s) => (
+              <Select.Item key={s.id} value={s.id}>
+                {s.label}
+              </Select.Item>
+            ))}
+          </Select.Content>
+        </Select.Root>
+        <div role="group" aria-label="Variable" className="flex gap-1">
+          {VARIABLES.map((v) => (
+            <PanelButton
+              key={v.id}
+              aria-pressed={v.id === variable}
+              title={manifest?.variables[v.id].label}
+              onClick={() => set({ variable: v.id })}
+              className={v.id === variable ? pressed : ""}
+            >
+              {v.short}
+            </PanelButton>
+          ))}
+        </div>
+        <div role="group" aria-label="What to show" className="flex gap-1">
+          {(
+            [
+              ["month", "This month"],
+              ["average", `Average ${MONTH_NAMES[shownMonth % 12].slice(0, 3)}`],
+              ["anomaly", "Difference"],
+            ] as const
+          ).map(([id, name]) => (
+            <PanelButton
+              key={id}
+              aria-pressed={id === mode}
+              title={
+                id === "month"
+                  ? "The monthly mean for this month of this year"
+                  : id === "average"
+                    ? "The mean of this calendar month over all the years"
+                    : "This month minus the average for its calendar month"
+              }
+              disabled={id !== "month" && !!manifest && !hasClimatology}
+              onClick={() => set({ mode: id })}
+              className={id === mode ? pressed : ""}
+            >
+              {name}
+            </PanelButton>
+          ))}
+        </div>
+        <div className="flex gap-1">
+          <PanelButton
+            aria-pressed={showFlow}
+            title="Hatch the water whose monthly mean flow is toward the ocean"
+            onClick={() => set({ flow: showFlow ? "off" : "on" })}
+            className={showFlow ? pressed : ""}
           >
-            <Select.Trigger aria-label="Section line" />
-            <Select.Content>
-              {manifest?.sections.map((s) => (
-                <Select.Item key={s.id} value={s.id}>
-                  {s.label}
-                </Select.Item>
-              ))}
-            </Select.Content>
-          </Select.Root>
-          <div role="group" aria-label="Variable" className="flex gap-1">
-            {VARIABLES.map((v) => (
-              <PanelButton
-                key={v.id}
-                aria-pressed={v.id === variable}
-                title={manifest?.variables[v.id].label}
-                onClick={() => set({ variable: v.id })}
-                className={v.id === variable ? pressed : ""}
-              >
-                {v.short}
-              </PanelButton>
-            ))}
-          </div>
-          <div role="group" aria-label="What to show" className="flex gap-1">
-            {(
-              [
-                ["month", "This month"],
-                ["average", `Average ${MONTH_NAMES[shownMonth % 12].slice(0, 3)}`],
-                ["anomaly", "Difference"],
-              ] as const
-            ).map(([id, name]) => (
-              <PanelButton
-                key={id}
-                aria-pressed={id === mode}
-                title={
-                  id === "month"
-                    ? "The monthly mean for this month of this year"
-                    : id === "average"
-                      ? "The mean of this calendar month over all the years"
-                      : "This month minus the average for its calendar month"
-                }
-                disabled={id !== "month" && !!manifest && !hasClimatology}
-                onClick={() => set({ mode: id })}
-                className={id === mode ? pressed : ""}
-              >
-                {name}
-              </PanelButton>
-            ))}
-          </div>
-          <div className="flex gap-1">
-            <PanelButton
-              aria-pressed={showFlow}
-              title="Hatch the water whose monthly mean flow is toward the ocean"
-              onClick={() => set({ flow: showFlow ? "off" : "on" })}
-              className={showFlow ? pressed : ""}
-            >
-              Flow
-            </PanelButton>
-            <PanelButton
-              aria-pressed={stretch}
-              title="Stretch the depth axis near the surface (square-root scale)"
-              onClick={() => set({ depth: stretch ? "even" : "stretched" })}
-              className={stretch ? pressed : ""}
-            >
-              Stretch depth
-            </PanelButton>
-          </div>
-          <div className="ml-auto flex items-center gap-1">
-            <PanelButton
-              aria-label="Previous month"
-              onClick={() => goTo(shownMonth - 1)}
-            >
-              <FaChevronLeft />
-            </PanelButton>
-            <PanelButton
-              aria-label={playing ? "Pause" : "Play through the months"}
-              onClick={toggle}
-            >
-              {playing ? <FaPause /> : <FaPlay />}
-            </PanelButton>
-            <PanelButton
-              aria-label="Next month"
-              onClick={() => goTo(shownMonth + 1)}
-            >
-              <FaChevronRight />
-            </PanelButton>
-          </div>
+            Flow
+          </PanelButton>
+          <PanelButton
+            aria-pressed={stretch}
+            title="Stretch the depth axis near the surface (square-root scale)"
+            onClick={() => set({ depth: stretch ? "even" : "stretched" })}
+            className={stretch ? pressed : ""}
+          >
+            Stretch depth
+          </PanelButton>
         </div>
-
-        <div className="relative">
-          <SectionPlot
-            km={section?.km ?? []}
-            seabed={section?.seabed ?? []}
-            depths={depths && depths.length === size ? depths : null}
-            layers={layers}
-            values={field}
-            valuesNext={fieldNext}
-            blend={blend}
-            flow={flow}
-            flowNext={flowNext}
-            flowThreshold={STILL}
-            scale={scale}
-            places={section?.places ?? []}
-            stretch={stretch}
-            hover={at}
-            onHover={setHover}
-            height={220}
-            label={
-              section
-                ? `${info?.label ?? ""} against depth along ${section.label}, from ${section.from} to ${section.to}, ${title}`
-                : "Section"
-            }
-          />
-          {(isLoading || missing || valuesError) && (
-            <p
-              className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs"
-              data-testid="section-status"
-            >
-              <span className="rounded bg-black/60 px-2 py-1">
-                {missing
-                  ? "No section data to draw."
-                  : valuesError
-                    ? `The ${info?.label.toLowerCase() ?? "data"} for this line could not be loaded.`
-                    : "Loading the section…"}
-              </span>
-            </p>
-          )}
+        <div className="ml-auto flex items-center gap-1">
+          <PanelButton
+            aria-label="Previous month"
+            onClick={() => goTo(shownMonth - 1)}
+          >
+            <FaChevronLeft />
+          </PanelButton>
+          <PanelButton
+            aria-label={playing ? "Pause" : "Play through the months"}
+            onClick={toggle}
+          >
+            {playing ? <FaPause /> : <FaPlay />}
+          </PanelButton>
+          <PanelButton
+            aria-label="Next month"
+            onClick={() => goTo(shownMonth + 1)}
+          >
+            <FaChevronRight />
+          </PanelButton>
         </div>
-
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-          <Skeleton loading={isLoading}>
-            <strong className="text-sm" data-testid="month-label">
-              {title}
-            </strong>
-          </Skeleton>
-          {legend}
-        </div>
-        <TimelineStrip
-          times={times}
-          values={series}
-          selectedIndex={shownMonth}
-          onSelectIndex={goTo}
-          baseline={mode === "anomaly" ? 0 : undefined}
-          label={`Month, with the average ${info?.label.toLowerCase() ?? "value"} of the whole section`}
-          formatValue={format}
-          formatTime={(t) => {
-            const d = new Date(t)
-            return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-          }}
-        />
-        <p className="min-h-[2.6em] text-xs tabular-nums" data-testid="readout">
-          {at && section ? (
-            <>
-              {Math.round(section.km[at.station])} km along
-              {(() => {
-                const place = placeNear(section.places, section.km[at.station], 6)
-                return place ? ` (${place})` : ""
-              })()}
-              {hoverValue !== null && hoverDepth !== null ? (
-                <>
-                  , {hoverDepth < 10 ? hoverDepth.toFixed(1) : Math.round(hoverDepth)}{" "}
-                  m down: <strong>{format(hoverValue)}</strong>
-                  {mode === "anomaly" ? " from average" : ""} in {when}
-                  {hoverFlow !== null && (
-                    <>
-                      ; mean flow{" "}
-                      {Math.abs(hoverFlow) < STILL ? (
-                        "less than 1 cm/s either way"
-                      ) : (
-                        <>
-                          {(Math.abs(hoverFlow) * 100).toFixed(0)} cm/s{" "}
-                          {hoverFlow < 0 ? "toward the ocean" : "away from the ocean"}
-                        </>
-                      )}
-                    </>
-                  )}
-                  . Sea floor {Math.round(section.seabed[at.station])} m down.
-                </>
-              ) : (
-                <>: the sea floor is {Math.round(section.seabed[at.station])} m down.</>
-              )}
-              {variable === "oxygen" && hoverValue !== null && (
-                <> Caution: the model&rsquo;s deep oxygen is sometimes biased low.</>
-              )}
-            </>
-          ) : (
-            <>
-              Line on the strip: the average over the whole section. Hover over
-              the section, or along the orange line on the map, to read values.
-            </>
-          )}
-        </p>
       </div>
-    </div>
+
+      <div className="relative">
+        <SectionPlot
+          km={section?.km ?? []}
+          seabed={section?.seabed ?? []}
+          depths={depths && depths.length === size ? depths : null}
+          layers={layers}
+          values={field}
+          valuesNext={fieldNext}
+          blend={blend}
+          flow={flow}
+          flowNext={flowNext}
+          flowThreshold={STILL}
+          scale={scale}
+          places={section?.places ?? []}
+          stretch={stretch}
+          hover={at}
+          onHover={setHover}
+          height={220}
+          label={
+            section
+              ? `${info?.label ?? ""} against depth along ${section.label}, from ${section.from} to ${section.to}, ${title}`
+              : "Section"
+          }
+        />
+        {(isLoading || missing || valuesError) && (
+          <p
+            className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs"
+            data-testid="section-status"
+          >
+            <span className="rounded bg-map-panel px-2 py-1">
+              {missing
+                ? "No section data to draw."
+                : valuesError
+                  ? `The ${info?.label.toLowerCase() ?? "data"} for this line could not be loaded.`
+                  : "Loading the section…"}
+            </span>
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+        <Skeleton loading={isLoading}>
+          <strong className="text-sm" data-testid="month-label">
+            {title}
+          </strong>
+        </Skeleton>
+        {legend}
+      </div>
+      <TimelineStrip
+        times={times}
+        values={series}
+        selectedIndex={shownMonth}
+        onSelectIndex={goTo}
+        baseline={mode === "anomaly" ? 0 : undefined}
+        label={`Month, with the average ${info?.label.toLowerCase() ?? "value"} of the whole section`}
+        formatValue={format}
+        formatTime={(t) => {
+          const d = new Date(t)
+          return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
+        }}
+      />
+      <p className="min-h-[2.6em] text-xs tabular-nums" data-testid="readout">
+        {at && section ? (
+          <>
+            {Math.round(section.km[at.station])} km along
+            {(() => {
+              const place = placeNear(section.places, section.km[at.station], 6)
+              return place ? ` (${place})` : ""
+            })()}
+            {hoverValue !== null && hoverDepth !== null ? (
+              <>
+                , {hoverDepth < 10 ? hoverDepth.toFixed(1) : Math.round(hoverDepth)}{" "}
+                m down: <strong>{format(hoverValue)}</strong>
+                {mode === "anomaly" ? " from average" : ""} in {when}
+                {hoverFlow !== null && (
+                  <>
+                    ; mean flow{" "}
+                    {Math.abs(hoverFlow) < STILL ? (
+                      "less than 1 cm/s either way"
+                    ) : (
+                      <>
+                        {(Math.abs(hoverFlow) * 100).toFixed(0)} cm/s{" "}
+                        {hoverFlow < 0 ? "toward the ocean" : "away from the ocean"}
+                      </>
+                    )}
+                  </>
+                )}
+                . Sea floor {Math.round(section.seabed[at.station])} m down.
+              </>
+            ) : (
+              <>: the sea floor is {Math.round(section.seabed[at.station])} m down.</>
+            )}
+            {variable === "oxygen" && hoverValue !== null && (
+              <> Caution: the model&rsquo;s deep oxygen is sometimes biased low.</>
+            )}
+          </>
+        ) : (
+          <>
+            Line on the strip: the average over the whole section. Hover over
+            the section, or along the orange line on the map, to read values.
+          </>
+        )}
+      </p>
+    </MapPanel>
   )
 
   // The camera in the link is only read when the map is created

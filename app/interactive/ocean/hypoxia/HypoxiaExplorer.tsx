@@ -32,6 +32,7 @@ import TimeSeriesChart, {
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientFieldMap from "@/components/map/client-field-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
+import { MapPanel } from "@/components/map/map-panel"
 
 import MapLegend from "../_shared/MapLegend"
 import PanelButton from "../_shared/PanelButton"
@@ -329,108 +330,105 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
 
   const controls = useMemo(
     () => (
-      <div className={isDark ? "" : "dark"}>
-        <div
-          className="flex flex-col gap-2 border bg-background p-3 text-foreground"
-          onPointerMove={(e) => e.stopPropagation()}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs" id="threshold-label">
-              Low oxygen is below
-            </span>
-            <SegmentedControl.Root
-              size="1"
-              value={threshold}
-              aria-labelledby="threshold-label"
-              onValueChange={(v) => set({ threshold: v as Threshold })}
-            >
-              {THRESHOLDS.map((t) => (
-                <SegmentedControl.Item key={t} value={t}>
-                  {t} mg/L
-                </SegmentedControl.Item>
-              ))}
-            </SegmentedControl.Root>
-            <div className="ml-auto flex items-center gap-1">
-              <PanelButton
-                aria-label="Previous month"
-                onClick={() => goTo(shownMonth - 1)}
-              >
-                <FaChevronLeft />
-              </PanelButton>
-              <PanelButton
-                aria-label={playing ? "Pause" : "Play through the months"}
-                onClick={togglePlay}
-              >
-                {playing ? <FaPause /> : <FaPlay />}
-              </PanelButton>
-              <PanelButton
-                aria-label="Next month"
-                onClick={() => goTo(shownMonth + 1)}
-              >
-                <FaChevronRight />
-              </PanelButton>
-            </div>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <Skeleton loading={isLoading && !missing}>
-              <strong className="text-sm" data-testid="month-label">
-                {monthLabel(startYear, shownMonth)}
-              </strong>
-            </Skeleton>
-            <span className="text-xs opacity-80">
-              {allLoaded || missing
-                ? "Monthly mean oxygen in the water just above the sea floor"
-                : `Loading months… ${loadedYears} of ${years.length || "?"} years`}
-            </span>
-          </div>
-          <TimelineStrip
-            times={times}
-            values={areaSeries}
-            selectedIndex={shownMonth}
-            onSelectIndex={goTo}
-            label={`Month, with the area below ${threshold} mg/L in ${region?.label ?? "the region"}`}
-            formatValue={formatKm2}
-            formatTime={(t) => {
-              const d = new Date(t)
-              return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-            }}
-          />
-          <p className="text-xs opacity-80">
-            Line: area of {region?.label ?? "the region"} below {threshold} mg/L
-            {areaSeries && (
-              <>
-                , <strong>{formatKm2(areaSeries[shownMonth])}</strong> this
-                month
-              </>
-            )}
-          </p>
-          <p
-            className="min-h-[2.5em] text-xs tabular-nums"
-            data-testid="readout"
+      <MapPanel
+        className="flex flex-col gap-2 p-3"
+        onPointerMove={(e) => e.stopPropagation()}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs" id="threshold-label">
+            Low oxygen is below
+          </span>
+          <SegmentedControl.Root
+            size="1"
+            value={threshold}
+            aria-labelledby="threshold-label"
+            onValueChange={(v) => set({ threshold: v as Threshold })}
           >
-            {hover && hoverValue !== null && hoverValue === hoverValue ? (
-              <>
-                {formatLatLng(hover.lat, hover.lng)}
-                {hoverDepth !== null && hoverDepth === hoverDepth && (
-                  <>, sea floor about {Math.round(hoverDepth)} m down</>
-                )}
-                : <strong>{fmtOxygen(hoverValue)}</strong> in{" "}
-                {monthLabel(startYear, shownMonth)} (
-                {hoverValue < thresholdValue ? "below" : "not below"}{" "}
-                {threshold} mg/L)
-              </>
-            ) : hover ? (
-              <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
-            ) : (
-              <>Hover over the water to read values.</>
-            )}
-          </p>
+            {THRESHOLDS.map((t) => (
+              <SegmentedControl.Item key={t} value={t}>
+                {t} mg/L
+              </SegmentedControl.Item>
+            ))}
+          </SegmentedControl.Root>
+          <div className="ml-auto flex items-center gap-1">
+            <PanelButton
+              aria-label="Previous month"
+              onClick={() => goTo(shownMonth - 1)}
+            >
+              <FaChevronLeft />
+            </PanelButton>
+            <PanelButton
+              aria-label={playing ? "Pause" : "Play through the months"}
+              onClick={togglePlay}
+            >
+              {playing ? <FaPause /> : <FaPlay />}
+            </PanelButton>
+            <PanelButton
+              aria-label="Next month"
+              onClick={() => goTo(shownMonth + 1)}
+            >
+              <FaChevronRight />
+            </PanelButton>
+          </div>
         </div>
-      </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <Skeleton loading={isLoading && !missing}>
+            <strong className="text-sm" data-testid="month-label">
+              {monthLabel(startYear, shownMonth)}
+            </strong>
+          </Skeleton>
+          <span className="text-xs opacity-80">
+            {allLoaded || missing
+              ? "Monthly mean oxygen in the water just above the sea floor"
+              : `Loading months… ${loadedYears} of ${years.length || "?"} years`}
+          </span>
+        </div>
+        <TimelineStrip
+          times={times}
+          values={areaSeries}
+          selectedIndex={shownMonth}
+          onSelectIndex={goTo}
+          label={`Month, with the area below ${threshold} mg/L in ${region?.label ?? "the region"}`}
+          formatValue={formatKm2}
+          formatTime={(t) => {
+            const d = new Date(t)
+            return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
+          }}
+        />
+        <p className="text-xs opacity-80">
+          Line: area of {region?.label ?? "the region"} below {threshold} mg/L
+          {areaSeries && (
+            <>
+              , <strong>{formatKm2(areaSeries[shownMonth])}</strong> this
+              month
+            </>
+          )}
+        </p>
+        <p
+          className="min-h-[2.5em] text-xs tabular-nums"
+          data-testid="readout"
+        >
+          {hover && hoverValue !== null && hoverValue === hoverValue ? (
+            <>
+              {formatLatLng(hover.lat, hover.lng)}
+              {hoverDepth !== null && hoverDepth === hoverDepth && (
+                <>, sea floor about {Math.round(hoverDepth)} m down</>
+              )}
+              : <strong>{fmtOxygen(hoverValue)}</strong> in{" "}
+              {monthLabel(startYear, shownMonth)} (
+              {hoverValue < thresholdValue ? "below" : "not below"}{" "}
+              {threshold} mg/L)
+            </>
+          ) : hover ? (
+            <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
+          ) : (
+            <>Hover over the water to read values.</>
+          )}
+        </p>
+      </MapPanel>
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- togglePlay and the other handlers change only with what is listed
     [
-      isDark,
       threshold,
       thresholdValue,
       shownMonth,

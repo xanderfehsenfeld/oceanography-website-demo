@@ -40,7 +40,7 @@ export default function DateLegend({
           (day - first) / (last - first) > 0.9 ? (
             <span
               key={m}
-              className="absolute top-0 -translate-x-full border-r border-white/60 pr-0.5 leading-4 whitespace-nowrap"
+              className="absolute top-0 -translate-x-full border-r border-map-panel-foreground/60 pr-0.5 leading-4 whitespace-nowrap"
               style={{ left: at(day) }}
             >
               {SHORT_MONTHS[m]}
@@ -48,7 +48,7 @@ export default function DateLegend({
           ) : (
             <span
               key={m}
-              className="absolute top-0 border-l border-white/60 pl-0.5 leading-4 whitespace-nowrap"
+              className="absolute top-0 border-l border-map-panel-foreground/60 pl-0.5 leading-4 whitespace-nowrap"
               style={{ left: at(day) }}
             >
               {SHORT_MONTHS[m]}

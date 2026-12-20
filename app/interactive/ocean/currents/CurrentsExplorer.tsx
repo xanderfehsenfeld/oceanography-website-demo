@@ -37,6 +37,7 @@ import ColorLegend from "@/components/charts/color-legend"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientCurrentsMap from "@/components/map/client-currents-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
+import { MapPanel } from "@/components/map/map-panel"
 import type { ParticleStats } from "@/components/map/deck/particle-layer"
 
 import MapLegend from "../_shared/MapLegend"
@@ -332,136 +333,133 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
 
   const controls = useMemo(
     () => (
-      <div className={isDark ? "" : "dark"}>
-        <div
-          className="flex flex-col gap-2 border bg-background p-3 text-foreground"
-          onPointerMove={(e) => e.stopPropagation()}
-        >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <SegmentedControl.Root
-              size="1"
-              value={typical ? "typical" : "month"}
-              aria-label="Which months"
-              onValueChange={(v) => {
-                // Settle on the month being shown; the year in the link
-                // is kept, so switching back returns to the same month
-                if (playing) clock.toggle()
-                set({ mode: v as Mode })
-              }}
-            >
-              <SegmentedControl.Item value="month">
-                This month
-              </SegmentedControl.Item>
-              <SegmentedControl.Item value="typical">
-                Typical month
-              </SegmentedControl.Item>
-            </SegmentedControl.Root>
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs">
-              <input
-                type="checkbox"
-                checked={showBackdrop}
-                onChange={(e) =>
-                  set({ backdrop: e.target.checked ? "speed" : "off" })
-                }
-              />
-              Colour the water by speed
-            </label>
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs">
-              <input
-                type="checkbox"
-                checked={!reduceMotion}
-                onChange={(e) => set({ motion: e.target.checked ? "on" : "off" })}
-              />
-              Animate
-            </label>
-            <div className="ml-auto flex items-center gap-1">
-              <PanelButton
-                aria-label="Previous month"
-                onClick={() => goTo(shownMonth - 1)}
-              >
-                <FaChevronLeft />
-              </PanelButton>
-              <PanelButton
-                aria-label={playing ? "Pause" : "Play through the months"}
-                onClick={clock.toggle}
-              >
-                {playing ? <FaPause /> : <FaPlay />}
-              </PanelButton>
-              <PanelButton
-                aria-label="Next month"
-                onClick={() => goTo(shownMonth + 1)}
-              >
-                <FaChevronRight />
-              </PanelButton>
-            </div>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <Skeleton loading={isLoading && !missing}>
-              <strong className="text-sm" data-testid="month-label">
-                {typical
-                  ? `${LONG_MONTHS[shownMonth]}, average of ${manifest?.climatology?.years ?? 11} years`
-                  : monthLabel(startYear, shownMonth)}
-              </strong>
-            </Skeleton>
-            <span className="text-xs opacity-80" data-testid="load-status">
-              {missing
-                ? "No current data"
-                : waitingForYear
-                  ? `Loading ${startYear + Math.floor(shownMonth / 12)}…`
-                  : "Monthly mean current at the sea surface"}
-              {!reduceMotion && !missing && (
-                <>
-                  {" · "}
-                  <span ref={statsRef} data-testid="particle-stats" />
-                </>
-              )}
-            </span>
-          </div>
-          <TimelineStrip
-            times={times}
-            values={meanSpeed}
-            selectedIndex={shownMonth}
-            onSelectIndex={goTo}
-            seasons={typical}
-            label="Month, with the mean surface speed over the whole map"
-            formatValue={(v) => `${v.toFixed(1)} cm/s`}
-            formatTime={(t) => {
-              const d = new Date(t)
-              return typical
-                ? LONG_MONTHS[d.getUTCMonth()]
-                : monthLabel(d.getUTCFullYear(), d.getUTCMonth())
+      <MapPanel
+        className="flex flex-col gap-2 p-3"
+        onPointerMove={(e) => e.stopPropagation()}
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <SegmentedControl.Root
+            size="1"
+            value={typical ? "typical" : "month"}
+            aria-label="Which months"
+            onValueChange={(v) => {
+              // Settle on the month being shown; the year in the link
+              // is kept, so switching back returns to the same month
+              if (playing) clock.toggle()
+              set({ mode: v as Mode })
             }}
-          />
-          <p className="min-h-[2.5em] text-xs tabular-nums" data-testid="readout">
-            {hover && hoverFlow ? (
+          >
+            <SegmentedControl.Item value="month">
+              This month
+            </SegmentedControl.Item>
+            <SegmentedControl.Item value="typical">
+              Typical month
+            </SegmentedControl.Item>
+          </SegmentedControl.Root>
+          <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={showBackdrop}
+              onChange={(e) =>
+                set({ backdrop: e.target.checked ? "speed" : "off" })
+              }
+            />
+            Colour the water by speed
+          </label>
+          <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={!reduceMotion}
+              onChange={(e) => set({ motion: e.target.checked ? "on" : "off" })}
+            />
+            Animate
+          </label>
+          <div className="ml-auto flex items-center gap-1">
+            <PanelButton
+              aria-label="Previous month"
+              onClick={() => goTo(shownMonth - 1)}
+            >
+              <FaChevronLeft />
+            </PanelButton>
+            <PanelButton
+              aria-label={playing ? "Pause" : "Play through the months"}
+              onClick={clock.toggle}
+            >
+              {playing ? <FaPause /> : <FaPlay />}
+            </PanelButton>
+            <PanelButton
+              aria-label="Next month"
+              onClick={() => goTo(shownMonth + 1)}
+            >
+              <FaChevronRight />
+            </PanelButton>
+          </div>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <Skeleton loading={isLoading && !missing}>
+            <strong className="text-sm" data-testid="month-label">
+              {typical
+                ? `${LONG_MONTHS[shownMonth]}, average of ${manifest?.climatology?.years ?? 11} years`
+                : monthLabel(startYear, shownMonth)}
+            </strong>
+          </Skeleton>
+          <span className="text-xs opacity-80" data-testid="load-status">
+            {missing
+              ? "No current data"
+              : waitingForYear
+                ? `Loading ${startYear + Math.floor(shownMonth / 12)}…`
+                : "Monthly mean current at the sea surface"}
+            {!reduceMotion && !missing && (
               <>
-                {formatLatLng(hover.lat, hover.lng)}:{" "}
-                <strong>{fmtSpeed(hoverFlow.speed)}</strong>
-                {hoverFlow.speed > 0 && (
-                  <>
-                    {" "}
-                    towards{" "}
-                    <strong>{compassPoint(hoverFlow.bearing)}</strong> (
-                    {Math.round(hoverFlow.bearing)}°)
-                  </>
-                )}
-                , mean for {timeLabel}
-              </>
-            ) : hover ? (
-              <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
-            ) : (
-              <>
-                Hover over the water to read the speed and direction. Line:
-                mean surface speed over the whole map.
+                {" · "}
+                <span ref={statsRef} data-testid="particle-stats" />
               </>
             )}
-          </p>
+          </span>
         </div>
-      </div>
+        <TimelineStrip
+          times={times}
+          values={meanSpeed}
+          selectedIndex={shownMonth}
+          onSelectIndex={goTo}
+          seasons={typical}
+          label="Month, with the mean surface speed over the whole map"
+          formatValue={(v) => `${v.toFixed(1)} cm/s`}
+          formatTime={(t) => {
+            const d = new Date(t)
+            return typical
+              ? LONG_MONTHS[d.getUTCMonth()]
+              : monthLabel(d.getUTCFullYear(), d.getUTCMonth())
+          }}
+        />
+        <p className="min-h-[2.5em] text-xs tabular-nums" data-testid="readout">
+          {hover && hoverFlow ? (
+            <>
+              {formatLatLng(hover.lat, hover.lng)}:{" "}
+              <strong>{fmtSpeed(hoverFlow.speed)}</strong>
+              {hoverFlow.speed > 0 && (
+                <>
+                  {" "}
+                  towards{" "}
+                  <strong>{compassPoint(hoverFlow.bearing)}</strong> (
+                  {Math.round(hoverFlow.bearing)}°)
+                </>
+              )}
+              , mean for {timeLabel}
+            </>
+          ) : hover ? (
+            <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
+          ) : (
+            <>
+              Hover over the water to read the speed and direction. Line:
+              mean surface speed over the whole map.
+            </>
+          )}
+        </p>
+      </MapPanel>
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- clock.toggle and the other handlers change only with what is listed
     [
-      isDark,
       typical,
       showBackdrop,
       reduceMotion,

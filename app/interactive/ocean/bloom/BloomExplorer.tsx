@@ -46,6 +46,7 @@ import ColorLegend from "@/components/charts/color-legend"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientFieldMap from "@/components/map/client-field-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
+import { MapPanel } from "@/components/map/map-panel"
 import { NO_VALUE } from "@/components/map/deck/field-layer"
 
 import MapLegend from "../_shared/MapLegend"
@@ -322,122 +323,119 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
 
   const controls = useMemo(
     () => (
-      <div className={isDark ? "" : "dark"}>
-        <div
-          className="flex flex-col gap-2 border bg-background p-3 text-foreground"
-          onPointerMove={(e) => e.stopPropagation()}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs" id="view-label">
-              Show
-            </span>
-            <SegmentedControl.Root
-              size="1"
-              value={view}
-              aria-labelledby="view-label"
-              onValueChange={(v) => set({ view: v as View })}
-            >
-              <SegmentedControl.Item value="date">
-                Start date
-              </SegmentedControl.Item>
-              <SegmentedControl.Item value="diff">
-                Versus usual
-              </SegmentedControl.Item>
-            </SegmentedControl.Root>
-            <div className="ml-auto flex items-center gap-1">
-              <PanelButton
-                aria-label="Previous year"
-                onClick={() => goTo(shownIndex - 1)}
-              >
-                <FaChevronLeft />
-              </PanelButton>
-              <PanelButton
-                aria-label={playing ? "Pause" : "Play through the years"}
-                onClick={clock.toggle}
-              >
-                {playing ? <FaPause /> : <FaPlay />}
-              </PanelButton>
-              <PanelButton
-                aria-label="Next year"
-                onClick={() => goTo(shownIndex + 1)}
-              >
-                <FaChevronRight />
-              </PanelButton>
-            </div>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <Skeleton loading={isLoading && !missing}>
-              <strong className="text-sm" data-testid="year-label">
-                {shownYear}
-              </strong>
-            </Skeleton>
-            <span className="text-xs opacity-80">
-              {allLoaded || missing
-                ? view === "diff"
-                  ? "Days from each place’s median start over all the years"
-                  : "First day of the spring rise in surface phytoplankton"
-                : `Loading years… ${loadedYears} of ${files.length || "?"}`}
-            </span>
-          </div>
-          <TimelineStrip
-            times={times}
-            values={stripValues}
-            selectedIndex={shownIndex}
-            onSelectIndex={goTo}
-            label={`Year, with the median bloom start in ${region?.label ?? "the region"}`}
-            formatValue={(v) => formatDayOfYear(v)}
-            formatTime={(t) => String(new Date(t).getUTCFullYear())}
-          />
-          <p className="text-xs opacity-80">
-            Line: median start in {region?.label ?? "the region"}
-            {regionStats && regionStats.median[shownIndex] !== null && (
-              <>
-                ,{" "}
-                <strong>
-                  {formatDayOfYear(regionStats.median[shownIndex]!, shownYear)}
-                </strong>{" "}
-                in {shownYear} (higher is later)
-              </>
-            )}
-          </p>
-          <p
-            className="min-h-[2.5em] text-xs tabular-nums"
-            data-testid="readout"
+      <MapPanel
+        className="flex flex-col gap-2 p-3"
+        onPointerMove={(e) => e.stopPropagation()}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs" id="view-label">
+            Show
+          </span>
+          <SegmentedControl.Root
+            size="1"
+            value={view}
+            aria-labelledby="view-label"
+            onValueChange={(v) => set({ view: v as View })}
           >
-            {hover && hover.cell && shownBytes ? (
-              <>
-                {formatLatLng(hover.lat, hover.lng)}:{" "}
-                {hoverStart !== null ? (
-                  <>
-                    bloom starts{" "}
-                    <strong>{formatDayOfYear(hoverStart, shownYear)}</strong>{" "}
-                    {shownYear}
-                    {hoverDiff !== null && hoverUsual !== null ? (
-                      <>
-                        ,{" "}
-                        {hoverDiff === 0
-                          ? "the usual day here"
-                          : `${daysWord(Math.abs(hoverDiff))} ${hoverDiff < 0 ? "earlier" : "later"} than usual here (${formatDayOfYear(hoverUsual, shownYear, true)})`}
-                      </>
-                    ) : (
-                      <>; too few years with a start to say what is usual</>
-                    )}
-                  </>
-                ) : (
-                  <strong>no bloom start found in {shownYear}</strong>
-                )}
-              </>
-            ) : hover ? (
-              <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
-            ) : (
-              <>Hover over the water to read dates. Click to pin a point.</>
-            )}
-          </p>
+            <SegmentedControl.Item value="date">
+              Start date
+            </SegmentedControl.Item>
+            <SegmentedControl.Item value="diff">
+              Versus usual
+            </SegmentedControl.Item>
+          </SegmentedControl.Root>
+          <div className="ml-auto flex items-center gap-1">
+            <PanelButton
+              aria-label="Previous year"
+              onClick={() => goTo(shownIndex - 1)}
+            >
+              <FaChevronLeft />
+            </PanelButton>
+            <PanelButton
+              aria-label={playing ? "Pause" : "Play through the years"}
+              onClick={clock.toggle}
+            >
+              {playing ? <FaPause /> : <FaPlay />}
+            </PanelButton>
+            <PanelButton
+              aria-label="Next year"
+              onClick={() => goTo(shownIndex + 1)}
+            >
+              <FaChevronRight />
+            </PanelButton>
+          </div>
         </div>
-      </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <Skeleton loading={isLoading && !missing}>
+            <strong className="text-sm" data-testid="year-label">
+              {shownYear}
+            </strong>
+          </Skeleton>
+          <span className="text-xs opacity-80">
+            {allLoaded || missing
+              ? view === "diff"
+                ? "Days from each place’s median start over all the years"
+                : "First day of the spring rise in surface phytoplankton"
+              : `Loading years… ${loadedYears} of ${files.length || "?"}`}
+          </span>
+        </div>
+        <TimelineStrip
+          times={times}
+          values={stripValues}
+          selectedIndex={shownIndex}
+          onSelectIndex={goTo}
+          label={`Year, with the median bloom start in ${region?.label ?? "the region"}`}
+          formatValue={(v) => formatDayOfYear(v)}
+          formatTime={(t) => String(new Date(t).getUTCFullYear())}
+        />
+        <p className="text-xs opacity-80">
+          Line: median start in {region?.label ?? "the region"}
+          {regionStats && regionStats.median[shownIndex] !== null && (
+            <>
+              ,{" "}
+              <strong>
+                {formatDayOfYear(regionStats.median[shownIndex]!, shownYear)}
+              </strong>{" "}
+              in {shownYear} (higher is later)
+            </>
+          )}
+        </p>
+        <p
+          className="min-h-[2.5em] text-xs tabular-nums"
+          data-testid="readout"
+        >
+          {hover && hover.cell && shownBytes ? (
+            <>
+              {formatLatLng(hover.lat, hover.lng)}:{" "}
+              {hoverStart !== null ? (
+                <>
+                  bloom starts{" "}
+                  <strong>{formatDayOfYear(hoverStart, shownYear)}</strong>{" "}
+                  {shownYear}
+                  {hoverDiff !== null && hoverUsual !== null ? (
+                    <>
+                      ,{" "}
+                      {hoverDiff === 0
+                        ? "the usual day here"
+                        : `${daysWord(Math.abs(hoverDiff))} ${hoverDiff < 0 ? "earlier" : "later"} than usual here (${formatDayOfYear(hoverUsual, shownYear, true)})`}
+                    </>
+                  ) : (
+                    <>; too few years with a start to say what is usual</>
+                  )}
+                </>
+              ) : (
+                <strong>no bloom start found in {shownYear}</strong>
+              )}
+            </>
+          ) : hover ? (
+            <>{formatLatLng(hover.lat, hover.lng)}: no ocean data here</>
+          ) : (
+            <>Hover over the water to read dates. Click to pin a point.</>
+          )}
+        </p>
+      </MapPanel>
     ),
     [
-      isDark,
       view,
       shownIndex,
       shownYear,
