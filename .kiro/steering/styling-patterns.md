@@ -108,7 +108,7 @@ One approach: shadcn/ui-style source files in `components/ui/`, built on the uns
 
 Add a component with the shadcn CLI (`pnpm dlx shadcn@latest add <name>`; `components.json` is set up for it), then adjust it to the tokens. Keep the `@radix-ui/react-<name>` import style the other files use, and take icons from `react-icons/lu` (the Lucide set) rather than adding `lucide-react`.
 
-Do not import components from `@radix-ui/themes`. It styles itself from its own appearance and not from the tokens, which is why it needed overrides and a nested theme on the map. The package, its stylesheet (`styles/globals.css`) and the root `<Theme>` wrapper (`providers/theme`) are still present only until the last pages that use it are converted; see `.kiro/specs/design-system/`.
+`@radix-ui/themes` is no longer a dependency; do not add it back. What its root `<Theme>` gave every page now lives on `.site-root` in `styles/globals.css` (the element `providers/theme` renders the app in): the system font stack, the page's text colour and background (`--page-foreground`, `--page`), the selection colour and a stacking context. Content portalled to `<body>` (dialogs, the select's list) is outside it and uses `body`'s styles (Inter, `--foreground`). Change these in the visual refresh, not piecemeal; see `.kiro/specs/design-system/`.
 
 ## Animation
 

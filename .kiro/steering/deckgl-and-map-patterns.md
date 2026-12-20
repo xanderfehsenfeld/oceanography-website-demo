@@ -25,7 +25,10 @@ page.tsx (server)
 | `initialPitch` | Default `DEFAULT_3D_PITCH` (45). `PathwaysMap` passes `0` |
 | `layers` | `(ctx: { isDark, viewState }) => LayersList` — called every render, drawn on top of the basemap |
 | `onHover`, `onClick` | deck.gl `PickingInfo` callbacks |
-| `cursor` | Cursor when not dragging (default `"grab"`) |
+| `overlayLayers` | Same signature as `layers`, drawn last and not clipped to water: reticule, outlines, lines that cross land |
+| `hoverTarget` | `"none"` (default) or `"clickable"`: what the pointer is over, from the page's own hover state. `DeckMap` turns it into the cursor (`grab` / `pointer` / `grabbing`) |
+| `bathymetry` | `"on"` (default), `"subtle"` or `"off"`: the sea floor under the water. `"off"` where a field or particles cover the water |
+| `heightClassName` | Tailwind min-h/max-h classes for the map's height (default 80% of the window); the cross-sections page passes a taller one for its docked plot |
 | `onInteractingChange` | `true` while dragging / panning / rotating / zooming |
 | `onPointerLeave`, `onViewStateChange` | Pointer left the map; clamped view state after each change |
 | `controls` | ReactNode docked to the bottom of the map (time slider etc.) |
@@ -52,6 +55,8 @@ Bottom to top:
 
 `DrifterMap` returns (bottom → top): background tracks (only with `showAllLines`), highlighted tracks, `track-starts` rings, then `drifters`; its reticule goes in `overlayLayers`. `PathwaysMap` returns `pathways` (TripsLayer) then `pathway-heads`.
 
+The ocean explorers: `FieldMap` (`field-map.tsx`; heatwaves, surface, hypoxia, bloom) gives the gridded field as data and the region outline as overlay. `CurrentsMap` (`currents-map.tsx`) gives the speed field, the particles (`ParticleLayer`) and the reduce-motion arrows as data. Both pass `bathymetry="off"` and `placeLabels={false}`. `SectionMap` (`app/interactive/ocean/sections/`) has no field: its section lines cross land, so they are overlay, and it keeps the sea floor and the place names. None of them makes its own water mask: `DeckMap` clips whatever is in `layers`.
+
 ## Place Names (`components/map/deck/place-labels.ts`)
 
 - Data: `public/data/places.json`, a GeoJSON FeatureCollection built by `pnpm run places:build` (`scripts/places/build-places.ts`) from the hand-kept list `scripts/places/curation.ts`. To add or move a label, edit `curation.ts` and rebuild; the build fails if a label would sit on land (basemap coastline). Do not edit the JSON by hand. Indigenous names are not included (specs README, "Decisions").
@@ -60,7 +65,7 @@ Bottom to top:
 - `placeLabelLayers()` returns one `TextLayer` for the water names and one for the land names (`place-labels-water`, `place-labels-land`), plus one per rank that is mid-fade (`place-labels-water-3`), which fades through the layer's `opacity`. `DeckMap` memoizes them on camera and theme, so playback on a still map costs nothing. SDF font, italic serif for water (`fontWeight: "italic 400"` — the text layer has no font-style prop), letter-spacing typed as hair spaces (`labelText`). `pickable: false`, `depthCompare: "always"`.
 - `DeckMap` loads the file after first render (`usePlaceLabels`), draws the labels by default and shows the "Place names" button; the reader's choice is kept in `sessionStorage` (`map:place-names`, same mechanism as the sea-floor button: `session-choice.ts`). Pass `placeLabels={false}` for maps where they clash — `FieldMap` does, because a colour field leaves no water tone to letter on.
 - Colours: `placeLabelColors(isDark)`; contrast against the water is about 3:1 by design (tested). Theme changes reach the glyphs through `updateTriggers.getColor`.
-- Camera links: `DeckMap` reads `?lat=&lng=&zoom=` (zoom in the site scale) for its initial view and flies there if the query changes while mounted (`linkedView`). Search results for places are such links (`scripts/search/sources.ts`).
+- Camera links: `DeckMap` reads `?lat=&lng=&zoom=` (zoom in the site scale) for its initial view and flies there if the query changes while mounted (`linkedView`). Search results for places are such links (`scripts/search/sources.ts`). Pages that keep their own camera in the URL (`mapCamera("c")` in `lib/url-state.ts`: the hypoxia, cross-sections, currents and bloom explorers) drop `lat`/`lng`/`zoom` from the address once they have recorded theirs, so a reload returns to where the reader left the map and not to where the link pointed.
 
 ## Terrain (`components/map/deck/terrain.ts`)
 
@@ -136,7 +141,7 @@ The effect depends only on `playbackSpeed` and cancels the rAF on cleanup. The P
 
 - `pickingRadius` is 2. Only layers with `pickable: true` report hits: `terrain` and `drifters`.
 - Identify hits with `info.layer?.id === "drifters" && info.index >= 0`; `info.index` is the drifter id.
-- deck's `isHovering` is always true over the pickable terrain, so decide the cursor from your own state: `cursor={hovered ? "pointer" : "crosshair"}`.
+- deck's `isHovering` is always true over the pickable terrain, so say what the pointer is over from your own state: `hoverTarget={hovered ? "clickable" : "none"}`. `DeckMap` is the one place the cursor is decided.
 - `DrifterMap`: hovering a drifter sets `hovered` (tooltip + faint track); hovering anywhere moves the reticule; clicking a drifter selects it; clicking elsewhere selects every drifter inside the reticule. The reticule is hidden while `isInteracting`.
 - `PathwaysMap` does no layer picking — it unprojects the cursor with `info.viewport.unproject` and queries the trail index.
 
