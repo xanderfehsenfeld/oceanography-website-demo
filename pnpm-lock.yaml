@@ -41,6 +41,12 @@ importers:
       '@loaders.gl/terrain':
         specifier: ^4.4.3
         version: 4.5.5(@loaders.gl/core@4.5.5)
+      '@luma.gl/core':
+        specifier: 9.4.3
+        version: 9.4.3
+      '@luma.gl/engine':
+        specifier: 9.4.3
+        version: 9.4.3(@luma.gl/core@9.4.3)(@luma.gl/shadertools@9.4.2(@luma.gl/core@9.4.3))
       '@next/third-parties':
         specifier: ^16.1.1
         version: 16.1.1(next@16.1.1(@babel/core@7.28.5)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react@19.2.3)

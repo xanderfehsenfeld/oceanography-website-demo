@@ -36,7 +36,7 @@ Dataset filenames (hardcoded in feature components): `PS_tracks.json`/`PS_times.
 
 ## Ocean explorer pages
 
-`app/interactive/ocean/` (Marine Heatwaves, Daily Ocean Surface Explorer) draw gridded model fields on the deck.gl map:
+`app/interactive/ocean/` (Marine Heatwaves, Daily Ocean Surface Explorer, Hypoxia Tracker) draw gridded model fields on the deck.gl map:
 
 - `backend/oceanpipe/` (Python) writes the data to `public/data/ocean/` (git-ignored; `pnpm run ocean:data`)
 - `lib/ocean/` reads it in the browser; daily fields are fetched and decoded in a Web Worker (`surface-worker.ts`)

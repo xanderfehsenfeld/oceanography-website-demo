@@ -159,6 +159,30 @@ export default function Home() {
           <Card
             variant="small"
             className="bg-sky-200 dark:bg-teal-800"
+            href="/interactive/ocean/hypoxia"
+            title="Hypoxia Tracker: Bottom Oxygen"
+          />
+          <Card
+            variant="small"
+            className="bg-sky-200 dark:bg-teal-800"
+            href="/interactive/ocean/sections"
+            title="Cross-sections: Water Column"
+          />
+          <Card
+            variant="small"
+            className="bg-sky-200 dark:bg-teal-800"
+            href="/interactive/ocean/currents"
+            title="Surface Currents: Monthly Mean Flow"
+          />
+          <Card
+            variant="small"
+            className="bg-sky-200 dark:bg-teal-800"
+            href="/interactive/ocean/bloom"
+            title="Spring Bloom Timing"
+          />
+          <Card
+            variant="small"
+            className="bg-sky-200 dark:bg-teal-800"
             href="/interactive/observationsviewer"
             title="Observation Viewer"
           />

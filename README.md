@@ -74,7 +74,7 @@ few seconds while the backend fetches the forecast from LiveOcean.
 
 ### Ocean data for the explorer pages
 
-The Marine Heatwaves and Daily Ocean Surface Explorer pages
+The Marine Heatwaves, Daily Ocean Surface Explorer and Hypoxia Tracker pages
 (`/interactive/ocean/…`) read data prepared by the pipeline in
 `backend/oceanpipe/`. By default they read what the `ocean-pipeline` Cloud
 Run job wrote to a public bucket, so the pages work without any setup.
@@ -83,7 +83,7 @@ To try changes to the pipeline, run it on your machine (needs
 [uv](https://docs.astral.sh/uv/)) and point the site at its output:
 
 ```bash
-pnpm run ocean:data         # ~17 min in total; writes public/data/ocean/ (git-ignored)
+pnpm run ocean:data         # ~25 min in total; writes public/data/ocean/ (git-ignored)
 NEXT_PUBLIC_OCEAN_DATA_BASE=/data/ocean pnpm run dev
 ```
 

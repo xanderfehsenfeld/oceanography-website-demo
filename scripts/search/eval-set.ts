@@ -26,6 +26,8 @@ const oxygen = [
   "/docs/forecastmovies/p5_full_oxygen_bot",
   "/docs/forecastmovies/p5_nshelf_oxygen_bot",
   "/docs/gallery/oxygen_year",
+  // The Hypoxia Tracker is the page about low oxygen at the sea floor
+  "/interactive/ocean/hypoxia",
 ]
 const acidification = [
   "/docs/highresolutionsubmodels/p5_willapa_ARAG_top",
@@ -48,6 +50,8 @@ const temperature = [
 const phytoplankton = [
   "/docs/gallery/phytoplankton_year",
   "/interactive/ocean/surface",
+  // Spring Bloom Timing is the page about when blooms start
+  "/interactive/ocean/bloom",
 ]
 
 const DATA_ACCESS = "/docs/aboutthemodel/data_access"

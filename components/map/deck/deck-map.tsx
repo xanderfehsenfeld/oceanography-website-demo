@@ -219,6 +219,11 @@ export interface DeckMapProps {
   /** Panel docked to the bottom of the map (time slider, etc). */
   controls?: ReactNode
   /**
+   * Tailwind classes for the map's height (min-h and max-h; the default is
+   * 80% of the window). For pages whose docked panel is tall.
+   */
+  heightClassName?: string
+  /**
    * Absolutely positioned overlays inside the map (tooltips, popups). Pass a
    * function to position things using the current viewport.
    */
@@ -296,6 +301,7 @@ function DeckMap({
   placeLabels = true,
   fullscreenScale = true,
   controls,
+  heightClassName = "max-h-[80vh] min-h-[80vh]",
   overlay,
 }: DeckMapProps) {
   const { resolvedTheme } = useTheme()
@@ -636,7 +642,9 @@ function DeckMap({
   )
 
   return (
-    <div className="md:h-inherit relative max-h-[80vh] min-h-[80vh] flex-1 md:pl-5">
+    <div
+      className={`md:h-inherit relative flex-1 md:pl-5 ${heightClassName}`}
+    >
       {/* Scales sit outside the map normally and are drawn inside it, between
           the controls, in fullscreen */}
       {!isFullscreen && <MapScale isHorizontal bounds={axisBounds} />}
@@ -652,7 +660,7 @@ function DeckMap({
           pointer.current = null
           onPointerLeave?.()
         }}
-        className={`not-prose relative z-10 h-full min-h-[80vh] w-full overflow-hidden ${
+        className={`not-prose relative z-10 h-full w-full overflow-hidden ${heightClassName} ${
           isDark
             ? "bg-gradient-to-b from-[#0b0f17] to-[#1b1f27]"
             : "bg-gradient-to-b from-[#bcd3e6] to-[#e8eef3]"
