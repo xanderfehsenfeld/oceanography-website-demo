@@ -22,12 +22,13 @@ export type BathymetryMode = "on" | "subtle" | "off"
 export const DEPTH_COMPRESSION_M = 400
 
 /**
- * The floor's relief relative to the land's: the same. It gets the land's
- * exaggeration (TERRAIN_EXAGGERATION) and fades with zoom as the land does
- * (`reliefForZoom` in terrain.ts), so shore and sea floor read as one
- * surface.
+ * The floor's relief relative to the land's: five times as deep. The sea
+ * floor's shapes (sills, channels, the shelf break) are gentle and broad,
+ * and at the land's own exaggeration they hardly read under the water. On
+ * top of this it gets the land's exaggeration (TERRAIN_EXAGGERATION) and
+ * fades with zoom as the land does (`reliefForZoom` in terrain.ts).
  */
-export const DEPTH_SCALE = 1
+export const DEPTH_SCALE = 5
 
 /**
  * Where the floor meets the shore, in metres before exaggeration: just
