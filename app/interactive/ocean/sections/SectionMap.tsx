@@ -7,6 +7,7 @@ import { PathLayer, ScatterplotLayer } from "@deck.gl/layers"
 import { nearestStation } from "@/lib/ocean/sections"
 import type { SectionDefinition } from "@/lib/ocean/types"
 import DeckMap, { toSiteZoom } from "@/components/map/deck/deck-map"
+import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 
 import { PIN_COLORS } from "../_shared/pins"
 
@@ -47,6 +48,8 @@ export interface SectionMapProps {
   /** The card at the top of the map: which line */
   legend?: ReactNode
   controls: ReactNode
+  /** Legend, switches, charts: on the land when there is room (see DeckMap) */
+  landPanels?: LandPanel[]
 }
 
 /**
@@ -63,6 +66,7 @@ export default function SectionMap({
   onCameraChange,
   legend,
   controls,
+  landPanels,
 }: SectionMapProps) {
   // The line under the pointer, for the cursor
   const [near, setNear] = useState<string | null>(null)
@@ -206,6 +210,7 @@ export default function SectionMap({
         </>
       )}
       controls={controls}
+      landPanels={landPanels}
     />
   )
 }

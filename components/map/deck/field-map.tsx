@@ -11,6 +11,7 @@ import type { Held } from "@/lib/ocean/held"
 import type { Box } from "@/lib/ocean/types"
 
 import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
+import type { LandPanel } from "./land/land-overlay"
 import {
   fieldLayer,
   type FieldContour,
@@ -69,7 +70,10 @@ export interface FieldMapProps {
   onViewChange?: (view: Box) => void
   /** Called with the camera after every move (e.g. to keep it in the URL). */
   onCameraChange?: (camera: MapCamera) => void
-  /** Colour bar etc., shown at the top of the map */
+  /**
+   * Colour bar etc.: the first of the map's land panels, so on the land
+   * when there is room and at the top of the map when there is not
+   */
   legend?: ReactNode
   /**
    * What is under the pointer, shown beside it. On the map rather than in
@@ -77,6 +81,8 @@ export interface FieldMapProps {
    */
   readout?: (MapPosition & { content: ReactNode }) | null
   controls: ReactNode
+  /** Legend, switches, charts: on the land when there is room (see DeckMap) */
+  landPanels?: LandPanel[]
   /** See DeckMap: min-h and max-h classes for the map */
   heightClassName?: string
   /**
@@ -141,6 +147,7 @@ function FieldMap({
   legend,
   readout,
   controls,
+  landPanels,
   heightClassName,
   surface = "sea-level",
 }: FieldMapProps) {
@@ -294,11 +301,6 @@ function FieldMap({
       ]}
       overlay={({ viewport }) => (
         <>
-          {legend && (
-            <div className="absolute top-2.5 left-[4.25rem] z-10 max-w-[calc(100%-5rem)]">
-              {legend}
-            </div>
-          )}
           {renderPins(viewport)}
           {readout && !drag && (
             <MapReadout viewport={viewport} at={readout}>
@@ -308,6 +310,10 @@ function FieldMap({
         </>
       )}
       controls={controls}
+      landPanels={[
+        ...(legend ? [{ id: "legend", content: legend, narrow: 184 }] : []),
+        ...(landPanels ?? []),
+      ]}
       heightClassName={heightClassName}
     />
   )

@@ -75,7 +75,8 @@ const CORNERS: [number, number][] = [
   [EVERYWHERE[2], EVERYWHERE[3]],
 ]
 
-interface WaterFeature {
+export interface WaterFeature {
+  geometry: { type: string; coordinates: unknown } | null
   properties: { class?: string }
 }
 
@@ -117,6 +118,52 @@ function loadWater(
       tileCache.delete(tileCache.keys().next().value!)
   }
   return tile
+}
+
+/** Tile zoom at which the land overlay reads the water: plenty for 12 px cells */
+const OVERLAY_MAX_TILE_ZOOM = 10
+
+const tileColumn = (lng: number, z: number) => ((lng + 180) / 360) * 2 ** z
+const tileRow = (lat: number, z: number) =>
+  ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z
+
+/**
+ * The basemap's water polygons (sea, lakes, rivers) over `bounds`, as
+ * longitude/latitude GeoJSON: what the masks are made of, for code that
+ * needs to know where the water is (land/, which puts panels on the land).
+ * Uses the same tile cache as the masks. Outside the tile set there is
+ * nothing to return: see `beyondTiles`.
+ */
+export async function waterFeaturesIn(
+  [west, south, east, north]: [number, number, number, number],
+  zoom: number
+): Promise<WaterFeature[]> {
+  const [tWest, tSouth, tEast, tNorth] = BASEMAP_TILES.bounds
+  const w = Math.max(west, tWest)
+  const e = Math.min(east, tEast)
+  const s = Math.max(south, tSouth)
+  const n = Math.min(north, tNorth)
+  if (w >= e || s >= n) return []
+  const z = Math.min(
+    OVERLAY_MAX_TILE_ZOOM,
+    BASEMAP_TILES.maxZoom,
+    Math.max(BASEMAP_TILES.minZoom, Math.floor(zoom))
+  )
+  const last = 2 ** z - 1
+  const clampIndex = (i: number) => Math.min(last, Math.max(0, Math.floor(i)))
+  const tiles: Promise<WaterFeature[]>[] = []
+  for (let x = clampIndex(tileColumn(w, z)); x <= clampIndex(tileColumn(e, z)); x++)
+    for (let y = clampIndex(tileRow(n, z)); y <= clampIndex(tileRow(s, z)); y++)
+      tiles.push(
+        loadWater(
+          BASEMAP_TILES.url
+            .replace("{z}", String(z))
+            .replace("{x}", String(x))
+            .replace("{y}", String(y)),
+          { x, y, z }
+        )
+      )
+  return (await Promise.all(tiles)).flat()
 }
 
 const featuresFor = (water: MaskedWater, all: WaterFeature[]) => {

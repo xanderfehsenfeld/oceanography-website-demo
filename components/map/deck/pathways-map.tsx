@@ -23,7 +23,7 @@ import { positionIndex, TrackBuffer } from "@/app/interactive/fetchData"
 
 import { pathwaysRadiusPx } from "../map-utils"
 import DeckMap, { SEA_LEVEL_OVERLAY } from "./deck-map"
-import MapTextBox, { MapTextBoxPlacement } from "./map-text-box"
+import type { LandPanel } from "./land/land-overlay"
 import { reticuleAt, reticuleLayers, ReticuleState } from "./reticule"
 
 /** Cap on simultaneous trails, nearest first, to keep drawing smooth */
@@ -112,8 +112,7 @@ export default function PathwaysMap({
   initialLong,
   zoom,
   controls,
-  textBox,
-  textBoxContent,
+  landPanels,
 }: {
   /** Every drifter's position at every frame */
   tracks: TrackBuffer
@@ -128,9 +127,8 @@ export default function PathwaysMap({
   /** Initial zoom (site/Leaflet scale) */
   zoom: number
   controls?: ReactNode
-  /** Where on the map to place `textBoxContent` (over land) */
-  textBox?: MapTextBoxPlacement
-  textBoxContent?: ReactNode
+  /** Legend, switches, charts: on the land when there is room (see DeckMap) */
+  landPanels?: LandPanel[]
 }) {
   const index = useMemo(() => buildTrailIndex(tracks), [tracks])
   const endFrame = pathEndFrame(index, startFrame, durationFrames)
@@ -296,6 +294,7 @@ export default function PathwaysMap({
         setIsInteracting(interacting)
       }}
       controls={controls}
+      landPanels={landPanels}
       layers={({ isDark }) => {
         const colors = colorsFor(isDark)
         return [
@@ -336,15 +335,6 @@ export default function PathwaysMap({
       // were picked from
       overlayLayers={({ isDark }) =>
         reticuleLayers(isInteracting ? null : reticule, isDark)
-      }
-      overlay={
-        textBox && textBoxContent
-          ? ({ viewport }) => (
-              <MapTextBox viewport={viewport} {...textBox}>
-                {textBoxContent}
-              </MapTextBox>
-            )
-          : undefined
       }
     />
   )

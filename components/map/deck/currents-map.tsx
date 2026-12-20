@@ -11,6 +11,7 @@ import type { OceanGrid } from "@/lib/ocean/grid"
 import type { Box } from "@/lib/ocean/types"
 
 import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
+import type { LandPanel } from "./land/land-overlay"
 import { fieldLayer } from "./field-layer"
 import type { Held } from "@/lib/ocean/held"
 
@@ -54,13 +55,15 @@ export interface CurrentsMapProps {
   onHover: (position: MapPosition | null) => void
   /** Called with the camera after every move (e.g. to keep it in the URL). */
   onCameraChange?: (camera: MapCamera) => void
-  /** Colour bar etc., shown at the top of the map */
+  /** Colour bar etc.: the first land panel (see FieldMap) */
   legend?: ReactNode
   /** What is under the pointer, shown beside it (as on FieldMap) */
   readout?: (MapPosition & { content: ReactNode }) | null
   controls: ReactNode
   /** See DeckMap: min-h and max-h classes for the map */
   heightClassName?: string
+  /** Legend, switches, charts: on the land when there is room (see DeckMap) */
+  landPanels?: LandPanel[]
 }
 
 /** Distance between arrows, in pixels, at a whole-number zoom */
@@ -93,6 +96,7 @@ function CurrentsMap({
   readout,
   controls,
   heightClassName,
+  landPanels,
 }: CurrentsMapProps) {
   // Only the arrows need the view in React; the particle layer reads it on
   // the GPU side. Rounded, so a drag re-renders a few times, not per frame.
@@ -211,21 +215,18 @@ function CurrentsMap({
             parameters: SEA_LEVEL_OVERLAY,
           } as never),
       ]}
-      overlay={({ viewport }) => (
-        <>
-          {legend && (
-            <div className="absolute top-2.5 left-[4.25rem] z-10 max-w-[calc(100%-5rem)]">
-              {legend}
-            </div>
-          )}
-          {readout && (
-            <MapReadout viewport={viewport} at={readout}>
-              {readout.content}
-            </MapReadout>
-          )}
-        </>
-      )}
+      overlay={({ viewport }) =>
+        readout && (
+          <MapReadout viewport={viewport} at={readout}>
+            {readout.content}
+          </MapReadout>
+        )
+      }
       controls={controls}
+      landPanels={[
+        ...(legend ? [{ id: "legend", content: legend, narrow: 184 }] : []),
+        ...(landPanels ?? []),
+      ]}
       heightClassName={heightClassName}
     />
   )

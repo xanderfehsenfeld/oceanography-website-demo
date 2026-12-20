@@ -34,13 +34,6 @@ export default async function Pages() {
             initialLat={48}
             initialLong={-123}
             initialZoomLevel={8}
-            // Over the Olympic Peninsula
-            textBox={{
-              anchor: [48.02, -123.95],
-              refZoom: 8,
-              width: 175,
-              height: 150,
-            }}
           >
             <h3>Puget Sound Drifter Pathways</h3>
 

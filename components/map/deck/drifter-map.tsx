@@ -20,6 +20,7 @@ import DeckMap, {
   SEA_LEVEL_OVERLAY,
   toSiteZoom,
 } from "./deck-map"
+import type { LandPanel } from "./land/land-overlay"
 import {
   pointsInReticule,
   reticuleAt,
@@ -129,6 +130,8 @@ export interface DrifterMapProps {
   controls?: ReactNode
   /** See DeckMap: min-h and max-h classes for the map */
   heightClassName?: string
+  /** Legend, switches, charts: on the land when there is room (see DeckMap) */
+  landPanels?: LandPanel[]
 }
 
 function DrifterMap({
@@ -143,6 +146,7 @@ function DrifterMap({
   onLoadData,
   controls,
   heightClassName,
+  landPanels,
 }: DrifterMapProps) {
   const buffers = useDrifterBuffers(tracks)
   const { frames, frameCount, drifterCount } = buffers
@@ -406,6 +410,7 @@ function DrifterMap({
       onHoverRefresh={onHoverRefresh}
       controls={controls}
       heightClassName={heightClassName}
+      landPanels={landPanels}
       overlay={
         hovered && (
           <Tooltip x={hovered.x} y={hovered.y}>
