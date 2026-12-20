@@ -69,7 +69,7 @@ const URL_STATE = {
 // February 2015: the Blob at its peak
 const DEFAULT_MONTH = "2015-02"
 // The open ocean, the shelf and the Salish Sea across a wide map
-const DEFAULT_CAMERA = [47.7, -124.4, 7.4]
+const DEFAULT_CAMERA = [47.7, -124.0, 7.6]
 const ANOMALY_RANGE: [number, number] = [-3, 3]
 const TEMPERATURE_RANGE: [number, number] = [4, 20]
 /** Playback: how long each month takes. Frames in between are blends. */

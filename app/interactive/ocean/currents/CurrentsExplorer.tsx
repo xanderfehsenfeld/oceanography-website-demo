@@ -64,7 +64,7 @@ const URL_STATE = {
 // south-west and the outflow from the Strait of Juan de Fuca are all there
 const DEFAULT_MONTH = "2021-07"
 // The shelf from the Columbia to Vancouver Island across a wide map
-const DEFAULT_CAMERA = [47.4, -124.3, 7.4]
+const DEFAULT_CAMERA = [47.5, -124.0, 7.6]
 /** m/s; 99% of monthly-mean surface speeds are below 0.52 */
 const SPEED_RANGE: [number, number] = [0, 0.5]
 /** Playback: how long each month takes. Frames in between are blends. */

@@ -30,7 +30,10 @@ export default function ExplorerLayout({
       {map}
       <div className="mt-8 grid gap-x-10 gap-y-6 lg:grid-cols-2">
         {panel && <div className="min-w-0">{panel}</div>}
-        <div className={`min-w-0 ${panel ? "" : "lg:col-span-2"}`}>
+        {/* the first heading lines up with the panel beside it */}
+        <div
+          className={`min-w-0 [&>:first-child]:mt-0 ${panel ? "" : "lg:col-span-2"}`}
+        >
           {children}
         </div>
       </div>

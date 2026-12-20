@@ -84,7 +84,7 @@ const URL_STATE = {
 // shelf, so the first map shows that the dates differ from place to place
 const DEFAULT_YEAR = 2019
 // The shelf and the Salish Sea across a wide map
-const DEFAULT_CAMERA = [47.7, -124.4, 7.4]
+const DEFAULT_CAMERA = [47.7, -124.0, 7.6]
 /**
  * The region whose median start is the line in the time strip and the chart
  * under the map: inside the Salish Sea, where the rule for a start is

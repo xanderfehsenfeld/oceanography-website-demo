@@ -59,7 +59,7 @@ const URL_STATE = {
 // in Hood Canal in this record
 const DEFAULT_MONTH = "2021-08"
 // The shelf and the Salish Sea across a wide map
-const DEFAULT_CAMERA = [47.7, -124.4, 7.4]
+const DEFAULT_CAMERA = [47.7, -124.0, 7.6]
 const OXYGEN_RANGE: [number, number] = [0, 10]
 /** Playback: how long each month takes. Frames in between are blends. */
 const MONTH_MS = 600
