@@ -14,7 +14,7 @@ export default function MapLegend({
 }) {
   return (
     <div
-      className="w-56 max-w-full map-surface rounded border px-2.5 py-1.5 shadow"
+      className="w-60 max-w-full map-surface rounded border px-2.5 py-1.5 shadow"
       data-testid="map-legend"
     >
       <div className="mb-1 text-xs font-semibold">{title}</div>

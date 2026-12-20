@@ -47,6 +47,7 @@ import { effectiveZoom, placeLabelLayers } from "./place-labels"
 import {
   ELEVATION_SOURCE,
   LOW_GROUND_Z,
+  reliefForZoom,
   TERRAIN_EXAGGERATION,
   TerrainTilesLayer,
 } from "./terrain"
@@ -103,12 +104,16 @@ const [TILES_WEST, TILES_SOUTH, TILES_EAST, TILES_NORTH] = BASEMAP_TILES.bounds
 // Under the sea floor when that is drawn: what shows where a floor tile is
 // still loading, or where the tile set has none
 const WATER_BACKDROP_Z = SEA_FLOOR_MIN_M * TERRAIN_EXAGGERATION - 10
+// The flat sea reaches far past the tile set to the west, where there is
+// only ocean, so a wide map never runs out of water. (Past the other edges
+// the map's background shows: there is no telling land from sea there.)
+const FAR_WEST = -179
 const waterRectangle = (z: number) => [
   [
-    [TILES_WEST, TILES_SOUTH, z],
+    [FAR_WEST, TILES_SOUTH, z],
     [TILES_EAST, TILES_SOUTH, z],
     [TILES_EAST, TILES_NORTH, z],
-    [TILES_WEST, TILES_NORTH, z],
+    [FAR_WEST, TILES_NORTH, z],
   ],
 ]
 const WATER_SURFACE = waterRectangle(WATER_SURFACE_Z)
@@ -519,6 +524,7 @@ function DeckMap({
 
   // See needsSharperCover in terrain.ts
   const detailZoom = Math.ceil(viewState.zoom + 0.5)
+  const relief = reliefForZoom(viewState.zoom)
   const terrainLayer = useMemo(
     () =>
       new TerrainTilesLayer({
@@ -538,11 +544,12 @@ function DeckMap({
         material: TERRAIN_MATERIAL,
         seaMaskId: SEA_MASK_ID,
         detailZoom,
+        relief,
         // Must be pickable: deck.gl's draped-layer picking cover otherwise
         // yields "Picked non-existent layer" errors on every hover.
         pickable: true,
       }),
-    [colors, terrainMode, detailZoom]
+    [colors, terrainMode, detailZoom, relief]
   )
 
   const zoomBucket = viewState.zoom >= 10

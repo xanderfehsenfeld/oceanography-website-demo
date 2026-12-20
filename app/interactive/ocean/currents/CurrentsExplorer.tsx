@@ -47,7 +47,7 @@ import { useMonthClock } from "../_shared/useMonthClock"
 import { monthLabel, useOcean } from "../_shared/useOcean"
 import { monthIndex, monthKey } from "../hypoxia/months"
 import { useCurrentsYears } from "./useCurrentsYears"
-import { useReducedMotion } from "./useReducedMotion"
+import { useReducedMotion } from "../_shared/useReducedMotion"
 
 const MODES = ["month", "typical"] as const
 type Mode = (typeof MODES)[number]

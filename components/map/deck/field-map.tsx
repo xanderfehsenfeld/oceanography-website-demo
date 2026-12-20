@@ -66,7 +66,14 @@ export interface FieldMapProps {
   onCameraChange?: (camera: MapCamera) => void
   /** Colour bar etc., shown at the top of the map */
   legend?: ReactNode
+  /**
+   * What is under the pointer, shown beside it. On the map rather than in
+   * the docked panel, which stays one row of time controls.
+   */
+  readout?: (MapPosition & { content: ReactNode }) | null
   controls: ReactNode
+  /** See DeckMap: min-h and max-h classes for the map */
+  heightClassName?: string
 }
 
 const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
@@ -121,7 +128,9 @@ function FieldMap({
   onViewChange,
   onCameraChange,
   legend,
+  readout,
   controls,
+  heightClassName,
 }: FieldMapProps) {
   const [drag, setDrag] = useState<Drag | null>(null)
 
@@ -263,10 +272,48 @@ function FieldMap({
             </div>
           )}
           {renderPins(viewport)}
+          {readout && !drag && (
+            <MapReadout viewport={viewport} at={readout}>
+              {readout.content}
+            </MapReadout>
+          )}
         </>
       )}
       controls={controls}
+      heightClassName={heightClassName}
     />
+  )
+}
+
+/**
+ * A small card beside a point on the map. It flips to the other side of the
+ * point near the right and bottom edges, so it is never cut off.
+ */
+export function MapReadout({
+  viewport,
+  at,
+  children,
+}: {
+  viewport: Viewport
+  at: MapPosition
+  children: ReactNode
+}) {
+  const [x, y] = viewport.project([at.lng, at.lat])
+  const flipX = x > viewport.width - 260
+  const flipY = y > viewport.height - 170
+  return (
+    <div
+      role="status"
+      data-testid="readout"
+      className="map-surface pointer-events-none absolute z-10 max-w-60 rounded border px-2 py-1 text-xs leading-snug tabular-nums shadow"
+      style={{
+        left: x,
+        top: y,
+        transform: `translate(${flipX ? "calc(-100% - 14px)" : "14px"}, ${flipY ? "calc(-100% - 14px)" : "14px"})`,
+      }}
+    >
+      {children}
+    </div>
   )
 }
 

@@ -67,6 +67,14 @@ export function beyondTiles(
 /** Far more than any map shows; the masks only need "everywhere" */
 const EVERYWHERE: [number, number, number, number] = [-179, -80, 179, 80]
 const BEYOND_TILES = beyondTiles(EVERYWHERE)
+/**
+ * West of the tile set there is only the Pacific: it counts as sea, so the
+ * terrain (whose coarse tiles reach past the bounds) is cut away there too
+ * and a wide map shows water, not a blank block of land.
+ */
+const OPEN_OCEAN: Ring[] = [
+  rectangle(EVERYWHERE[0], EVERYWHERE[1], BASEMAP_TILES.bounds[0], EVERYWHERE[3]),
+]
 const CORNERS: [number, number][] = [
   [EVERYWHERE[0], EVERYWHERE[1]],
   [EVERYWHERE[2], EVERYWHERE[3]],
@@ -165,11 +173,10 @@ class WaterMaskLayer extends CompositeLayer<WaterMaskProps> {
             }),
         })
       ),
-      water === "all" &&
-        new SolidPolygonLayer<Ring>(
+      new SolidPolygonLayer<Ring>(
           this.getSubLayerProps({
             id: "beyond-tiles",
-            data: BEYOND_TILES,
+            data: water === "all" ? BEYOND_TILES : OPEN_OCEAN,
             getPolygon: (ring: Ring) => ring,
             pickable: false,
           })

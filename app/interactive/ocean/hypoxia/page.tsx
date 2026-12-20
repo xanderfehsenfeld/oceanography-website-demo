@@ -46,26 +46,25 @@ export default async function Pages() {
               The area below the chosen threshold is <strong>outlined</strong>{" "}
               in white and crossed with thin diagonal lines. Switch the
               threshold between 2 mg/L (hypoxic), 3 mg/L and 5 mg/L (a common
-              water-quality standard) with the buttons below the map; the notch
-              on the colour bar moves with it. Drag the strip below the map, use
-              the arrow buttons, or press play to move through the months. Hover
-              over the water to read the oxygen there, the depth of the sea
-              floor and the month. You can pan, zoom and tilt the map as usual;
-              zoom in on Hood Canal to see its narrow basin.
+              water-quality standard) with the buttons under the colour bar;
+              the notch on the colour bar moves with it. The months play when
+              the page opens. Pause, drag the strip at the bottom of the map
+              or use the arrow buttons to choose a month. Point at the water to
+              read the oxygen there, the depth of the sea floor and the month.
+              You can pan, zoom and tilt the map as usual; zoom in on Hood
+              Canal to see its narrow basin.
             </p>
 
             <h4>How much, where and when</h4>
 
             <p>
-              The chart shows the area of sea floor below the threshold in one
-              region, each month. Choose the region above the chart; it is
-              outlined with a dashed line on the map. Click the chart to jump to
-              that month. <strong>Compare years</strong> draws every year over
-              the same January-to-December axis, so you can see whether low
-              oxygen arrived early, lasted late or spread wider in one year than
-              in the others. Click the water to pin up to three points and chart
-              the oxygen there. The address of the page records what you are
-              looking at, so you can share the link.
+              The line in the strip at the bottom of the map is the area of the
+              Washington and Oregon shelf below the threshold, month by month:
+              the peaks are the late summers. The table next to this text gives
+              the area in each region for the month on the map. Click the water
+              to pin up to three points and chart the oxygen there. The address
+              of the page records what you are looking at, so you can share the
+              link.
             </p>
 
             <h4>Things to look for</h4>

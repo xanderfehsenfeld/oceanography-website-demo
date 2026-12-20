@@ -3,16 +3,22 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
 /**
- * A page's one clock, in months. Paused, the month is whatever the page
- * says (usually the one in its URL). Playing, a fractional playhead
- * advances on every animation frame, so the page can blend between the
- * stored months instead of stepping; reaching the end, or `goTo`, stops it.
+ * A page's one clock, in months (or years: any whole steps). Paused, the
+ * month is whatever the page says (usually the one in its URL). Playing, a
+ * fractional playhead advances on every animation frame, so the page can
+ * blend between the stored months instead of stepping. It goes round: after
+ * the last month comes the first. `goTo` stops it.
+ *
+ * `autoplay` starts it once, the first time it is true: pages pass it when
+ * their data is ready, the link did not ask for a particular time and the
+ * reader has not asked for reduced motion.
  */
 export function useMonthClock({
   month,
   monthCount,
   monthMs,
   onChange,
+  autoplay = false,
 }: {
   /** the month shown while paused */
   month: number
@@ -21,6 +27,7 @@ export function useMonthClock({
   monthMs: number
   /** called with the month to settle on; must be stable between renders */
   onChange: (month: number) => void
+  autoplay?: boolean
 }) {
   const [playhead, setPlayhead] = useState<number | null>(null)
   const playheadRef = useRef(0)
@@ -40,12 +47,10 @@ export function useMonthClock({
     let before = performance.now()
     let frame = requestAnimationFrame(function tick(now) {
       // A long gap (a hidden tab) shouldn't skip months
-      const next = playheadRef.current + Math.min(100, now - before) / monthMs
+      let next = playheadRef.current + Math.min(100, now - before) / monthMs
       before = now
-      if (next >= last) {
-        goTo(last)
-        return
-      }
+      // The last month is held for its full time, then the first follows
+      if (next >= last + 1) next = 0
       playheadRef.current = next
       setPlayhead(next)
       frame = requestAnimationFrame(tick)
@@ -56,11 +61,18 @@ export function useMonthClock({
   const shownMonth = playing ? Math.min(last, Math.round(playhead)) : month
   const baseMonth = playing ? Math.min(last, Math.floor(playhead)) : month
 
-  const toggle = () => {
-    if (playing) return goTo(shownMonth)
-    playheadRef.current = month >= last ? 0 : month
-    setPlayhead(playheadRef.current)
-  }
+  const play = useCallback(() => {
+    playheadRef.current = month
+    setPlayhead(month)
+  }, [month])
+  const toggle = () => (playing ? goTo(shownMonth) : play())
+
+  const autoplayed = useRef(false)
+  useEffect(() => {
+    if (!autoplay || autoplayed.current) return
+    autoplayed.current = true
+    play()
+  }, [autoplay, play])
 
   return {
     playing,
