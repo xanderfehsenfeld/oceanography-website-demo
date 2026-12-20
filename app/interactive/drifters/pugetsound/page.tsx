@@ -4,7 +4,7 @@ import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
-import DriftersPugetSound from "./DriftersPugetSound"
+import DrifterTracks from "../_tracks/DrifterTracks"
 import { searchMeta } from "./search-meta"
 
 // Tab title and SEO come from the same object the search index reads
@@ -27,7 +27,13 @@ export default async function Pages() {
 
       <Typography>
         <section className="pb-4">
-          <DriftersPugetSound>
+          <DrifterTracks
+            dataFilenames={{ tracks: "PS_tracks.json", times: "PS_times.json" }}
+            initialLat={48}
+            initialLong={-123}
+            initialZoomLevel={8}
+            speedMultiplier={4}
+          >
             <h3>Puget Sound Drifter Tracks</h3>
 
             <p>
@@ -58,7 +64,7 @@ export default async function Pages() {
               or Where did all the particles that ended up in some place come
               from?
             </p>
-          </DriftersPugetSound>
+          </DrifterTracks>
         </section>
         <Pagination pathname={"drifters/pugetsound"} prefix="interactive" />
       </Typography>

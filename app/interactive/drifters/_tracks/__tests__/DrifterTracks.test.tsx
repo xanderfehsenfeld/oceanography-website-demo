@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { fetchData, fetchPoints, fetchTimes } from "@/app/interactive/fetchData"
 
-import DriftersPugetSound from "../DriftersPugetSound"
+import DrifterTracks from "../DrifterTracks"
 
 vi.mock(import("@/app/interactive/fetchData"), () => ({
   fetchPoints: vi.fn(),
@@ -25,15 +25,22 @@ beforeEach(() => {
   )
 })
 
-describe("DriftersPugetSound", () => {
-  render(<DriftersPugetSound>test</DriftersPugetSound>)
+describe("DrifterTracks", () => {
+  render(
+    <DrifterTracks
+      dataFilenames={{ tracks: "PS_tracks.json", times: "PS_times.json" }}
+      initialLat={48}
+      initialLong={-123}
+      initialZoomLevel={8}
+    >
+      test
+    </DrifterTracks>
+  )
   test("renders children", () => {
     expect(screen.getByText("test")).toBeDefined()
   })
 
-  test("fetches data", () => {
-    expect(fetchData).toHaveBeenCalled()
-
+  test("fetches the files it was given", () => {
     expect(fetchData).toHaveBeenCalledWith("PS_tracks.json", "PS_times.json")
   })
 })
