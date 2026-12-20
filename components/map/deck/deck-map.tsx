@@ -29,6 +29,7 @@ import { useTheme } from "next-themes"
 import { LuBox, LuCompass, LuType, LuWaves } from "react-icons/lu"
 import { RxEnterFullScreen, RxExitFullScreen } from "react-icons/rx"
 
+import type { Held } from "@/lib/ocean/held"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ModeToggle } from "@/components/theme-toggle"
@@ -101,7 +102,7 @@ export const WATER_MASK_ID = "water-mask"
  * above it where the basemap has land.
  */
 const WATER_SURFACE_Z = LOW_GROUND_Z - 2
-const [TILES_WEST, TILES_SOUTH, TILES_EAST, TILES_NORTH] = BASEMAP_TILES.bounds
+const [, TILES_SOUTH, TILES_EAST, TILES_NORTH] = BASEMAP_TILES.bounds
 // Under the sea floor when that is drawn: what shows where a floor tile is
 // still loading, or where the tile set has none
 const WATER_BACKDROP_Z = SEA_FLOOR_MIN_M * TERRAIN_EXAGGERATION - 10
@@ -153,6 +154,12 @@ const TERRAIN_MATERIAL = {
   diffuse: 1,
   shininess: 0,
   specularColor: [0, 0, 0] as [number, number, number],
+}
+
+/** A field as it is passed between components: its arrays held (held.ts) */
+export type HeldFieldSpec = Omit<FieldSpec, "values" | "valuesNext"> & {
+  values: Held<Float32Array> | null
+  valuesNext?: Held<Float32Array> | null
 }
 
 export interface DeckMapRenderContext {
@@ -217,7 +224,7 @@ export interface DeckMapProps {
    * drawn on the floor's relief; otherwise flat on the water like any other
    * field. Needs `bathymetry` on.
    */
-  floorField?: FieldSpec | null
+  floorField?: HeldFieldSpec | null
   /**
    * Names of the water bodies on the map (see place-labels.ts), with the
    * button that hides them. On by default; `false` for a map that has no
@@ -311,7 +318,7 @@ function DeckMap({
   onViewStateChange,
   onViewportChange,
   bathymetry = "on",
-  floorField,
+  floorField: heldFloorField,
   placeLabels = true,
   fullscreenScale = true,
   controls,
@@ -451,6 +458,36 @@ function DeckMap({
   }
 
   // ── layers ────────────────────────────────────────────────────────────────
+  const floorValues = heldFloorField?.values
+  const floorValuesNext = heldFloorField?.valuesNext
+  const floorGrid = heldFloorField?.grid
+  const floorScale = heldFloorField?.scale
+  const floorBlend = heldFloorField?.blend
+  const floorContour = heldFloorField?.contour
+  const floorNoValue = heldFloorField?.noValue
+  const floorField = useMemo(
+    (): FieldSpec | null =>
+      floorGrid && floorScale
+        ? {
+            grid: floorGrid,
+            scale: floorScale,
+            values: floorValues?.array ?? null,
+            valuesNext: floorValuesNext?.array ?? null,
+            blend: floorBlend,
+            contour: floorContour,
+            noValue: floorNoValue,
+          }
+        : null,
+    [
+      floorGrid,
+      floorScale,
+      floorValues,
+      floorValuesNext,
+      floorBlend,
+      floorContour,
+      floorNoValue,
+    ]
+  )
   const terrain = useTerrainMode()
   const terrainMode = terrain.status
   // The sea floor: only where the tile set has it, the page wants it and

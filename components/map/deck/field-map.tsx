@@ -7,6 +7,7 @@ import { PathLayer } from "@deck.gl/layers"
 
 import type { ColorScale } from "@/lib/ocean/colormap"
 import type { OceanGrid } from "@/lib/ocean/grid"
+import type { Held } from "@/lib/ocean/held"
 import type { Box } from "@/lib/ocean/types"
 
 import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
@@ -41,11 +42,15 @@ export interface FieldMapProps {
   /** Initial zoom, in the site's (Leaflet) zoom scale */
   zoom: number
   grid: OceanGrid | undefined
-  /** One value per grid cell (NaN = no data), or null while loading */
-  values: Float32Array | null
+  /**
+   * One value per grid cell (NaN = no data), or null while loading. Held
+   * (`hold(array)`, lib/ocean/held.ts): a bare typed array as a prop makes
+   * React's development build crawl.
+   */
+  values: Held<Float32Array> | null
   scale: ColorScale
   /** The next time step and how far towards it to draw (0..1), for playback */
-  valuesNext?: Float32Array | null
+  valuesNext?: Held<Float32Array> | null
   blend?: number
   /** Outline the area below a value; drawn from the same values as the colours */
   contour?: FieldContour | null
@@ -143,7 +148,15 @@ function FieldMap({
   const field = useMemo(
     () =>
       grid
-        ? { grid, values, scale, valuesNext, blend, contour, noValue }
+        ? {
+            grid,
+            values: values?.array ?? null,
+            valuesNext: valuesNext?.array ?? null,
+            scale,
+            blend,
+            contour,
+            noValue,
+          }
         : null,
     [grid, values, scale, valuesNext, blend, contour, noValue]
   )
@@ -219,7 +232,11 @@ function FieldMap({
       initialPitch={0}
       // the field covers the water, unless it lies on the floor itself
       bathymetry={onFloor ? "on" : "off"}
-      floorField={onFloor ? field : null}
+      floorField={
+        onFloor && grid
+          ? { grid, values, valuesNext, scale, blend, contour, noValue }
+          : null
+      }
       // Lettering in the water's own tone has nothing to sit on here: over
       // a colour scale it would need a strong outline, and compete with it
       placeLabels={false}

@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { hold } from "@/lib/ocean/held"
 import { useTheme } from "next-themes"
 
 import { lineRamp, makeColorScale, sequential } from "@/lib/ocean/colormap"
@@ -235,8 +236,8 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
     () =>
       showBackdrop
         ? {
-            values: speedFor(baseMonth),
-            valuesNext: frameNext ? speedFor(baseMonth + 1) : null,
+            values: hold(speedFor(baseMonth)),
+            valuesNext: frameNext ? hold(speedFor(baseMonth + 1)) : null,
             scale: fieldScale,
           }
         : null,
@@ -482,8 +483,8 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
               zoom={camera[2]}
               heightClassName={EXPLORER_MAP_HEIGHT}
               grid={grid}
-              frame={frame}
-              frameNext={frameNext}
+              frame={hold(frame)}
+              frameNext={hold(frameNext)}
               blend={blend}
               maxComponent={manifest?.encoding.max ?? 1}
               scale={lineScale}

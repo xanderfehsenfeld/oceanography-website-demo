@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { hold } from "@/lib/ocean/held"
 import { useTheme } from "next-themes"
 
 import {
@@ -610,8 +611,8 @@ export default function HeatwaveExplorer({
               zoom={camera[2]}
               heightClassName={EXPLORER_MAP_HEIGHT}
               grid={grid}
-              values={field}
-              valuesNext={nextField}
+              values={hold(field)}
+              valuesNext={hold(nextField)}
               blend={blend}
               scale={mapScale}
               pins={mapPins}

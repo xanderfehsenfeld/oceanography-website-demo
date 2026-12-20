@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { hold } from "@/lib/ocean/held"
 import { useTheme } from "next-themes"
 
 import { makeColorScale, reversed, sequential } from "@/lib/ocean/colormap"
@@ -552,8 +553,8 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
               zoom={camera[2]}
               heightClassName={EXPLORER_MAP_HEIGHT}
               grid={grid}
-              values={field}
-              valuesNext={nextField}
+              values={hold(field)}
+              valuesNext={hold(nextField)}
               blend={blend}
               contour={contour}
               scale={scale}

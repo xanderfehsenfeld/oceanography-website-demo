@@ -12,13 +12,15 @@ import type { Box } from "@/lib/ocean/types"
 
 import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
 import { fieldLayer } from "./field-layer"
+import type { Held } from "@/lib/ocean/held"
+
 import { MapReadout, type MapCamera, type MapPosition } from "./field-map"
 import { ParticleLayer } from "./particle-layer"
 
 export interface CurrentsBackdrop {
   /** speed at each cell, in the scale's units */
-  values: Float32Array | null
-  valuesNext?: Float32Array | null
+  values: Held<Float32Array> | null
+  valuesNext?: Held<Float32Array> | null
   scale: ColorScale
 }
 
@@ -28,10 +30,13 @@ export interface CurrentsMapProps {
   /** Initial zoom, in the site's (Leaflet) zoom scale */
   zoom: number
   grid: OceanGrid | undefined
-  /** East and north bytes side by side per cell; null while loading */
-  frame: Uint8Array | null
+  /**
+   * East and north bytes side by side per cell; null while loading. Held,
+   * like every large array passed as a prop (lib/ocean/held.ts).
+   */
+  frame: Held<Uint8Array> | null
   /** The next time step and how far towards it to draw (0..1), for playback */
-  frameNext?: Uint8Array | null
+  frameNext?: Held<Uint8Array> | null
   blend?: number
   /** speed of a velocity component at byte 0 or 254 */
   maxComponent: number
@@ -174,8 +179,8 @@ function CurrentsMap({
           fieldLayer({
             id: "currents-speed",
             grid,
-            values: backdrop.values,
-            valuesNext: backdrop.valuesNext,
+            values: backdrop.values?.array ?? null,
+            valuesNext: backdrop.valuesNext?.array ?? null,
             blend,
             scale: backdrop.scale,
             opacity: 0.8,
@@ -186,8 +191,8 @@ function CurrentsMap({
           new ParticleLayer({
             id: "currents-particles",
             grid,
-            frame,
-            frameNext,
+            frame: frame?.array ?? null,
+            frameNext: frameNext?.array ?? null,
             blend,
             maxComponent,
             scale,
