@@ -33,6 +33,8 @@ Key format is a tuple `['fetchData', ...args]` — the string prefix lets the gl
 
 ## Server-Side Prefetch
 
+> **Not currently wired up:** `prefetchFetchData` exists in `app/interactive/useFetchData.ts` and `Providers` accepts `swrFallback`, but `app/layout.tsx` renders `<Providers>` without it. The intended pattern is:
+
 For data needed immediately on first load (like Puget Sound drifters), prefetch on the server in the root layout:
 
 ```ts
@@ -66,7 +68,9 @@ Use `cache: "force-cache"` and `next: { revalidate: 3600 }` for static reference
 
 ## Service Worker Offload
 
-`fetchData` attempts to offload Catmull-Rom interpolation to a service worker at `/sw.js` using `MessageChannel`. This is a progressive enhancement — always provide the main-thread fallback:
+> **Currently disabled:** the offload block in `fetchData.ts` is commented out (it measured ~6× slower); interpolation runs on the main thread. `public/sw.js` still exists.
+
+`fetchData` was written to offload Catmull-Rom interpolation to a service worker at `/sw.js` using `MessageChannel`. If it is re-enabled it is a progressive enhancement — always provide the main-thread fallback:
 
 ```ts
 // Attempt SW offload
@@ -114,7 +118,7 @@ GeoJSON `coordinates` follow the standard `[longitude, latitude]` order. The `id
 
 Always track two loading phases separately:
 - `isLoadingTracks` — SWR data not yet available
-- `isLoadingRender` — PIXI sprites not yet initialized (driven by `onLoadData` callback)
+- `isLoadingRender` — the map has not received data yet (cleared by the map's `onLoadData` callback, which fires once it has drifters to draw)
 - Combined: `const isLoading = isLoadingTracks || isLoadingRender`
 
 Show `<Skeleton loading={isLoading}>` from `@radix-ui/themes` on time display and controls. Pause playback while loading (`setPlaybackSpeed(0)`), auto-start when ready.

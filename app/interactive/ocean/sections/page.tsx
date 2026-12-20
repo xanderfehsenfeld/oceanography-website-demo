@@ -1,26 +1,29 @@
 import Link from "next/link"
 
+import { toMetadata } from "@/lib/search/metadata"
 import { Separator } from "@/components/ui/separator"
 import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
+import { searchMeta } from "./search-meta"
 import SectionsExplorer from "./SectionsExplorer"
+
+// Tab title and SEO come from the same object the search index reads
+export const metadata = toMetadata(searchMeta, "/interactive/ocean/sections")
 
 export default async function Pages() {
   return (
     <section className="flex-3">
-      <ArticleBreadcrumb paths={["ocean", "sections"]} prefix={"/interactive"} />
+      <ArticleBreadcrumb
+        paths={["ocean", "sections"]}
+        prefix={"/interactive"}
+      />
       <div className="space-y-4">
         <h1 className="text-3xl font-semibold">
-          Cross-sections: A Slice Through the Water
+          {searchMeta.heading ?? searchMeta.title}
         </h1>
-        <p className="text-sm">
-          Cut the water along a line and look at it from the side: temperature,
-          salinity and oxygen from the surface to the sea floor, month by month
-          from 2014 to 2024 in the LiveOcean model, along Puget Sound, Hood
-          Canal and the Washington shelf.
-        </p>
+        <p className="text-sm">{searchMeta.description}</p>
         <Separator />
       </div>
 
@@ -62,10 +65,10 @@ export default async function Pages() {
               With <strong>Flow</strong> on, water that is moving toward the
               ocean, averaged over the month, is outlined and crossed with thin
               diagonal lines; water without them is moving the other way, or
-              barely moving (less than 1 cm/s). In the
-              Strait of Juan de Fuca and Puget Sound the pattern is usually two
-              layers: fresher water flowing out on top, saltier ocean water
-              flowing in underneath. This is the{" "}
+              barely moving (less than 1 cm/s). In the Strait of Juan de Fuca
+              and Puget Sound the pattern is usually two layers: fresher water
+              flowing out on top, saltier ocean water flowing in underneath.
+              This is the{" "}
               <Link href="/docs/background/exchange_flow">
                 estuarine exchange flow
               </Link>
@@ -119,12 +122,12 @@ export default async function Pages() {
               the real ocean; the seasonal and year-to-year changes are the
               useful part. The flow is the monthly average of the current at the
               line itself, measured along the line&rsquo;s direction and
-              smoothed over about 5 km. Tides,
-              which are far stronger, average out of it, and it says nothing
-              about water to either side of the line, so it shows the direction
-              of the exchange flow but not how much water it carries. On the
-              shelf line the flow shown is toward or away from the coast; the
-              stronger currents there run along the coast, across the line.
+              smoothed over about 5 km. Tides, which are far stronger, average
+              out of it, and it says nothing about water to either side of the
+              line, so it shows the direction of the exchange flow but not how
+              much water it carries. On the shelf line the flow shown is toward
+              or away from the coast; the stronger currents there run along the
+              coast, across the line.
             </p>
           </SectionsExplorer>
         </section>

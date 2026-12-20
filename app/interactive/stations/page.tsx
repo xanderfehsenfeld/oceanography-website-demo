@@ -1,11 +1,16 @@
 import dynamic from "next/dynamic"
 
+import { toMetadata } from "@/lib/search/metadata"
 import { Separator } from "@/components/ui/separator"
 import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
 import ClientStationsMap from "./ClientStationsMap"
+import { searchMeta } from "./search-meta"
+
+// Tab title and SEO come from the same object the search index reads
+export const metadata = toMetadata(searchMeta, "/interactive/stations")
 
 export default function Stations() {
   return (
@@ -13,13 +18,9 @@ export default function Stations() {
       <ArticleBreadcrumb paths={["stations"]} prefix={"/interactive"} />
       <div className="space-y-4">
         <h1 className="text-3xl font-semibold">
-          Validation: Comparisons of the Model with Observed Water Properties
+          {searchMeta.heading ?? searchMeta.title}
         </h1>
-        <p className="text-sm">
-          Comparisons of water properties in the Salish Sea and coastal
-          estuaries based on a year of monthly CTD and Bottle casts from the
-          Washington State Dept. of Ecology and Environment Canada.
-        </p>
+        <p className="text-sm">{searchMeta.description}</p>
         <Separator />
       </div>
       <Typography>
