@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  ComponentProps,
   ReactNode,
   useCallback,
   useEffect,
@@ -26,14 +27,11 @@ import DeckGL, { DeckGLRef } from "@deck.gl/react"
 import { useSearchParams } from "next/navigation"
 import { useTheme } from "next-themes"
 import { LuBox, LuCompass, LuType, LuWaves } from "react-icons/lu"
-import {
-  RxEnterFullScreen,
-  RxExitFullScreen,
-  RxMoon,
-  RxSun,
-} from "react-icons/rx"
+import { RxEnterFullScreen, RxExitFullScreen } from "react-icons/rx"
 
+import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { ModeToggle } from "@/components/theme-toggle"
 
 import { Attribution } from "../attribution"
 import MapScale, { MapBounds } from "../map-scale"
@@ -300,7 +298,7 @@ function DeckMap({
   controls,
   overlay,
 }: DeckMapProps) {
-  const { resolvedTheme, setTheme } = useTheme()
+  const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
 
   // A link can say where the map opens (?lat=47.6&lng=-122.95&zoom=10, zoom
@@ -696,81 +694,55 @@ function DeckMap({
           ref={topLeftRef}
           className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-2"
         >
-          <Button
-            variant="map"
-            size="icon"
+          <MapButton
             title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-            className="h-11 w-11 cursor-pointer"
             onClick={toggleFullscreen}
           >
-            {isFullscreen ? (
-              <RxExitFullScreen className="h-[1.1rem] w-[1.1rem]" />
-            ) : (
-              <RxEnterFullScreen className="h-[1.1rem] w-[1.1rem]" />
-            )}
-          </Button>
-          <Button
-            variant="map"
-            size="icon"
+            {isFullscreen ? <RxExitFullScreen /> : <RxEnterFullScreen />}
+          </MapButton>
+          <MapButton
             title={is3D ? "Flat 2D view (north up)" : "Tilted 3D view"}
             aria-label={is3D ? "Flat 2D view (north up)" : "Tilted 3D view"}
-            className="h-11 w-11 cursor-pointer"
             onClick={toggle3D}
           >
             {is3D ? (
               // Turns with the map, so it also shows which way is north.
               // (The icon's needle points north-east, hence the -45deg.)
               <LuCompass
-                className="h-[1.1rem] w-[1.1rem]"
                 style={{
                   transform: `rotate(${-45 - (viewState.bearing ?? 0)}deg)`,
                 }}
               />
             ) : (
-              <LuBox className="h-[1.1rem] w-[1.1rem]" />
+              <LuBox />
             )}
-          </Button>
+          </MapButton>
           {hasSeaFloor && (
-            <Button
-              variant="map"
-              size="icon"
+            <MapButton
               title={wantsSeaFloor ? "Hide the sea floor" : "Show the sea floor"}
               aria-label="Sea floor"
               aria-pressed={wantsSeaFloor}
-              className={`h-11 w-11 cursor-pointer ${wantsSeaFloor ? "" : "opacity-60"}`}
               onClick={toggleSeaFloor}
             >
-              <LuWaves className="h-[1.1rem] w-[1.1rem]" />
-            </Button>
+              <LuWaves />
+            </MapButton>
           )}
           {placeLabels && (
-            <Button
-              variant="map"
-              size="icon"
+            <MapButton
               title={wantsPlaceNames ? "Hide place names" : "Show place names"}
               aria-label="Place names"
               aria-pressed={wantsPlaceNames}
-              className={`h-11 w-11 cursor-pointer ${wantsPlaceNames ? "" : "opacity-60"}`}
               onClick={togglePlaceNames}
             >
-              <LuType className="h-[1.1rem] w-[1.1rem]" />
-            </Button>
+              <LuType />
+            </MapButton>
           )}
         </div>
 
         {/* top-right: theme toggle (only in fullscreen, like before) */}
         {isFullscreen && (
           <div ref={topRightRef} className="absolute top-2.5 right-2.5 z-20">
-            <Button
-              variant="map"
-              size="icon"
-              onClick={() => setTheme(isDark ? "light" : "dark")}
-              className="h-11 w-11 cursor-pointer"
-            >
-              <RxSun className="h-[1.1rem] w-[1.1rem] scale-100 rotate-0 transition-all dark:scale-0 dark:-rotate-90" />
-              <RxMoon className="absolute h-[1.1rem] w-[1.1rem] scale-0 rotate-90 transition-all dark:scale-100 dark:rotate-0" />
-              <span className="sr-only">Toggle theme</span>
-            </Button>
+            <ModeToggle variant="map" className="h-11 w-11" />
           </div>
         )}
 
@@ -809,6 +781,21 @@ function DeckMap({
         <MapScale isHorizontal={false} bounds={axisBounds} />
       )}
     </div>
+  )
+}
+
+/** A square button on the map; one that is switched off is dimmed. */
+function MapButton({ className, ...props }: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="map"
+      size="icon"
+      className={cn(
+        "h-11 w-11 cursor-pointer aria-[pressed=false]:opacity-60",
+        className
+      )}
+      {...props}
+    />
   )
 }
 
