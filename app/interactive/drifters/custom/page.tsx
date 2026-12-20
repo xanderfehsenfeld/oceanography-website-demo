@@ -1,9 +1,14 @@
+import { toMetadata } from "@/lib/search/metadata"
 import { Separator } from "@/components/ui/separator"
 import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
 import DriftersCustom from "./DriftersCustom"
+import { searchMeta } from "./search-meta"
+
+// Tab title and SEO come from the same object the search index reads
+export const metadata = toMetadata(searchMeta, "/interactive/drifters/custom")
 
 export default async function Pages() {
   return (
@@ -14,16 +19,9 @@ export default async function Pages() {
       />
       <div className="space-y-4">
         <h1 className="text-3xl font-semibold">
-          Willapa Bay Customized Drifter Tracks
+          {searchMeta.heading ?? searchMeta.title}
         </h1>
-        <p className="text-sm">
-          The map plot shows tracks from simulated drifter tracks over three
-          days from the most recent LiveOcean daily forecast. At the start time
-          you can see the initial drifter release locations as six clusters of
-          blue dots at locations in and near Willapa Bay. The magenta lines show
-          the tracks that the drifters take over the full three days, about six
-          tidal cycles.
-        </p>
+        <p className="text-sm">{searchMeta.description}</p>
         <Separator />
       </div>
       <Typography>

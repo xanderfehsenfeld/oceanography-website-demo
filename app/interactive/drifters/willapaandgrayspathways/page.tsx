@@ -1,11 +1,16 @@
 import Link from "next/link"
 
+import { toMetadata } from "@/lib/search/metadata"
 import { Separator } from "@/components/ui/separator"
 import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
 import DrifterPathways from "../_pathways/DrifterPathways"
+import { searchMeta } from "./search-meta"
+
+// Tab title and SEO come from the same object the search index reads
+export const metadata = toMetadata(searchMeta, "/interactive/drifters/willapaandgrayspathways")
 
 export default async function Pages() {
   return (
@@ -16,13 +21,9 @@ export default async function Pages() {
       />
       <div className="space-y-4">
         <h1 className="text-3xl font-semibold">
-          Willapa Bay & Grays Harbor Drifter Pathways
+          {searchMeta.heading ?? searchMeta.title}
         </h1>
-        <p className="text-sm">
-          Choose when to start and stop drifting, then hover over the map to see
-          where simulated drifters near any spot travel, using the most recent
-          LiveOcean daily forecast.
-        </p>
+        <p className="text-sm">{searchMeta.description}</p>
         <Separator />
       </div>
       <Typography>

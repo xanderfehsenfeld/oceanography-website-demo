@@ -1,11 +1,16 @@
 import Link from "next/link"
 import { Separator } from "@radix-ui/react-dropdown-menu"
 
+import { toMetadata } from "@/lib/search/metadata"
 import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
 import OberservationsViewer from "./ObservationsViewer"
+import { searchMeta } from "./search-meta"
+
+// Tab title and SEO come from the same object the search index reads
+export const metadata = toMetadata(searchMeta, "/interactive/observationsviewer")
 
 export default function Pages() {
   return (
@@ -15,11 +20,10 @@ export default function Pages() {
         prefix={"/interactive"}
       />
       <div className="space-y-4">
-        <h1 className="text-3xl font-semibold">Observations Viewer</h1>
-        <p className="text-sm">
-          This interactive tool plots observational bottle data throughout the
-          Pacific Northwest coastal waters and the Salish Sea.
-        </p>
+        <h1 className="text-3xl font-semibold">
+          {searchMeta.heading ?? searchMeta.title}
+        </h1>
+        <p className="text-sm">{searchMeta.description}</p>
         <Separator />
       </div>
       <Typography>

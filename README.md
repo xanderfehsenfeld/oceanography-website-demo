@@ -166,7 +166,59 @@ pnpm run storybook      # Storybook on http://localhost:6006
 
 ### Search
 
-- Keyword search over the documentation pages, with term highlighting
+Search (`/` or `Ctrl/Cmd+K`) covers every page: the MDX articles by section, the
+interactive tools, the home page and the validation stations. It runs in the
+browser, in a Web Worker, with [Orama](https://github.com/oramasearch/orama): no
+server and no hosted service. It matches from the first letter typed, tolerates
+typos, and knows the abbreviations in `settings/search-synonyms.ts`.
+
+- The index is `public/search/index.json`. It is not committed: it is built by
+  `scripts/search/build-index.ts` whenever `next dev` or `next build` starts (see
+  `next.config.mjs`), or by hand with `pnpm run search:index`.
+- An MDX file is indexed as soon as it exists; its frontmatter needs a `title` and
+  a `description`. A React page needs a `search-meta.ts` beside its `page.tsx`,
+  which also gives the page its tab title. The build stops, naming the file, when
+  either is missing.
+- Nothing but the search button is loaded until search is opened.
+- `pnpm run search:eval` scores search against the queries in
+  `scripts/search/eval-set.ts` (top-1 and top-5), and fails below the targets.
+
+#### Meaning-based ("smart") search
+
+Search also ranks by meaning, so "crabs suffocating" finds the pages about low
+oxygen. A small sentence-embedding model does this, in the visitor's browser: the
+query never leaves the device.
+
+- The model is set in `settings/search-model.ts`
+  (`Snowflake/snowflake-arctic-embed-xs`, 8-bit, 23 MB, pinned to a revision).
+- **Its files are not in git.** `pnpm run search:index` (so also `next dev` and
+  `next build`) downloads them once from the Hugging Face Hub into
+  `public/models/`, and copies the ONNX Runtime WebAssembly build (14 MB) there
+  from `node_modules`. `public/models/` is git-ignored and is served by the site
+  itself; visitors' browsers never contact a third party.
+- The same step embeds every search record and writes `public/search/vectors.bin`
+  and `meta.json`. Embeddings are cached in `.cache/search-embeddings.json`, so
+  only changed text is embedded again.
+- **Without the model the site still works**, with keyword and typo-tolerant
+  search only. That is what happens when the download fails (a build with no
+  network prints a warning and carries on), or when `SEARCH_SEMANTIC=0` is set.
+- In the browser the model is loaded only after search is opened, inside the
+  worker, and kept in the browser's cache. It is not downloaded on a data-saver
+  connection or on a device reporting less than 4 GB of memory. Keyword results
+  appear at once; the meaning-based order follows when the model is ready, without
+  moving the result under the cursor.
+- Model choice, on the 60 queries of the evaluation set (top-1 / top-5):
+
+  | Search                              | All         | "Meaning" queries (20) |
+  | ----------------------------------- | ----------- | ---------------------- |
+  | Keyword and typo-tolerant, no model | 77% / 95%   | 45% / 85%              |
+  | + `Xenova/all-MiniLM-L6-v2` (23 MB) | 85% / 98%   | 75% / 95%              |
+  | + `Xenova/bge-small-en-v1.5` (34 MB) | 87% / 98%  | 70% / 95%              |
+  | + `snowflake-arctic-embed-xs` (23 MB) | 87% / 100% | 75% / 100%            |
+
+  `pnpm run search:eval --models` repeats the comparison (it downloads the other
+  two). The weights (`textWeight`, `minSimilarity`) were tuned on this same set,
+  so expect a little less on queries it does not contain.
 
 ### Planned work
 
