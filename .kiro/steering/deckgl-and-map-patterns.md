@@ -1,0 +1,149 @@
+# deck.gl & Map Patterns
+
+## Versions
+
+`@deck.gl/*` **^9.4.2** (`core`, `react`, `layers`, `geo-layers`, `extensions`, `mesh-layers`) with `@loaders.gl/core` / `@loaders.gl/images` ^4.5.5 and `@loaders.gl/terrain` ^4.4.3. There is no PIXI, Leaflet or MapLibre in the project any more — do not reintroduce them. All map code lives in `components/map/` and `components/map/deck/`.
+
+## Component Stack
+
+```
+page.tsx (server)
+  └── Feature component ("use client")        e.g. DriftersPugetSound.tsx, _pathways/DrifterPathways.tsx
+        └── next/dynamic, ssr: false           ClientMapView (→ DrifterMap) or an inline dynamic() of PathwaysMap
+              └── DrifterMap / PathwaysMap     components/map/deck/drifter-map.tsx, pathways-map.tsx
+                    └── DeckMap                components/map/deck/deck-map.tsx — <DeckGL>, terrain, basemap, chrome
+```
+
+- `components/map/client-map-view.tsx` is only a `dynamic(() => import("./deck/drifter-map"), { ssr: false })` wrapper plus `ClientMapViewLoadingSkeleton`. deck.gl needs WebGL, so maps never render on the server.
+- `DeckMap` owns the camera (`viewState` in `useState`, controlled `<DeckGL>`), terrain, basemap, lighting, fullscreen, the 2D/3D button, scale axes, attribution and the bottom `controls` slot. Feature maps never render `<DeckGL>` themselves — they pass props to `DeckMap`.
+
+### `DeckMap` props (`DeckMapProps`)
+
+| Prop | Purpose |
+|---|---|
+| `initialLat`, `initialLong`, `zoom` | Initial camera. `zoom` is in the **site (Leaflet) scale** |
+| `initialPitch` | Default `DEFAULT_3D_PITCH` (45). `PathwaysMap` passes `0` |
+| `layers` | `(ctx: { isDark, viewState }) => LayersList` — called every render, drawn on top of the basemap |
+| `onHover`, `onClick` | deck.gl `PickingInfo` callbacks |
+| `cursor` | Cursor when not dragging (default `"grab"`) |
+| `onInteractingChange` | `true` while dragging / panning / rotating / zooming |
+| `onPointerLeave`, `onViewStateChange` | Pointer left the map; clamped view state after each change |
+| `controls` | ReactNode docked to the bottom of the map (time slider etc.) |
+| `overlay` | ReactNode, or `({ viewport }) => ReactNode` for HTML positioned with a `WebMercatorViewport` |
+
+### Zoom scale
+
+deck.gl zoom uses 512 px tiles, the old Leaflet maps used 256 px, so deck zoom = site zoom − 1. Pages and props use the site scale; convert with `toDeckZoom` / `toSiteZoom` from `deck-map.tsx`. Limits: site zoom 7–15, `MAX_PITCH` 60. The camera centre is clamped to `MAX_BOUNDS` in `onViewStateChange`.
+
+## Layer Order
+
+```ts
+layers={[terrainLayer, ...basemap, ...extraLayers]}   // deck-map.tsx
+```
+
+1. **Terrain** — one `TerrainLayer` (`id: "terrain"`)
+2. **Basemap** — two `MVTLayer`s (`basemap-land`, `basemap-water`) draped on the terrain
+3. **Extra layers** — whatever the feature map's `layers` function returns, in array order
+
+`DrifterMap` returns (bottom → top): background tracks (only with `showAllLines`), highlighted tracks, `track-starts` rings, the reticule layers, then `drifters`. `PathwaysMap` returns `pathways` (TripsLayer) then `pathway-heads`.
+
+## Terrain (`components/map/deck/terrain.ts`)
+
+- Elevation is **Terrarium-encoded PNG tiles**. Default source: the project's own bare-earth tiles, `https://xanderfehsenfeld.github.io/terrain-tiles/{z}/{x}/{y}.png` (max zoom 11; a 404 is treated as open water).
+- `NEXT_PUBLIC_TERRAIN_TILES_URL` overrides the URL template; the special value `"aws"` switches to the public AWS Terrain Tiles (max zoom 14, land smoothed on tiles at zoom ≤ 10 to hide SRTM noise). This is the only env var the map code reads. The chosen source is exported as `ELEVATION_SOURCE` and also drives the terrain credit in `components/map/attribution.tsx`.
+- `ELEVATION_DECODER` is the Terrarium decoder multiplied by `TERRAIN_EXAGGERATION` (2).
+- The `TerrainLayer` gets `fetch: terrainFetch`. For `propName === "elevationData"` it runs `loadClampedElevation`; anything else goes to deck's default fetch. `loadClampedElevation`:
+  1. decodes the tile and removes single-pixel spikes (`despike`, >30 m from the 3×3 median),
+  2. optionally smooths land (`smoothLand`, AWS source only),
+  3. **clamps every pixel below `SEA_LEVEL_CLAMP_M` (3 m) to `WATER_LEVEL_M` (−2 m)**,
+  4. re-encodes as an uncompressed BMP and meshes it with `TerrainLoader` on the main thread (`worker: false`),
+  5. adds per-vertex normals from the height raster (`addRasterNormals`) so shading has no tile seams.
+- Why clamp: the water surface becomes flat and sits just below z = 0, where drifters and tracks are drawn; land rises above z = 0 and hides them through the depth buffer, so data never draws over land. The 3 m threshold (not 0) keeps tidal mudflats such as Willapa Bay as water.
+- In `deck-map.tsx` the layer uses `operation: "terrain+draw"`, `color` = the basemap `background` colour, `meshMaxError: 3`, `strategy: "no-overlap"`, `extent` = `MAX_BOUNDS`. It **must stay `pickable: true`** — otherwise draped-layer picking logs "Picked non-existent layer" on every hover.
+- Hillshading is a `LightingEffect` (ambient + one directional "sun"), with separate `LIGHTING.light` / `LIGHTING.dark` presets.
+
+## Basemap (`components/map/deck/basemap.ts`)
+
+- `basemapLayers(isDark, zoom)` returns two `MVTLayer`s reading the OpenMapTiles TileJSON at `https://xanderfehsenfeld.github.io/openmap-tiles-demo/metadata.json` (tile zoom 6–13):
+  - `basemap-land` — source layers `park`, `landuse`, `landcover`; fill chosen per feature by `landFill()` (wood / park landcover only from zoom 10)
+  - `basemap-water` — source layers `water`, `waterway`
+- Both carry `extensions: [new TerrainExtension()]` (`_TerrainExtension` from `@deck.gl/extensions`), which drapes them over the terrain mesh. They are `pickable: false`.
+- Colours come from the `LIGHT` and `DARK` palettes (RGBA tuples, same values as the old "Alidade Smooth" styles). `basemapColors(isDark)` exposes them; the terrain mesh uses `background`.
+- `DeckMap` memoizes the basemap on `[isDark, viewState.zoom >= 10]`, and the layers pass `updateTriggers` for the same inputs. When adding a palette colour, add it to **both** palettes and to the relevant `updateTriggers`.
+
+## Depth: `SEA_LEVEL_OVERLAY` and the Reticule
+
+- `SEA_LEVEL_OVERLAY = { depthWriteEnabled: false }` (exported from `deck-map.tsx`). Pass it as `parameters` on **every layer drawn at sea level** (drifters, tracks, pathways). These layers all have the same depth, so if they wrote to the depth buffer their overlaps would z-fight and flicker. They still depth-*test*, so land hides them, but overlaps follow the fixed draw order.
+- The reticule (`components/map/deck/reticule.ts`) uses `ON_TOP = { depthCompare: "always", depthWriteEnabled: false }`: it is UI, not terrain-anchored data, so it draws over everything, including land.
+- `reticuleAt(viewport, x, y)` converts a screen point into a `ReticuleState`; its on-screen radius is `reticuleRadiusPx()` from `components/map/map-utils.ts` (20% of the map's shorter side, min 50 px) converted to a ground radius, so it stays correct when tilted. `reticuleLayers()` draws a circle, crosshair and ground-flat labels (`billboard: false`, sized in metres). `pointsInReticule()` returns the indices of points inside it.
+
+## Drifter Data Buffers (`drifter-map.tsx`)
+
+`useDrifterBuffers(allPoints)` re-packs the per-frame GeoJSON (`IPoints[]`) into typed arrays **once**, memoized on `allPoints`:
+
+- `frames[f]` — `Float32Array` of `[lng, lat, …]` for every drifter at frame `f`
+- `tracks` — one `Float32Array`, drifter-major: each drifter's whole track is contiguous; `startIndices` marks where each begins
+- `distances` — cumulative metres along each track (`cumulativeMeters`), used by the ants layer
+- `track(id)` — `subarray` views of one drifter's path and distances
+
+The `drifters` `ScatterplotLayer` uses deck.gl's binary data form, `data: { length, attributes: { getPosition: { value: frames[frame], size: 2 } } }`. Playback only swaps which `Float32Array` is passed; no objects are rebuilt per frame. Background tracks use the same form with `getPath` / `getTimestamps` attributes and `_pathType: "open"`. Colours are accessor functions keyed on `index`, with `updateTriggers` of `[selected, hovered?.id, isDark]`.
+
+The drifter id is its index in each frame's `features` array. `onLoadData` fires once `drifterCount > 0`.
+
+## Playback (`app/interactive/drifters/usePlayback.ts`)
+
+`usePlayback(playbackSpeed, maxSliderValue, speedMultiplier = 1)` returns `[sliderValue, setSliderValue]`. While `playbackSpeed !== 0` a `requestAnimationFrame` loop computes the frame from elapsed wall-clock time:
+
+```ts
+const BASE_FRAME_MS = 50
+const frameLength = BASE_FRAME_MS / (playbackSpeed * speedMultiplier)
+frame = (Math.floor(elapsed / frameLength) + initialFrame) % maxSliderValue
+```
+
+The effect depends only on `playbackSpeed` and cancels the rAF on cleanup. `DriftersPugetSound` passes `speedMultiplier = 4` (the Willapa and custom pages use the default); playback speeds 0 / 1 / 2 come from `components/map/time-controls.tsx` (Radix `SegmentedControl` + `Slider`). The feature component owns `sliderValue` and passes it to the map as `frame`, plus `isPlaying={playbackSpeed !== 0}`.
+
+## Animation
+
+- **Marching ants** (`components/map/deck/ants-layer.ts`): `AntsPathLayer` subclasses `TripsLayer` and injects a `fs:DECKGL_FILTER_COLOR` snippet that discards fragments to make a repeating dash. It feeds cumulative distance in metres as `getTimestamps` and reuses TripsLayer's uniforms: `currentTime` → dash offset, `trailLength` → dash period. Use the `antsLayer({ dashOffset, dashPeriod, ...pathProps })` factory. The period is `(ANTS_DASH_PX + ANTS_GAP_PX) * metersPerPixel(zoom, latitude)`, so dashes stay 4 px / 3 px on screen at any zoom.
+- `DrifterMap` shows ants instead of solid `PathLayer`s only when `!isPlaying && siteZoom > ANTS_MIN_ZOOM` (11). The offset is driven by `useAnimationSeconds(active)` (`components/map/deck/use-animation-seconds.ts`), a rAF hook that stops re-rendering while inactive.
+- **Pathways** (`pathways-map.tsx`): a plain `TripsLayer` with `fadeTrail: false` and timestamps in frames; `currentTime` is a `progress` state advanced by a rAF loop at `FRAMES_PER_SECOND` (150). Hovering (or tapping) picks up to `MAX_TRAILS` (200) drifters within `SEARCH_RADIUS_PX` (16) using the spatial helpers in `app/interactive/drifters/_pathways/trailIndex.ts`; progress is reported to the page through `onSelectionChange`, throttled to `REPORT_INTERVAL_MS`.
+- Always cancel rAF loops in effect cleanup. Keep per-frame work to changing props on existing layers — memoize layer **data** (`useMemo`), not the layer instances.
+
+## 2D / 3D
+
+`is3D` is `pitch > 2 || |bearing| > 1`. The top-left button toggles between `pitch: 0` and `DEFAULT_3D_PITCH` (resetting bearing to 0) with a 600 ms `FlyToInterpolator` transition. The lat/lng scale axes (`components/map/map-scale.tsx`, d3 axes fed by `MapBounds`) are only meaningful looking straight down, so `getAxisBounds` returns `null` in 3D and `MapScale` then hides the axes (keeping an empty row for the horizontal one so the map does not jump).
+
+## Theme
+
+`DeckMap` reads `resolvedTheme` from `useTheme()` (not `theme`, which can be `"system"`) and derives `isDark`. It is passed to feature maps through the `layers` render context — do not call `useTheme()` again for layer colours. deck.gl layers do not see CSS, so every colour needs a light and a dark value and any accessor that depends on `isDark` must list it in `updateTriggers`.
+
+## Picking, Hover and Click
+
+- `pickingRadius` is 2. Only layers with `pickable: true` report hits: `terrain` and `drifters`.
+- Identify hits with `info.layer?.id === "drifters" && info.index >= 0`; `info.index` is the drifter id.
+- deck's `isHovering` is always true over the pickable terrain, so decide the cursor from your own state: `cursor={hovered ? "pointer" : "crosshair"}`.
+- `DrifterMap`: hovering a drifter sets `hovered` (tooltip + faint track); hovering anywhere moves the reticule; clicking a drifter selects it; clicking elsewhere selects every drifter inside the reticule. The reticule is hidden while `isInteracting`.
+- `PathwaysMap` does no layer picking — it unprojects the cursor with `info.viewport.unproject` and queries the trail index.
+
+## HTML Overlays and z-index
+
+Everything inside the map container (`#map`, `data-testid="deck-map"`, `relative z-10`) is absolutely positioned over the canvas:
+
+| Element | z-index | Where |
+|---|---|---|
+| `MapTextBox` | `z-10` | `components/map/deck/map-text-box.tsx` — `pointer-events-none`, laid flat on the ground with a CSS `matrix3d` |
+| Fullscreen / 2D-3D / theme buttons | `z-20` | `deck-map.tsx` |
+| Attribution + `controls` panel | `z-20` | bottom of `deck-map.tsx` |
+| `Tooltip` | `600` | `components/ui/tooltip.tsx`, passed via `overlay` |
+
+Controls inside the map should call `e.stopPropagation()` on `onPointerMove` so slider drags do not pan the map (see `time-controls.tsx`). In fullscreen the scale axes are portalled into the map container (`FullscreenMapScale`) and the theme toggle appears.
+
+## Adding a New Layer
+
+1. Build it inside the feature map's `layers` function (or a `fooLayers(state, isDark)` helper next to `reticule.ts`), returning deck.gl layer instances with stable, unique `id`s.
+2. Put it at the right place in the returned array — later entries draw on top.
+3. If it sits at sea level, add `parameters: SEA_LEVEL_OVERLAY`. If it is UI that must show over land, use the reticule's `ON_TOP` settings. To drape polygons on the terrain, add `extensions: [new TerrainExtension()]` like the basemap.
+4. Take colours from `isDark` in the render context and list every changing input in `updateTriggers`.
+5. For large or per-frame data, pass typed arrays through `data.attributes` and memoize them outside the `layers` function.
+6. Set `pickable: true` only if you handle it in `onHover` / `onClick`, and match on `info.layer?.id`.
+7. For a custom shader effect, subclass an existing layer and use `shaders.inject` as `ants-layer.ts` does.

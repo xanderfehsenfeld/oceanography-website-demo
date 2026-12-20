@@ -23,14 +23,18 @@
 
 ### Server vs client
 - Pages (`page.tsx`, `layout.tsx`) are `async` server components by default — no `"use client"` directive
-- Any component that uses browser APIs, React hooks with side effects, Leaflet, or PIXI **must** start with `"use client"`
+- Any component that uses browser APIs, React hooks with side effects, or deck.gl **must** start with `"use client"`
 - The canonical pattern for browser-only features:
   ```
   page.tsx (server) → FeatureComponent.tsx ("use client") → ClientMapView (dynamic import, ssr: false)
   ```
-- Use `next/dynamic` with `{ ssr: false }` for anything that imports Leaflet or PIXI:
+- Use `next/dynamic` with `{ ssr: false }` for anything that renders deck.gl (it needs WebGL):
   ```ts
-  const MapView = dynamic(() => import("./map-view"), { ssr: false })
+  // components/map/client-map-view.tsx
+  const ClientMapView = dynamic(() => import("./deck/drifter-map"), {
+    ssr: false,
+    loading: ClientMapViewLoadingSkeleton,
+  })
   ```
 
 ### File naming
@@ -58,10 +62,7 @@
     <h3>About this visualization...</h3>
   </DriftersPugetSound>
   ```
-- Map controls are passed via a `controls` prop on `ClientMapView` to inject React UI into the Leaflet control layer via `createPortal`
-
-### `// @refresh reset`
-Add this comment to the top of any file that holds module-level mutable PIXI state (`let firstDraw = true`, `let prevZoom = 8`). This prevents React Fast Refresh from preserving stale PIXI state across HMR updates.
+- Map controls are passed via a `controls` prop on `ClientMapView`; `DeckMap` renders them in a panel docked to the bottom of the map
 
 ## State Management
 
@@ -70,14 +71,14 @@ No global state library. Use:
 | Pattern | Use case |
 |---|---|
 | `useState` | UI state: playback speed, slider value, loading flags, tooltip position |
-| `useRef` | PIXI objects, containers, sprite arrays — anything imperative and non-reactive |
+| `useRef` | DOM nodes and values that must not trigger a re-render (map container element, latest hover origin, throttle timestamps) |
 | `useSWR` | Server data fetching — always wrap in a custom hook (`useFetchData`) |
-| `useEffectEvent` | Capturing latest values in PIXI callbacks without re-running effects — React 19 API |
+| `useMemo` | Typed-array buffers and layer data derived from `IPoints[]` — never rebuild these per frame |
 | `useTheme()` | Dark/light mode from `next-themes` |
 | Context | Minimal — only `ThemeProvider`, `MetadataProvider`, `SWRConfig` |
 
-### PIXI objects in refs
-PIXI objects (`Ticker`, `Container`, `Sprite`, `Graphics`) are **always** stored in `useRef`, never in `useState`. They are imperative and mutated directly — React should not re-render when they change.
+### deck.gl layers are declarative
+Layers are cheap descriptor objects recreated on every render inside the `layers` function passed to `DeckMap`; deck.gl diffs them by `id`. Do not store layer instances in refs or state. Map state (camera `viewState`, hover, selection, animation progress) lives in `useState`.
 
 ### SWR key convention
 Keys use a tuple format with a string prefix for the SWR fetcher to dispatch on:
