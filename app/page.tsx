@@ -135,12 +135,6 @@ export default function Home() {
           <Card
             variant="small"
             className="bg-sky-200 dark:bg-teal-800"
-            href="/interactive/drifters/willapaandgrayspathways"
-            title="Drifter Pathways: Willapa &amp; Grays"
-          />
-          <Card
-            variant="small"
-            className="bg-sky-200 dark:bg-teal-800"
             href="/interactive/drifters/custom"
             title="Drifters: Willapa 2025 Custom"
           />
