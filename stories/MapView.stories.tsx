@@ -1,8 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite"
 import { fn } from "storybook/test"
 
-import "@radix-ui/themes/styles.css"
-
 import DrifterMap from "@/components/map/deck/drifter-map"
 import { IPoints } from "@/app/interactive/fetchData"
 

@@ -2,8 +2,8 @@
 
 import { ReactNode, useCallback, useMemo, useState } from "react"
 import dynamic from "next/dynamic"
-import { Skeleton } from "@radix-ui/themes"
 
+import { Skeleton } from "@/components/ui/skeleton"
 import { Slider } from "@/components/ui/slider"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { MapTextBoxPlacement } from "@/components/map/deck/map-text-box"

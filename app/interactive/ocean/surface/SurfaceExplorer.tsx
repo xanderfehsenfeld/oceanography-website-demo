@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
 } from "react"
-import { SegmentedControl, Select, Skeleton } from "@radix-ui/themes"
 import { useTheme } from "next-themes"
 import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
@@ -23,7 +22,15 @@ import {
   type OceanGrid,
 } from "@/lib/ocean/grid"
 import type { Box, SurfaceManifest } from "@/lib/ocean/types"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Slider } from "@/components/ui/slider"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
 import TimeSeriesChart, {
   type ChartSeries,
@@ -466,16 +473,16 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
 
           <label className="flex flex-wrap items-center gap-2 text-sm">
             Area average:
-            <Select.Root value={regionId} onValueChange={setRegionId} size="1">
-              <Select.Trigger aria-label="Area to average" />
-              <Select.Content>
+            <Select value={regionId} onValueChange={setRegionId}>
+              <SelectTrigger aria-label="Area to average" />
+              <SelectContent>
                 {grid?.regions.map((r) => (
-                  <Select.Item key={r.id} value={r.id}>
+                  <SelectItem key={r.id} value={r.id}>
                     {r.label}
-                  </Select.Item>
+                  </SelectItem>
                 ))}
-              </Select.Content>
-            </Select.Root>
+              </SelectContent>
+            </Select>
           </label>
 
           <PinList pins={pins} onRemove={remove} />
@@ -486,21 +493,20 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
                 Daily {variable.label.toLowerCase()} ({variable.units})
                 {pinsLoading && " · loading pins…"}
               </span>
-              <SegmentedControl.Root
-                size="1"
+              <ToggleGroup
                 className="ml-auto"
                 value={chartWindow}
                 onValueChange={(v) => setChartWindow(v as Window)}
                 aria-label="Chart time span"
               >
-                <SegmentedControl.Item value="season">
+                <ToggleGroupItem value="season">
                   3 months
-                </SegmentedControl.Item>
-                <SegmentedControl.Item value="year">Year</SegmentedControl.Item>
-                <SegmentedControl.Item value="all">
+                </ToggleGroupItem>
+                <ToggleGroupItem value="year">Year</ToggleGroupItem>
+                <ToggleGroupItem value="all">
                   2013–2024
-                </SegmentedControl.Item>
-              </SegmentedControl.Root>
+                </ToggleGroupItem>
+              </ToggleGroup>
             </div>
             <Skeleton loading={!manifest}>
               <TimeSeriesChart

@@ -1,9 +1,9 @@
 "use client"
 
 import { ReactNode, useEffect, useMemo, useState } from "react"
-import { Skeleton } from "@radix-ui/themes"
 import useSWR, { preload } from "swr"
 
+import { Skeleton } from "@/components/ui/skeleton"
 import ClientMapView from "@/components/map/client-map-view"
 import { MapPanel } from "@/components/map/map-panel"
 import TimeControls from "@/components/map/time-controls"

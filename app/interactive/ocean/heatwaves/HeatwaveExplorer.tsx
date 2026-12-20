@@ -1,7 +1,6 @@
 "use client"
 
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react"
-import { SegmentedControl, Select, Skeleton } from "@radix-ui/themes"
 import { useTheme } from "next-themes"
 import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
@@ -21,6 +20,14 @@ import {
   type OceanGrid,
 } from "@/lib/ocean/grid"
 import type { SstAnomalyManifest } from "@/lib/ocean/types"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
 import MonthMatrix from "@/components/charts/month-matrix"
 import TimeSeriesChart, {
@@ -284,18 +291,17 @@ export default function HeatwaveExplorer({
             onPointerMove={(e) => e.stopPropagation()}
           >
             <div className="flex flex-wrap items-center gap-2">
-              <SegmentedControl.Root
-                size="1"
+              <ToggleGroup
                 value={view}
                 onValueChange={(v) => setView(v as View)}
               >
-                <SegmentedControl.Item value="anomaly">
+                <ToggleGroupItem value="anomaly">
                   Anomaly
-                </SegmentedControl.Item>
-                <SegmentedControl.Item value="temperature">
+                </ToggleGroupItem>
+                <ToggleGroupItem value="temperature">
                   Temperature
-                </SegmentedControl.Item>
-              </SegmentedControl.Root>
+                </ToggleGroupItem>
+              </ToggleGroup>
               <div className="ml-auto flex items-center gap-1">
                 <PanelButton
                   aria-label="Previous month"
@@ -380,16 +386,16 @@ export default function HeatwaveExplorer({
 
           <label className="flex flex-wrap items-center gap-2 text-sm">
             Area average:
-            <Select.Root value={regionId} onValueChange={setRegionId} size="1">
-              <Select.Trigger aria-label="Area to average" />
-              <Select.Content>
+            <Select value={regionId} onValueChange={setRegionId}>
+              <SelectTrigger aria-label="Area to average" />
+              <SelectContent>
                 {grid?.regions.map((r) => (
-                  <Select.Item key={r.id} value={r.id}>
+                  <SelectItem key={r.id} value={r.id}>
                     {r.label}
-                  </Select.Item>
+                  </SelectItem>
                 ))}
-              </Select.Content>
-            </Select.Root>
+              </SelectContent>
+            </Select>
           </label>
 
           <PinList pins={pins} onRemove={remove} />
@@ -397,20 +403,19 @@ export default function HeatwaveExplorer({
           <div>
             <div className="mb-1 flex flex-wrap items-center gap-2 text-sm">
               <span className="font-medium">Monthly anomaly, every month:</span>
-              <SegmentedControl.Root
-                size="1"
+              <ToggleGroup
                 value={focusedPin ? String(focusedPin.pin.id) : "area"}
                 onValueChange={(v) =>
                   setFocus(v === "area" ? "area" : Number(v))
                 }
               >
-                <SegmentedControl.Item value="area">Area</SegmentedControl.Item>
+                <ToggleGroupItem value="area">Area</ToggleGroupItem>
                 {pins.map((p) => (
-                  <SegmentedControl.Item key={p.id} value={String(p.id)}>
+                  <ToggleGroupItem key={p.id} value={String(p.id)}>
                     Pin {p.slot + 1}
-                  </SegmentedControl.Item>
+                  </ToggleGroupItem>
                 ))}
-              </SegmentedControl.Root>
+              </ToggleGroup>
             </div>
             <Skeleton loading={!manifest}>
               <MonthMatrix

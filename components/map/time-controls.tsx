@@ -1,8 +1,8 @@
 import { FaFastForward, FaPause, FaPlay } from "react-icons/fa"
 
-import { SegmentedControl, Skeleton } from "@radix-ui/themes"
-
+import { Skeleton } from "@/components/ui/skeleton"
 import { Slider } from "@/components/ui/slider"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 
 const TimeControls = ({
   onPlaybackChange,
@@ -29,43 +29,24 @@ const TimeControls = ({
       }}
     >
       <Skeleton loading={isLoading}>
-        <SegmentedControl.Root
-          className="cursor-pointer"
-          defaultValue="1"
+        <ToggleGroup
+          size="lg"
+          aria-label="Playback"
           value={playbackSpeed.toString()}
-          size={"3"}
+          onValueChange={(v) => onPlaybackChange(Number(v))}
         >
-          <SegmentedControl.Item
-            className="h-9 w-9 cursor-pointer"
-            onClick={() => onPlaybackChange(0)}
-            value="0"
-            aria-label="Pause"
-          >
-            <FaPause />{" "}
-          </SegmentedControl.Item>
-          <SegmentedControl.Item
-            className="h-9 w-9 cursor-pointer"
-            onClick={() => {
-              onPlaybackChange(1)
-            }}
-            value="1"
-            aria-label="Play"
-          >
+          <ToggleGroupItem value="0" aria-label="Pause">
+            <FaPause />
+          </ToggleGroupItem>
+          <ToggleGroupItem value="1" aria-label="Play">
             <FaPlay />
-          </SegmentedControl.Item>
+          </ToggleGroupItem>
           {speeds === 3 && (
-            <SegmentedControl.Item
-              className="h-9 w-9 cursor-pointer"
-              value="2"
-              aria-label="Fast-forward"
-              onClick={() => {
-                onPlaybackChange(2)
-              }}
-            >
+            <ToggleGroupItem value="2" aria-label="Fast-forward">
               <FaFastForward />
-            </SegmentedControl.Item>
+            </ToggleGroupItem>
           )}
-        </SegmentedControl.Root>
+        </ToggleGroup>
       </Skeleton>
       <Skeleton loading={isLoading}>
         <Slider

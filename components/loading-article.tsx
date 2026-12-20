@@ -1,4 +1,4 @@
-import { Link, Skeleton } from "@radix-ui/themes"
+import Link from "next/link"
 import { LuArrowUpRight, LuHouse } from "react-icons/lu"
 
 import { Settings } from "@/types/settings"
@@ -12,12 +12,12 @@ import {
 } from "@/components/ui/breadcrumb"
 import { HorizontalLayout } from "@/components/ui/horizontal-layout"
 import { Separator } from "@/components/ui/separator"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Typography } from "@/components/ui/typography"
 import { Pagination } from "@/components/article/pagination"
 import { BackToTop } from "@/components/toc/backtotop"
 
 import { LastEdited } from "./ui/last-edited"
-import { Video } from "./video"
 
 export default function LoadingArticle() {
   return (
@@ -68,14 +68,14 @@ export default function LoadingArticle() {
             </Skeleton>
           </p>
           <Separator />
-          <Skeleton loading width={"auto"}>
+          <Skeleton>
             <LastEdited lastEdited={"July 15, 2027"} />
           </Skeleton>
         </div>
         <Typography>
           <section>
             <HorizontalLayout className="mt-4">
-              <Skeleton loading>
+              <Skeleton>
                 <div style={{ height: 500, width: "100%" }} />
               </Skeleton>
               <div>
@@ -101,7 +101,7 @@ export default function LoadingArticle() {
               <h3 className="text-sm font-semibold">
                 <Skeleton className="pl-0">On this page</Skeleton>
               </h3>
-              <div className="flex flex-col gap-2.5 text-sm text-foreground">
+              <div className="flex flex-col items-start gap-2.5 text-sm text-foreground">
                 <Skeleton className="pl-0">{"Link 1"}</Skeleton>
                 <Skeleton className="pl-0">{"Link 2"}</Skeleton>
                 <Skeleton className="pl-3">{"Link 3"}</Skeleton>
