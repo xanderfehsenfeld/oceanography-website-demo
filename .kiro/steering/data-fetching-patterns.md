@@ -121,7 +121,7 @@ Always track two loading phases separately:
 - `isLoadingRender` — the map has not received data yet (cleared by the map's `onLoadData` callback, which fires once it has drifters to draw)
 - Combined: `const isLoading = isLoadingTracks || isLoadingRender`
 
-Show `<Skeleton loading={isLoading}>` from `@radix-ui/themes` on time display and controls. Pause playback while loading (`setPlaybackSpeed(0)`), auto-start when ready.
+Show `<Skeleton loading={isLoading}>` from `@/components/ui/skeleton` on time display and controls. Pause playback while loading (`setPlaybackSpeed(0)`), auto-start when ready.
 
 ## Time Data
 

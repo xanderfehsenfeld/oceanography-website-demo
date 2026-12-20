@@ -188,6 +188,17 @@ function DrifterMap({
     }
   }, [])
 
+  // During playback a drifter moves out from under a still pointer. Drop the
+  // hover then (cursor and tooltip would be stale), but don't pick up the
+  // next drifter to pass by: that would flicker without the pointer moving.
+  const onHoverRefresh = useCallback((info: PickingInfo) => {
+    setHovered((current) =>
+      current && info.layer?.id === "drifters" && info.index === current.id
+        ? current
+        : null
+    )
+  }, [])
+
   const onClick = useCallback(
     (info: PickingInfo) => {
       if (info.layer?.id === "drifters" && info.index >= 0) {
@@ -251,7 +262,7 @@ function DrifterMap({
 
   // ── layers ────────────────────────────────────────────────────────────────
   const layers = ({ isDark, viewState }: DeckMapRenderContext) => {
-    if (!drifterCount || !positions) return reticuleLayers(reticule, isDark)
+    if (!drifterCount || !positions) return []
 
     const width = trackWidthPx(toSiteZoom(viewState.zoom))
     const mpp = metersPerPixel(viewState.zoom, viewState.latitude)
@@ -346,8 +357,6 @@ function DrifterMap({
         updateTriggers: { getLineColor: [selected, isDark] },
       }),
 
-      ...reticuleLayers(isInteracting ? null : reticule, isDark),
-
       new ScatterplotLayer({
         id: "drifters",
         parameters: SEA_LEVEL_OVERLAY,
@@ -383,6 +392,10 @@ function DrifterMap({
       initialLong={initialLong}
       zoom={zoom}
       layers={layers}
+      // Map furniture, not data: shown over land too, and above the data
+      overlayLayers={({ isDark }) =>
+        reticuleLayers(isInteracting ? null : reticule, isDark)
+      }
       onHover={onHover}
       onClick={onClick}
       onInteractingChange={onInteractingChange}
@@ -391,12 +404,14 @@ function DrifterMap({
         setReticule(null)
         setHovered(null)
       }}
-      cursor={hovered ? "pointer" : "crosshair"}
+      hoverTarget={hovered ? "clickable" : "none"}
+      hoverRefreshKey={safeFrame}
+      onHoverRefresh={onHoverRefresh}
       controls={controls}
       overlay={
         hovered && (
           <Tooltip x={hovered.x} y={hovered.y}>
-            <p className="rt-Text rt-r-size-1 rt-TooltipText">
+            <p>
               id: {hovered.id} , speed: {hoveredSpeedMph} mph, frame:{" "}
               {safeFrame}/{frameCount}
             </p>

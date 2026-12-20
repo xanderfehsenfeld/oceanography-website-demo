@@ -1,8 +1,10 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@radix-ui/themes/styles.css";
 
 @plugin "@tailwindcss/typography";
+
+/* backend/ holds binary data (shapefiles) that the class scanner chokes on */
+@source not "../backend";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -32,6 +34,16 @@
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
   --radius: 0.625rem;
+  /* The one blue of the controls (slider fill, highlighted option, focus),
+     the same in both themes */
+  --control-accent: oklch(0.544 0.191 267);
+  /* The selected item of a segmented control: raised white on a light
+     surface, a lighter grey on a dark one */
+  --control-selected: oklch(1 0 0);
+  /* The page under everything (see .site-root) */
+  --page: #ffffff;
+  --page-foreground: #1c2024;
+  --page-selection: #0044ff2d;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -75,6 +87,40 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(0.269 0 0);
   --sidebar-ring: oklch(0.439 0 0);
+  --control-selected: oklch(1 0 0 / 0.08);
+  --page: #111113;
+  --page-foreground: #edeef0;
+  --page-selection: #4171fd6b;
+}
+
+/*
+ * Controls drawn on the map are the opposite of the map: dark on the light
+ * map, light on the dark map (see .map-surface below). The dark values are
+ * keyed on the root element only, not on any `.dark`: a `dark` class
+ * further down the page must not flip these back.
+ */
+:root {
+  --map-panel: oklch(0.19 0 0 / 0.9);
+  --map-panel-foreground: oklch(0.985 0 0);
+  --map-panel-border: oklch(1 0 0 / 0.22);
+  --map-panel-hover: oklch(0.4 0 0 / 0.95);
+  --map-panel-ring: oklch(0.72 0.15 237);
+  --map-panel-warm: oklch(0.83 0.09 22);
+  --map-panel-cool: oklch(0.82 0.08 250);
+  --map-panel-selected: oklch(1 0 0 / 0.08);
+  --map-panel-scheme: dark;
+}
+
+:root.dark {
+  --map-panel: oklch(0.97 0 0 / 0.92);
+  --map-panel-foreground: oklch(0.205 0 0);
+  --map-panel-border: oklch(0 0 0 / 0.3);
+  --map-panel-hover: oklch(0.8 0 0 / 0.97);
+  --map-panel-ring: oklch(0.6 0.16 237);
+  --map-panel-warm: oklch(0.5 0.17 27);
+  --map-panel-cool: oklch(0.48 0.15 255);
+  --map-panel-selected: oklch(1 0 0);
+  --map-panel-scheme: light;
 }
 
 @theme inline {
@@ -97,6 +143,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-control-accent: var(--control-accent);
+  --color-control-selected: var(--control-selected);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -114,6 +162,13 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-map-panel: var(--map-panel);
+  --color-map-panel-foreground: var(--map-panel-foreground);
+  --color-map-panel-border: var(--map-panel-border);
+  --color-map-panel-hover: var(--map-panel-hover);
+  --color-map-panel-ring: var(--map-panel-ring);
+  --color-map-panel-warm: var(--map-panel-warm);
+  --color-map-panel-cool: var(--map-panel-cool);
 }
 
 @layer base {
@@ -124,6 +179,211 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-inter), Arial, Helvetica, sans-serif;
+  }
+}
+
+/*
+ * The element all pages are rendered in (providers/theme). It carries what
+ * the root of Radix Themes used to give the site, so that taking that
+ * library out changed nothing on screen: the system font stack (which is
+ * why the pages are not in Inter; things portalled to <body>, such as
+ * dialogs and menus, are), the page's text colour and background, long
+ * words broken rather than overflowing, and its own stacking context under
+ * the portals. The visual refresh (design-system spec, part B) is the
+ * place to change any of it.
+ */
+.site-root {
+  position: relative;
+  z-index: 0;
+  min-height: 100vh;
+  background-color: var(--page);
+  color: var(--page-foreground);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI (Custom)", Roboto,
+    "Helvetica Neue", "Open Sans (Custom)", system-ui, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji";
+  overflow-wrap: break-word;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@supports (min-height: 100dvh) {
+  .site-root {
+    min-height: 100dvh;
+  }
+}
+
+.site-root ::selection {
+  background-color: var(--page-selection);
+}
+
+/* Segoe UI and Open Sans where they are installed, with the metrics that
+   stack was tuned with (Windows text is 3% larger than plain Segoe UI) */
+@font-face {
+  font-family: 'Segoe UI (Custom)';
+  font-weight: 300;
+  size-adjust: 103%;
+  descent-override: 35%;
+  ascent-override: 105%;
+  src: local('Segoe UI Semilight'), local('Segoe UI');
+}
+@font-face {
+  font-family: 'Segoe UI (Custom)';
+  font-weight: 300;
+  font-style: italic;
+  size-adjust: 103%;
+  descent-override: 35%;
+  ascent-override: 105%;
+  src: local('Segoe UI Semilight Italic'), local('Segoe UI Italic');
+}
+@font-face {
+  font-family: 'Segoe UI (Custom)';
+  font-weight: 400;
+  size-adjust: 103%;
+  descent-override: 35%;
+  ascent-override: 105%;
+  src: local('Segoe UI');
+}
+@font-face {
+  font-family: 'Segoe UI (Custom)';
+  font-weight: 400;
+  font-style: italic;
+  size-adjust: 103%;
+  descent-override: 35%;
+  ascent-override: 105%;
+  src: local('Segoe UI Italic');
+}
+@font-face {
+  font-family: 'Segoe UI (Custom)';
+  font-weight: 500;
+  size-adjust: 103%;
+  descent-override: 35%;
+  ascent-override: 105%;
+  src: local('Segoe UI Semibold'), local('Segoe UI');
+}
+@font-face {
+  font-family: 'Segoe UI (Custom)';
+  font-weight: 500;
+  font-style: italic;
+  size-adjust: 103%;
+  descent-override: 35%;
+  ascent-override: 105%;
+  src: local('Segoe UI Semibold Italic'), local('Segoe UI Italic');
+}
+@font-face {
+  font-family: 'Segoe UI (Custom)';
+  font-weight: 700;
+  size-adjust: 103%;
+  descent-override: 35%;
+  ascent-override: 105%;
+  src: local('Segoe UI Bold');
+}
+@font-face {
+  font-family: 'Segoe UI (Custom)';
+  font-weight: 700;
+  font-style: italic;
+  size-adjust: 103%;
+  descent-override: 35%;
+  ascent-override: 105%;
+  src: local('Segoe UI Bold Italic');
+}
+@font-face {
+  font-family: 'Open Sans (Custom)';
+  font-weight: 300;
+  descent-override: 35%;
+  src: local('Open Sans Light'), local('Open Sans Regular');
+}
+@font-face {
+  font-family: 'Open Sans (Custom)';
+  font-weight: 300;
+  font-style: italic;
+  descent-override: 35%;
+  src: local('Open Sans Light Italic'), local('Open Sans Italic');
+}
+@font-face {
+  font-family: 'Open Sans (Custom)';
+  font-weight: 400;
+  descent-override: 35%;
+  src: local('Open Sans Regular');
+}
+@font-face {
+  font-family: 'Open Sans (Custom)';
+  font-weight: 400;
+  font-style: italic;
+  descent-override: 35%;
+  src: local('Open Sans Italic');
+}
+@font-face {
+  font-family: 'Open Sans (Custom)';
+  font-weight: 500;
+  descent-override: 35%;
+  src: local('Open Sans Medium'), local('Open Sans Regular');
+}
+@font-face {
+  font-family: 'Open Sans (Custom)';
+  font-weight: 500;
+  font-style: italic;
+  descent-override: 35%;
+  src: local('Open Sans Medium Italic'), local('Open Sans Italic');
+}
+@font-face {
+  font-family: 'Open Sans (Custom)';
+  font-weight: 700;
+  descent-override: 35%;
+  src: local('Open Sans Bold');
+}
+@font-face {
+  font-family: 'Open Sans (Custom)';
+  font-weight: 700;
+  font-style: italic;
+  descent-override: 35%;
+  src: local('Open Sans Bold Italic');
+}
+
+/*
+ * The one surface for everything drawn on the map (panels, popups, tooltip,
+ * attribution). It also re-points the ordinary tokens for its subtree, so
+ * content styled with bg-background, text-foreground, border etc. gets the
+ * inverted colours without knowing it sits on the map.
+ */
+.map-surface {
+  --background: var(--map-panel);
+  --foreground: var(--map-panel-foreground);
+  --card: var(--map-panel);
+  --card-foreground: var(--map-panel-foreground);
+  --popover: var(--map-panel);
+  --popover-foreground: var(--map-panel-foreground);
+  --primary: var(--map-panel-foreground);
+  --primary-foreground: var(--map-panel);
+  --muted: var(--map-panel-hover);
+  --muted-foreground: color-mix(
+    in oklab,
+    var(--map-panel-foreground) 75%,
+    transparent
+  );
+  --accent: var(--map-panel-hover);
+  --accent-foreground: var(--map-panel-foreground);
+  --border: var(--map-panel-border);
+  --input: var(--map-panel-border);
+  --ring: var(--map-panel-ring);
+  --control-selected: var(--map-panel-selected);
+}
+
+/* Page prose colours links blue; on a map surface they follow its text.
+   (Doubled class: it has to outrank `article.typography section a`.) */
+.map-surface.map-surface a:is(:link, :visited) {
+  color: inherit;
+}
+
+/* In a layer so utilities (hover:bg-map-panel-hover, ...) can override */
+@layer components {
+  .map-surface {
+    background-color: var(--map-panel);
+    color: var(--map-panel-foreground);
+    color-scheme: var(--map-panel-scheme);
+    backdrop-filter: blur(6px);
   }
 }
 
@@ -335,10 +595,6 @@ article.typography section a {
   cursor: pointer;
 }
 
-.rt-SliderThumb {
-  cursor: grab;
-}
-
-.rt-SliderRoot, .rt-SegmentedControlRoot {
+.rt-SegmentedControlRoot {
   background-color: var(--background);
 }

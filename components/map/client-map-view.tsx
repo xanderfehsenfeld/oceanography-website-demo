@@ -1,8 +1,9 @@
 import dynamic from "next/dynamic"
-import { Skeleton } from "@radix-ui/themes"
+
+import { Skeleton } from "@/components/ui/skeleton"
 
 export const ClientMapViewLoadingSkeleton = () => (
-  <Skeleton className="md:h-inherit relative h-full min-h-[60vh] flex-1 md:pl-5"></Skeleton>
+  <Skeleton className="md:h-inherit relative h-full min-h-[60vh] flex-1 md:pl-5" />
 )
 
 // deck.gl needs WebGL, so the map only renders in the browser

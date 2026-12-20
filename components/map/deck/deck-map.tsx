@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  ComponentProps,
   ReactNode,
   useCallback,
   useEffect,
@@ -21,27 +22,37 @@ import {
   Viewport,
   WebMercatorViewport,
 } from "@deck.gl/core"
-import { TerrainLayer } from "@deck.gl/geo-layers"
-import DeckGL from "@deck.gl/react"
+import { SolidPolygonLayer } from "@deck.gl/layers"
+import DeckGL, { DeckGLRef } from "@deck.gl/react"
+import { useSearchParams } from "next/navigation"
 import { useTheme } from "next-themes"
-import { LuBox, LuCompass } from "react-icons/lu"
-import {
-  RxEnterFullScreen,
-  RxExitFullScreen,
-  RxMoon,
-  RxSun,
-} from "react-icons/rx"
+import { LuBox, LuCompass, LuType, LuWaves } from "react-icons/lu"
+import { RxEnterFullScreen, RxExitFullScreen } from "react-icons/rx"
 
+import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { ModeToggle } from "@/components/theme-toggle"
 
 import { Attribution } from "../attribution"
 import MapScale, { MapBounds } from "../map-scale"
-import { basemapColors, basemapLayers } from "./basemap"
+import { BASEMAP_TILES, basemapColors, basemapLayers } from "./basemap"
 import {
-  ELEVATION_DECODER,
+  BathymetryMode,
+  DEEP_WATER_SHADE,
+  SEA_FLOOR_COLOR,
+  SEA_FLOOR_MIN_M,
+  WATER_TINT,
+} from "./bathymetry"
+import { effectiveZoom, placeLabelLayers } from "./place-labels"
+import {
   ELEVATION_SOURCE,
-  terrainFetch,
+  LOW_GROUND_Z,
+  TERRAIN_EXAGGERATION,
+  TerrainTilesLayer,
 } from "./terrain"
+import { usePlaceLabels, usePlaceNamesChoice } from "./use-places"
+import { useSeaFloorChoice, useTerrainMode } from "./use-terrain-mode"
+import { stackLayers, waterMaskLayer } from "./water-mask"
 
 export const MAX_BOUNDS = {
   north: 51.67131229155612,
@@ -70,7 +81,38 @@ export const DEFAULT_3D_PITCH = 45
  */
 export const SEA_LEVEL_OVERLAY = { depthWriteEnabled: false } as const
 
+/** Gap kept between a fullscreen scale and the controls at its ends, px */
+const SCALE_CLEARANCE = 16
+const PICKING_RADIUS = 2
+/** At most this often is the hover re-picked while the pointer is still */
+const HOVER_REFRESH_MS = 250
+
 const MAP_VIEW = new MapView({ id: "map", repeat: false })
+
+/** Mask of the basemap's sea: the terrain is cut out along it */
+const SEA_MASK_ID = "sea-mask"
+/** Mask of all the basemap's water: data layers are clipped to it */
+export const WATER_MASK_ID = "water-mask"
+/**
+ * Height of the flat water surface under the terrain, in the mesh's
+ * (exaggerated) metres: a little under the low ground, which must stay
+ * above it where the basemap has land.
+ */
+const WATER_SURFACE_Z = LOW_GROUND_Z - 2
+const [TILES_WEST, TILES_SOUTH, TILES_EAST, TILES_NORTH] = BASEMAP_TILES.bounds
+// Under the sea floor when that is drawn: what shows where a floor tile is
+// still loading, or where the tile set has none
+const WATER_BACKDROP_Z = SEA_FLOOR_MIN_M * TERRAIN_EXAGGERATION - 10
+const waterRectangle = (z: number) => [
+  [
+    [TILES_WEST, TILES_SOUTH, z],
+    [TILES_EAST, TILES_SOUTH, z],
+    [TILES_EAST, TILES_NORTH, z],
+    [TILES_WEST, TILES_NORTH, z],
+  ],
+]
+const WATER_SURFACE = waterRectangle(WATER_SURFACE_Z)
+const WATER_BACKDROP = waterRectangle(WATER_BACKDROP_Z)
 
 // Hillshade lighting: brightness = ambient + sun * cos(angle to sun).
 // `flat` is the brightness of level ground. Light mode's land colour is
@@ -91,9 +133,14 @@ const makeLighting = ({ flat, sun }: { flat: number; sun: number }) =>
       direction: SUN_DIRECTION,
     }),
   })
+// Presets only: the effect itself is built per theme inside DeckMap. deck.gl
+// keeps the first LightingEffect it is given and copies later ones' lights
+// into it, so two long-lived instances swapped back and forth stop having
+// any effect after the first switch (the map kept the other theme's
+// lighting). A new instance on every theme change is always applied.
 const LIGHTING = {
-  light: makeLighting({ flat: 0.93, sun: 0.4 }),
-  dark: makeLighting({ flat: 1, sun: 0.55 }),
+  light: { flat: 0.93, sun: 0.4 },
+  dark: { flat: 1, sun: 0.55 },
 }
 const TERRAIN_MATERIAL = {
   ambient: 1,
@@ -114,15 +161,37 @@ export interface DeckMapProps {
   zoom: number
   /** Initial camera pitch in degrees (0 = straight down). */
   initialPitch?: number
-  /** Layers drawn on top of the terrain. */
+  /**
+   * Data layers, drawn on top of the terrain and only over water: each is
+   * clipped to the basemap's water, per pixel, so nothing is ever painted
+   * over land (see water-mask.ts).
+   */
   layers?: (context: DeckMapRenderContext) => LayersList
+  /**
+   * Layers drawn last and not clipped: map furniture such as the reticule,
+   * which shows over land too.
+   */
+  overlayLayers?: (context: DeckMapRenderContext) => LayersList
   onHover?: (info: PickingInfo) => void
   onClick?: (info: PickingInfo) => void
   /**
-   * Cursor when not dragging. Note deck's `isHovering` is always true over
-   * the (pickable) terrain, so decide from your own hover state instead.
+   * What the pointer is over, decided by the page from its own hover state.
+   * It picks the cursor: `grab` at rest, `pointer` over something clickable,
+   * `grabbing` while dragging. (deck.gl's own `isHovering` cannot be used:
+   * it is always true, because the terrain is pickable.)
    */
-  cursor?: string
+  hoverTarget?: "none" | "clickable"
+  /**
+   * When this changes while the pointer rests on the map, the map picks
+   * again at the pointer and calls `onHoverRefresh`. deck.gl only reports
+   * hover on pointer movement, so without this a drifter that moves out
+   * from under a still pointer during playback leaves a stale cursor and
+   * tooltip. Use it to drop a hover that is no longer true, not to start a
+   * new one: things passing under a still pointer would make the cursor
+   * flicker.
+   */
+  hoverRefreshKey?: unknown
+  onHoverRefresh?: (info: PickingInfo) => void
   /** Called when the user starts/stops dragging, zooming or rotating. */
   onInteractingChange?: (isInteracting: boolean) => void
   onPointerLeave?: () => void
@@ -130,12 +199,30 @@ export interface DeckMapProps {
   /** Called with the current viewport after every move or resize. */
   onViewportChange?: (viewport: WebMercatorViewport) => void
   /**
+   * The sea floor under the water, where the terrain tiles have depths:
+   * `on` (the default), `subtle` for a quieter floor, `off` for the plain
+   * sea, without the button that toggles it. For maps whose data is a
+   * field that covers the water anyway.
+   */
+  bathymetry?: BathymetryMode
+  /**
+   * Names of the water bodies on the map (see place-labels.ts), with the
+   * button that hides them. On by default; `false` for a map that has no
+   * room for them.
+   */
+  placeLabels?: boolean
+  /**
    * Draw the latitude/longitude scales over the map in fullscreen. Turn off
    * for maps with their own overlays along the edges (e.g. a colour bar).
    */
   fullscreenScale?: boolean
   /** Panel docked to the bottom of the map (time slider, etc). */
   controls?: ReactNode
+  /**
+   * Tailwind classes for the map's height (min-h and max-h; the default is
+   * 80% of the window). For pages whose docked panel is tall.
+   */
+  heightClassName?: string
   /**
    * Absolutely positioned overlays inside the map (tooltips, popups). Pass a
    * function to position things using the current viewport.
@@ -154,6 +241,32 @@ const clampViewState = (viewState: MapViewState): MapViewState => ({
     Math.max(MAX_BOUNDS.south, viewState.latitude)
   ),
 })
+
+/**
+ * The camera a link asks for with `lat`, `lng` and (optionally) `zoom`, the
+ * zoom in the site's scale; null when the link has none, or nonsense.
+ */
+export function linkedView(params: { get(name: string): string | null }) {
+  const number = (name: string) => {
+    const value = params.get(name)
+    return value === null || value.trim() === "" ? NaN : Number(value)
+  }
+  const latitude = number("lat")
+  const longitude = number("lng")
+  if (
+    !(latitude >= MAX_BOUNDS.south && latitude <= MAX_BOUNDS.north) ||
+    !(longitude >= MAX_BOUNDS.west && longitude <= MAX_BOUNDS.east)
+  )
+    return null
+  const zoom = number("zoom")
+  return {
+    latitude,
+    longitude,
+    zoom: Number.isFinite(zoom)
+      ? Math.min(toSiteZoom(MAX_ZOOM), Math.max(toSiteZoom(MIN_ZOOM), zoom))
+      : undefined,
+  }
+}
 
 /** Visible bounds for the scale axes; null when the camera is tilted/rotated. */
 const getAxisBounds = (
@@ -174,24 +287,33 @@ function DeckMap({
   zoom,
   initialPitch = DEFAULT_3D_PITCH,
   layers,
+  overlayLayers,
   onHover,
   onClick,
-  cursor = "grab",
+  hoverTarget = "none",
+  hoverRefreshKey,
+  onHoverRefresh,
   onInteractingChange,
   onPointerLeave,
   onViewStateChange,
   onViewportChange,
+  bathymetry = "on",
+  placeLabels = true,
   fullscreenScale = true,
   controls,
+  heightClassName = "max-h-[80vh] min-h-[80vh]",
   overlay,
 }: DeckMapProps) {
-  const { resolvedTheme, setTheme } = useTheme()
+  const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
 
+  // A link can say where the map opens (?lat=47.6&lng=-122.95&zoom=10, zoom
+  // in the site's scale): search results for places are such links
+  const linked = linkedView(useSearchParams())
   const [viewState, setViewState] = useState<MapViewState>({
-    latitude: initialLat,
-    longitude: initialLong,
-    zoom: toDeckZoom(zoom),
+    latitude: linked?.latitude ?? initialLat,
+    longitude: linked?.longitude ?? initialLong,
+    zoom: toDeckZoom(linked?.zoom ?? zoom),
     pitch: initialPitch,
     bearing: 0,
     minZoom: MIN_ZOOM,
@@ -199,9 +321,26 @@ function DeckMap({
     maxPitch: MAX_PITCH,
   })
 
+  // Following such a link while already on the map moves it there
+  const linkedKey = linked
+    ? `${linked.latitude},${linked.longitude},${linked.zoom}`
+    : null
+  const [followedLink, setFollowedLink] = useState(linkedKey)
+  if (linkedKey !== followedLink) {
+    setFollowedLink(linkedKey)
+    if (linked)
+      setViewState((vs) => ({
+        ...vs,
+        latitude: linked.latitude,
+        longitude: linked.longitude,
+        zoom: toDeckZoom(linked.zoom ?? toSiteZoom(vs.zoom)),
+        transitionDuration: 1200,
+        transitionInterpolator: new FlyToInterpolator(),
+      }))
+  }
+
   // ── fullscreen ────────────────────────────────────────────────────────────
   const mapContainerRef = useRef<HTMLDivElement>(null)
-  const [mapContainer, setMapContainer] = useState<HTMLDivElement | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
 
   useEffect(() => {
@@ -231,6 +370,49 @@ function DeckMap({
     return () => observer.disconnect()
   }, [])
 
+  // ── fullscreen scales: only as long as the space between the controls ─────
+  const topLeftRef = useRef<HTMLDivElement>(null)
+  const topRightRef = useRef<HTMLDivElement>(null)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const [scaleInsets, setScaleInsets] = useState<{
+    horizontal: { insetStart: number; insetEnd: number }
+    vertical: { insetStart: number; insetEnd: number }
+  } | null>(null)
+  const showFullscreenScale = isFullscreen && fullscreenScale
+
+  useEffect(() => {
+    const container = mapContainerRef.current
+    if (!showFullscreenScale || !container) return
+    const measure = () => {
+      const map = container.getBoundingClientRect()
+      const topLeft = topLeftRef.current?.getBoundingClientRect()
+      const topRight = topRightRef.current?.getBoundingClientRect()
+      const bottom = bottomRef.current?.getBoundingClientRect()
+      setScaleInsets({
+        horizontal: {
+          insetStart: (topLeft ? topLeft.right - map.left : 0) + SCALE_CLEARANCE,
+          insetEnd: (topRight ? map.right - topRight.left : 0) + SCALE_CLEARANCE,
+        },
+        vertical: {
+          insetStart: (topLeft ? topLeft.bottom - map.top : 0) + SCALE_CLEARANCE,
+          insetEnd: (bottom ? map.bottom - bottom.top : 0) + SCALE_CLEARANCE,
+        },
+      })
+    }
+    // Also fires when the controls block changes height (it wraps on narrow
+    // maps) and when the map is resized
+    const observer = new ResizeObserver(measure)
+    for (const el of [
+      container,
+      topLeftRef.current,
+      topRightRef.current,
+      bottomRef.current,
+    ])
+      if (el) observer.observe(el)
+    measure()
+    return () => observer.disconnect()
+  }, [showFullscreenScale])
+
   const axisBounds = useMemo(
     () => getAxisBounds(viewState, size),
     [viewState, size]
@@ -255,45 +437,190 @@ function DeckMap({
   }
 
   // ── layers ────────────────────────────────────────────────────────────────
-  const terrainLayer = useMemo(
+  const terrain = useTerrainMode()
+  const terrainMode = terrain.status
+  // The sea floor: only where the tile set has it, the page wants it and
+  // the reader has not switched it off
+  const hasSeaFloor = bathymetry !== "off" && terrain.manifest?.bathymetry === true
+  const [wantsSeaFloor, toggleSeaFloor] = useSeaFloorChoice()
+  const seaFloorTint =
+    bathymetry !== "off" && hasSeaFloor && wantsSeaFloor
+      ? WATER_TINT[bathymetry]
+      : null
+  const colors = basemapColors(isDark)
+  const lighting = isDark ? LIGHTING.dark : LIGHTING.light
+
+  // True once the water polygons for the first view have loaded. Until
+  // then the map is drawn as it was before there were masks: the sea as a
+  // draped fill, the data unclipped.
+  const [hasWaterMasks, setHasWaterMasks] = useState(false)
+  // Made once: a new mask layer instance makes deck.gl render the mask again
+  const masks = useMemo(() => {
+    let loaded = 0
+    const onReady = () => {
+      if (++loaded === 2) setHasWaterMasks(true)
+    }
+    return [
+      waterMaskLayer(SEA_MASK_ID, "sea", onReady),
+      waterMaskLayer(WATER_MASK_ID, "all", onReady),
+    ]
+  }, [])
+
+  // The sea: one flat surface under the terrain, seen wherever the terrain
+  // is cut away. In the colour the draped, lit water fill had.
+  const waterColor = useMemo(
     () =>
-      new TerrainLayer({
-        id: "terrain",
-        minZoom: 0,
-        maxZoom: ELEVATION_SOURCE.maxZoom,
+      colors.water.slice(0, 3).map((c) => Math.round(c * lighting.flat)) as [
+        number,
+        number,
+        number,
+      ],
+    [colors, lighting]
+  )
+  const hasFloor = seaFloorTint !== null
+  const waterSurface = useMemo(
+    () =>
+      new SolidPolygonLayer<number[][]>({
+        id: "water-surface",
+        data: hasFloor ? WATER_BACKDROP : WATER_SURFACE,
+        getPolygon: (ring) => ring as never,
+        getFillColor: waterColor,
+        pickable: false,
+      }),
+    [waterColor, hasFloor]
+  )
+
+  // The sea floor, between that surface and the land (see bathymetry.ts)
+  const seaFloorLayer = useMemo(
+    () =>
+      seaFloorTint &&
+      new TerrainTilesLayer({
+        id: "sea-floor",
+        elevationData: ELEVATION_SOURCE.url,
+        mode: terrainMode,
         extent: [
           MAX_BOUNDS.west,
           MAX_BOUNDS.south,
           MAX_BOUNDS.east,
           MAX_BOUNDS.north,
         ],
-        strategy: "no-overlap",
-        elevationDecoder: ELEVATION_DECODER,
+        material: TERRAIN_MATERIAL,
+        seaFloor: {
+          floorColor: isDark ? SEA_FLOOR_COLOR.dark : SEA_FLOOR_COLOR.light,
+          waterColor: waterColor.map((c) =>
+            Math.round(c * DEEP_WATER_SHADE[isDark ? "dark" : "light"])
+          ) as [number, number, number],
+          tint: seaFloorTint,
+        },
+        pickable: false,
+      }),
+    [seaFloorTint, terrainMode, isDark, waterColor]
+  )
+
+  // See needsSharperCover in terrain.ts
+  const detailZoom = Math.ceil(viewState.zoom + 0.5)
+  const terrainLayer = useMemo(
+    () =>
+      new TerrainTilesLayer({
+        id: "terrain",
         elevationData: ELEVATION_SOURCE.url,
-        meshMaxError: 3,
-        fetch: terrainFetch as never,
+        mode: terrainMode,
+        extent: [
+          MAX_BOUNDS.west,
+          MAX_BOUNDS.south,
+          MAX_BOUNDS.east,
+          MAX_BOUNDS.north,
+        ],
         // Draw the mesh in the land colour; the vector basemap is draped on it
         operation: "terrain+draw",
-        color: basemapColors(isDark).background.slice(0, 3) as [
-          number,
-          number,
-          number,
-        ],
+        color: colors.background.slice(0, 3) as [number, number, number],
+        coastColor: colors.coastline,
         material: TERRAIN_MATERIAL,
+        seaMaskId: SEA_MASK_ID,
+        detailZoom,
         // Must be pickable: deck.gl's draped-layer picking cover otherwise
         // yields "Picked non-existent layer" errors on every hover.
         pickable: true,
       }),
-    [isDark]
+    [colors, terrainMode, detailZoom]
   )
 
   const zoomBucket = viewState.zoom >= 10
   const basemap = useMemo(
-    () => basemapLayers(isDark, zoomBucket ? 10 : 0),
-    [isDark, zoomBucket]
+    () => basemapLayers(isDark, zoomBucket ? 10 : 0, hasWaterMasks),
+    [isDark, zoomBucket, hasWaterMasks]
   )
 
-  const extraLayers = layers?.({ isDark, viewState }) ?? []
+  const effects = useMemo(() => [makeLighting(lighting)], [lighting])
+
+  // Place names: above the data and the coast, under the page's own
+  // furniture (reticule, outlines)
+  const [wantsPlaceNames, togglePlaceNames] = usePlaceNamesChoice()
+  const labels = usePlaceLabels(
+    placeLabels && wantsPlaceNames,
+    viewState.zoom,
+    viewState.pitch
+  )
+  // Built again only when the camera or the theme changes: while drifters
+  // play on a still map deck.gl is handed the same layers, and skips them
+  const labelZoom = effectiveZoom(viewState.zoom, viewState.pitch)
+  const { bearing, pitch } = viewState
+  const placeLayers = useMemo(
+    () =>
+      placeLabelLayers({
+        ...labels,
+        isDark,
+        // the zoom the selection was made for, so a rank fades in as it
+        // is chosen
+        zoom: labelZoom,
+        bearing,
+        pitch,
+      }),
+    [labels, isDark, labelZoom, bearing, pitch]
+  )
+
+  const context = { isDark, viewState }
+  const allLayers = stackLayers({
+    masks,
+    base: [
+      waterSurface,
+      ...(seaFloorLayer ? [seaFloorLayer] : []),
+      terrainLayer,
+      ...basemap,
+    ],
+    data: layers?.(context) ?? [],
+    overlay: [...placeLayers, ...(overlayLayers?.(context) ?? [])],
+    waterMaskId: hasWaterMasks ? WATER_MASK_ID : null,
+  })
+
+  // ── hover ─────────────────────────────────────────────────────────────────
+  const deckRef = useRef<DeckGLRef>(null)
+  /** Where the pointer rests on the map; null when it is not over it */
+  const pointer = useRef<{ x: number; y: number } | null>(null)
+  const isInteracting = useRef(false)
+  const refreshTimer = useRef<number | undefined>(undefined)
+
+  const handleHover = useCallback(
+    (info: PickingInfo) => {
+      pointer.current = info.x >= 0 ? { x: info.x, y: info.y } : null
+      onHover?.(info)
+    },
+    [onHover]
+  )
+
+  const refreshHover = useEffectEvent(() => {
+    refreshTimer.current = undefined
+    const at = pointer.current
+    if (!at || isInteracting.current) return
+    const info = deckRef.current?.pickObject({ ...at, radius: PICKING_RADIUS })
+    if (info) onHoverRefresh?.(info)
+  })
+  useEffect(() => {
+    // Trailing throttle: the last change is always picked up
+    if (pointer.current && refreshTimer.current === undefined)
+      refreshTimer.current = window.setTimeout(refreshHover, HOVER_REFRESH_MS)
+  }, [hoverRefreshKey])
+  useEffect(() => () => window.clearTimeout(refreshTimer.current), [])
 
   const handleInteractionStateChange = useCallback(
     (state: {
@@ -302,38 +629,45 @@ function DeckMap({
       isRotating?: boolean
       isZooming?: boolean
     }) => {
-      onInteractingChange?.(
-        Boolean(
-          state.isDragging ||
-            state.isPanning ||
-            state.isRotating ||
-            state.isZooming
-        )
+      const interacting = Boolean(
+        state.isDragging ||
+          state.isPanning ||
+          state.isRotating ||
+          state.isZooming
       )
+      isInteracting.current = interacting
+      onInteractingChange?.(interacting)
     },
     [onInteractingChange]
   )
 
   return (
-    <div className="md:h-inherit relative max-h-[80vh] min-h-[80vh] flex-1 md:pl-5">
-      {/* Scales sit outside the map normally and overlay it in fullscreen */}
+    <div
+      className={`md:h-inherit relative flex-1 md:pl-5 ${heightClassName}`}
+    >
+      {/* Scales sit outside the map normally and are drawn inside it, between
+          the controls, in fullscreen */}
       {!isFullscreen && <MapScale isHorizontal bounds={axisBounds} />}
 
       <div
-        ref={(el) => {
-          mapContainerRef.current = el
-          setMapContainer(el)
-        }}
+        ref={mapContainerRef}
         id="map"
         data-testid="deck-map"
-        onPointerLeave={onPointerLeave}
-        className={`not-prose relative z-10 h-full min-h-[80vh] w-full overflow-hidden ${
+        onPointerLeave={(e) => {
+          // A touch pointer "leaves" whenever the finger lifts, which is not
+          // leaving the map: what a tap placed stays until the next tap
+          if (e.pointerType === "touch") return
+          pointer.current = null
+          onPointerLeave?.()
+        }}
+        className={`not-prose relative z-10 h-full w-full overflow-hidden ${heightClassName} ${
           isDark
             ? "bg-gradient-to-b from-[#0b0f17] to-[#1b1f27]"
             : "bg-gradient-to-b from-[#bcd3e6] to-[#e8eef3]"
         }`}
       >
         <DeckGL
+          ref={deckRef}
           views={MAP_VIEW}
           viewState={viewState}
           onViewStateChange={({ viewState: next }) => {
@@ -348,65 +682,75 @@ function DeckMap({
             doubleClickZoom: true,
             inertia: 300,
           }}
-          effects={[isDark ? LIGHTING.dark : LIGHTING.light]}
-          layers={[terrainLayer, ...basemap, ...extraLayers]}
-          onHover={onHover}
+          effects={effects}
+          layers={allLayers}
+          onHover={handleHover}
           onClick={onClick}
-          getCursor={({ isDragging }) => (isDragging ? "grabbing" : cursor)}
-          pickingRadius={2}
+          // The one place the map's cursor is decided, for every page
+          getCursor={({ isDragging }) =>
+            isDragging
+              ? "grabbing"
+              : hoverTarget === "clickable"
+                ? "pointer"
+                : "grab"
+          }
+          pickingRadius={PICKING_RADIUS}
         />
 
         {/* top-left: fullscreen + 2D/3D */}
-        <div className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-2">
-          <Button
-            variant="default"
-            size="icon"
+        <div
+          ref={topLeftRef}
+          className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-2"
+        >
+          <MapButton
             title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-            className="h-11 w-11 cursor-pointer"
             onClick={toggleFullscreen}
           >
-            {isFullscreen ? (
-              <RxExitFullScreen className="h-[1.1rem] w-[1.1rem]" />
-            ) : (
-              <RxEnterFullScreen className="h-[1.1rem] w-[1.1rem]" />
-            )}
-          </Button>
-          <Button
-            variant="default"
-            size="icon"
+            {isFullscreen ? <RxExitFullScreen /> : <RxEnterFullScreen />}
+          </MapButton>
+          <MapButton
             title={is3D ? "Flat 2D view (north up)" : "Tilted 3D view"}
             aria-label={is3D ? "Flat 2D view (north up)" : "Tilted 3D view"}
-            className="h-11 w-11 cursor-pointer"
             onClick={toggle3D}
           >
             {is3D ? (
               // Turns with the map, so it also shows which way is north.
               // (The icon's needle points north-east, hence the -45deg.)
               <LuCompass
-                className="h-[1.1rem] w-[1.1rem]"
                 style={{
                   transform: `rotate(${-45 - (viewState.bearing ?? 0)}deg)`,
                 }}
               />
             ) : (
-              <LuBox className="h-[1.1rem] w-[1.1rem]" />
+              <LuBox />
             )}
-          </Button>
+          </MapButton>
+          {hasSeaFloor && (
+            <MapButton
+              title={wantsSeaFloor ? "Hide the sea floor" : "Show the sea floor"}
+              aria-label="Sea floor"
+              aria-pressed={wantsSeaFloor}
+              onClick={toggleSeaFloor}
+            >
+              <LuWaves />
+            </MapButton>
+          )}
+          {placeLabels && (
+            <MapButton
+              title={wantsPlaceNames ? "Hide place names" : "Show place names"}
+              aria-label="Place names"
+              aria-pressed={wantsPlaceNames}
+              onClick={togglePlaceNames}
+            >
+              <LuType />
+            </MapButton>
+          )}
         </div>
 
         {/* top-right: theme toggle (only in fullscreen, like before) */}
         {isFullscreen && (
-          <div className="absolute top-2.5 right-2.5 z-20">
-            <Button
-              variant="default"
-              size="icon"
-              onClick={() => setTheme(isDark ? "light" : "dark")}
-              className="h-11 w-11 cursor-pointer"
-            >
-              <RxSun className="h-[1.1rem] w-[1.1rem] scale-100 rotate-0 transition-all dark:scale-0 dark:-rotate-90" />
-              <RxMoon className="absolute h-[1.1rem] w-[1.1rem] scale-0 rotate-90 transition-all dark:scale-100 dark:rotate-0" />
-              <span className="sr-only">Toggle theme</span>
-            </Button>
+          <div ref={topRightRef} className="absolute top-2.5 right-2.5 z-20">
+            <ModeToggle variant="map" className="h-11 w-11" />
           </div>
         )}
 
@@ -417,24 +761,25 @@ function DeckMap({
             })
           : overlay}
 
-        <div className="absolute right-0 bottom-0 left-0 z-20">
-          <Attribution />
+        <div ref={bottomRef} className="absolute right-0 bottom-0 left-0 z-20">
+          <Attribution
+            sources={terrain.manifest?.attribution}
+            placeNames={placeLabels}
+          />
           {controls}
         </div>
 
-        {isFullscreen && fullscreenScale && mapContainer && (
+        {showFullscreenScale && scaleInsets && (
           <>
             <MapScale
               isHorizontal
               bounds={axisBounds}
-              isFullscreen
-              container={mapContainer}
+              fullscreen={{ totalPx: size.width, ...scaleInsets.horizontal }}
             />
             <MapScale
               isHorizontal={false}
               bounds={axisBounds}
-              isFullscreen
-              container={mapContainer}
+              fullscreen={{ totalPx: size.height, ...scaleInsets.vertical }}
             />
           </>
         )}
@@ -444,6 +789,21 @@ function DeckMap({
         <MapScale isHorizontal={false} bounds={axisBounds} />
       )}
     </div>
+  )
+}
+
+/** A square button on the map; one that is switched off is dimmed. */
+function MapButton({ className, ...props }: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="map"
+      size="icon"
+      className={cn(
+        "h-11 w-11 cursor-pointer aria-[pressed=false]:opacity-60",
+        className
+      )}
+      {...props}
+    />
   )
 }
 

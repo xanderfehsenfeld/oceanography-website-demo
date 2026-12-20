@@ -83,6 +83,32 @@ Acceptance criteria:
     has a Storybook story.
 13. Existing unit tests pass; no behaviour changes on the drifter pages.
 
+### Status of part A (branch `refactor/design-system`)
+
+Done on a branch stacked on the map PRs (#111, #116, #117, #119). "Open" items
+are follow-ups, not regressions.
+
+| # | Criterion | State |
+| --- | --- | --- |
+| 1 | Remove `@radix-ui/themes` | Done on `integrate/maps-and-explorers`, where the map stack and the ocean-explorer stack meet: the four explorers use `ui/toggle-group`, `ui/select` and `ui/skeleton`, and the package, its stylesheet and the root `<Theme>` are gone. What the root gave every page (system font stack, text colour, background, selection colour, stacking context) is kept on `.site-root` in `styles/globals.css` rather than moved to `body`: content portalled to `<body>` (search dialog, select lists, the phone menu) never had those styles, and would have changed. Screenshots of every page type before and after match. |
+| 2 | One `Slider` | Done: `components/ui/slider.tsx`; `time-controls.css` deleted. |
+| 3 | One `Tooltip` on `@radix-ui/react-tooltip` | **Not done, on purpose.** The map PRs had already replaced the copied markup. What is left is a tooltip anchored to a point on the canvas, which Radix's tooltip (it needs a trigger element) does not fit; it was simplified instead (no state or measuring). There is no hover tooltip on a DOM element anywhere yet; add `ui/tooltip`'s Radix counterpart when one is needed. |
+| 4 | `Skeleton`, `ToggleGroup` | Done, plus `ui/select`. `Skeleton` keeps the wrap-and-`loading` form the pages use; `ToggleGroup` is single-choice only, which is every use. |
+| 5 | One drifter component | Done: `drifters/_tracks/DrifterTracks.tsx`, with the same props as `DrifterPathways`. |
+| 6 | `MapControlButton`, `MapControls` | Done more simply: a `MapButton` inside `deck-map.tsx`, and the navbar's `ModeToggle` reused on the map. A separate `MapControls` component would only move the JSX. |
+| 7 | Unused components deleted; one `isRoute` | Components: done (accordion, dropdown-menu, table, input, the MDX `Slider`). `isRoute`: open. |
+| 8 | One icon family | **Open.** All icons already come from one package (`react-icons`); most are its Lucide set. The ocean-explorer PRs add more `react-icons/fa` play/pause icons, and swapping the solid `fa` glyphs for Lucide's outlines is a visible change, so this waits for those PRs and the visual refresh. |
+| 9 | `components.json` | Done. `style` stays `default`: with `new-york` the current CLI writes imports this repo does not use (`radix-ui`, `cn`). |
+| 10 | One theme hook; map-surface tokens instead of an inverted wrapper | Wrapper: done (`MapPanel` is a plain div; the tokens do the inversion). `resolvedTheme` is read everywhere on the branch; a `useIsDark` hook was not added (there are four one-line reads). The four newer explorers were moved to `MapPanel` on the integration branch. |
+| 11 | Fewer lines and dependencies | See the PR description. |
+| 12 | Stories | Open. |
+| 13 | Tests pass, no behaviour change | Done (25 files, 252 tests). |
+
+Criterion 1 was finished on `integrate/maps-and-explorers` (the merge of the
+map stack and the ocean-explorer stack). Left for the visual refresh: `.site-root`
+still carries Radix Themes' font stack and greys, so pages are set in the system
+font while portalled content is in Inter; choose one there.
+
 ## Part B: visual refresh
 
 **Story.** As a visitor, I want the site to feel like a modern, credible ocean

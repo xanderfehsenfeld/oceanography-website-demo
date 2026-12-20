@@ -4,7 +4,7 @@ import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
-import DriftersWillapaAndGrays from "./DriftersWillapaAndGrays"
+import DrifterTracks from "../_tracks/DrifterTracks"
 import { searchMeta } from "./search-meta"
 
 // Tab title and SEO come from the same object the search index reads
@@ -26,7 +26,16 @@ export default async function Pages() {
       </div>
       <Typography>
         <section className="pb-4">
-          <DriftersWillapaAndGrays>
+          <DrifterTracks
+            dataFilenames={{
+              tracks: "wgh0_tracks.json",
+              times: "wgh0_times.json",
+            }}
+            initialLat={46.725}
+            initialLong={-124.05}
+            initialZoomLevel={9}
+            showAllLines
+          >
             <h3> Willapa Bay & Grays Harbor Drifter Tracks</h3>
 
             <p>
@@ -53,7 +62,7 @@ export default async function Pages() {
               of the intertidal. The particles are tracked in 3-D, including
               dispersion due to turbulence.
             </p>
-          </DriftersWillapaAndGrays>
+          </DrifterTracks>
         </section>
         <Pagination
           pathname={"drifters/willapaandgrays"}

@@ -1,5 +1,10 @@
-import { ReactNode, useEffect, useRef, useState } from "react"
+import { ReactNode } from "react"
 
+/**
+ * The tooltip a map draws for a hovered point: centred above (x, y), in the
+ * map's own coordinates. It is not a Radix tooltip because there is no
+ * trigger element to attach one to; the anchor is a point on the canvas.
+ */
 export const Tooltip = ({
   x,
   y,
@@ -8,76 +13,24 @@ export const Tooltip = ({
   x: number
   y: number
   children: ReactNode
-}) => {
-  const [{ top, left }, setTopLeft] = useState({ top: y, left: x })
-
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const boundingDiv = ref.current?.getBoundingClientRect() as DOMRect
-
-    setTopLeft({
-      top: y - (boundingDiv.height + 13),
-      left: x - boundingDiv.width / 2,
-    })
-  }, [x, y, setTopLeft])
-
-  return (
-    <div
-      ref={ref}
-      style={{
-        top,
-        left,
-        position: "absolute",
-        zIndex: 600,
-      }}
+}) => (
+  // Same surface as the other map controls (see .map-surface). Never under
+  // the pointer's hit test, or hover would flicker.
+  <div
+    role="tooltip"
+    className="map-surface pointer-events-none absolute z-[600] w-max max-w-[360px] -translate-x-1/2 -translate-y-[calc(100%+13px)] rounded border px-2 py-1 text-xs shadow-md"
+    style={{ left: x, top: y }}
+  >
+    {children}
+    <svg
+      aria-hidden
+      className="absolute top-full left-[calc(50%-8px)] block fill-map-panel"
+      width="16"
+      height="8"
+      viewBox="0 0 30 10"
+      preserveAspectRatio="none"
     >
-      <div
-        className="radix-themes rt-TooltipContent rt-r-max-w"
-        style={{
-          maxWidth: 360,
-        }}
-      >
-        {children}
-
-        <span
-          style={{
-            position: "absolute",
-            bottom: "1px",
-            transform: "translateY(100%)",
-            left: "calc(50% - 8px)",
-          }}
-        >
-          <svg
-            className="rt-TooltipArrow"
-            width="16"
-            height="10"
-            viewBox="0 0 30 10"
-            preserveAspectRatio="none"
-            style={{ display: "block" }}
-          >
-            <polygon points="0,0 30,0 15,10"></polygon>
-          </svg>
-        </span>
-        <span
-          id="radix-_r_3_"
-          role="tooltip"
-          style={{
-            position: "absolute",
-            border: "0px",
-            width: "1px",
-            height: "1px",
-            padding: "0px",
-            margin: "-1px",
-            overflow: "hidden",
-            clip: "rect(0px, 0px, 0px, 0px)",
-            whiteSpace: "nowrap",
-            overflowWrap: "normal",
-          }}
-        >
-          <p className="rt-Text rt-r-size-1 rt-TooltipText">Add to library</p>
-        </span>
-      </div>
-    </div>
-  )
-}
+      <polygon points="0,0 30,0 15,10"></polygon>
+    </svg>
+  </div>
+)

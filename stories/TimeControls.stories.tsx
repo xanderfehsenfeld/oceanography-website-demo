@@ -4,8 +4,6 @@ import { fn } from "storybook/test"
 import { HorizontalLayout } from "@/components/ui/horizontal-layout"
 import TimeControls from "@/components/map/time-controls"
 
-import "@radix-ui/themes/styles.css"
-
 import { ThemeProvider } from "@/providers/theme"
 
 // More on how to set up stories at: https://storybook.js.org/docs/writing-stories#default-export

@@ -32,6 +32,8 @@ interface BasemapColors {
   landcoverPark: RGBA
   water: RGBA
   waterway: RGBA
+  /** The line along the sea's edge (drawn by the terrain, see terrain.ts) */
+  coastline: RGBA
 }
 
 const LIGHT: BasemapColors = {
@@ -44,6 +46,7 @@ const LIGHT: BasemapColors = {
   landcoverPark: [210, 224, 210, 255],
   water: [193, 201, 204, 255],
   waterway: [189, 203, 208, 255],
+  coastline: [104, 118, 126, 210],
 }
 
 const DARK: BasemapColors = {
@@ -56,6 +59,7 @@ const DARK: BasemapColors = {
   landcoverPark: [114, 167, 114, 20],
   water: [34, 34, 34, 255],
   waterway: [34, 34, 34, 255],
+  coastline: [92, 97, 101, 190],
 }
 
 export const basemapColors = (isDark: boolean) => (isDark ? DARK : LIGHT)
@@ -89,7 +93,27 @@ function landFill(colors: BasemapColors, zoom: number) {
 
 const drape = [new TerrainExtension()]
 
-export function basemapLayers(isDark: boolean, zoom: number) {
+/**
+ * `seaDrawnByTerrain`: the sea is already there as the water surface under
+ * the terrain, which is cut out along the coast (see terrain.ts). Its
+ * polygons are then left out of the drape, whose texture is coarser than
+ * that cut and would show as a soft water-coloured fringe on the shore.
+ * Lakes and rivers are always draped.
+ */
+/**
+ * The tile set has no file where there is nothing to draw (open ocean, and
+ * everything outside its bounds, which wide maps reach): a 404 there is
+ * the expected answer, not an error to report. Anything else still is.
+ */
+const reportTileError = (error: Error) => {
+  if (!/\(404\)/.test(String(error?.message))) console.error(error)
+}
+
+export function basemapLayers(
+  isDark: boolean,
+  zoom: number,
+  seaDrawnByTerrain = false
+) {
   const colors = basemapColors(isDark)
   const zoomBucket = zoom >= 10 ? "z10+" : "z<10"
 
@@ -101,6 +125,7 @@ export function basemapLayers(isDark: boolean, zoom: number) {
     stroked: false,
     lineWidthUnits: "pixels" as const,
     extensions: drape,
+    onTileError: reportTileError,
   }
 
   return [
@@ -115,10 +140,16 @@ export function basemapLayers(isDark: boolean, zoom: number) {
       ...common,
       id: "basemap-water",
       loadOptions: { mvt: { layers: ["water", "waterway"] } },
-      getFillColor: colors.water,
+      getFillColor: ((f: TileFeature): RGBA =>
+        seaDrawnByTerrain && f.properties.class === "ocean"
+          ? TRANSPARENT
+          : colors.water) as never,
       getLineColor: colors.waterway,
       getLineWidth: 1,
-      updateTriggers: { getFillColor: isDark, getLineColor: isDark },
+      updateTriggers: {
+        getFillColor: [isDark, seaDrawnByTerrain],
+        getLineColor: isDark,
+      },
     }),
   ]
 }

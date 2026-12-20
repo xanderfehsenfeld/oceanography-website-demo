@@ -3,7 +3,9 @@ import {
   interpolateGreens,
   interpolateLab,
   interpolateOrRd,
+  interpolatePuOr,
   interpolatePurples,
+  interpolateViridis,
   interpolateYlGnBu,
   piecewise,
   rgb,
@@ -33,6 +35,24 @@ export function divergingBlueRed(): Interpolator {
   ])
 }
 
+/**
+ * Dates within a season: viridis, dark purple (early) to yellow (late).
+ * Its lightness rises steadily, so earlier and later read without telling
+ * hues apart, and it has no grey, which is kept for "no date".
+ */
+export function dateRamp(): Interpolator {
+  return (t: number) => interpolateViridis(0.04 + t * 0.96)
+}
+
+/**
+ * Earlier <-> later than usual: purple (the early end of dateRamp) through
+ * near-white to orange. Not the blue-red of temperature anomalies, because
+ * early and late are neither cold nor warm.
+ */
+export function divergingEarlyLate(): Interpolator {
+  return (t: number) => interpolatePuOr(0.06 + t * 0.88)
+}
+
 const SEQUENTIAL = {
   oranges: interpolateOrRd,
   blues: interpolateBlues,
@@ -50,6 +70,27 @@ export type SequentialName = keyof typeof SEQUENTIAL
 export function sequential(name: SequentialName): Interpolator {
   const base = SEQUENTIAL[name]
   return (t: number) => base(0.12 + t * 0.83)
+}
+
+/** The same ramp with its ends swapped: dark for low values. */
+export const reversed =
+  (interpolate: Interpolator): Interpolator =>
+  (t: number) =>
+    interpolate(1 - t)
+
+/**
+ * For thin lines drawn straight on the basemap (current particles and
+ * arrows): viridis, running towards whichever end stands out from the map,
+ * so faster is brighter on the dark map and darker on the light one. This
+ * is the one place colours do follow the theme: a line a pixel or two wide
+ * has to contrast with the water behind it to be seen at all, and no
+ * single ramp does that on both maps. Lightness changes steadily along
+ * viridis, so the order reads without telling hues apart.
+ */
+export function lineRamp(onDark: boolean): Interpolator {
+  return onDark
+    ? (t: number) => interpolateViridis(0.32 + t * 0.68)
+    : (t: number) => interpolateViridis(0.78 - t * 0.78)
 }
 
 export interface ColorScale {
