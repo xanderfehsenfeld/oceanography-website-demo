@@ -10,7 +10,7 @@ This is an oceanography visualization website built at the University of Washing
 - **deck.gl 9.4** (`@deck.gl/react`, `core`, `layers`, `geo-layers`, `extensions`) — all map rendering; see `deckgl-and-map-patterns.md`
 - **loaders.gl 4** (`@loaders.gl/terrain`) — meshes the elevation tiles for the terrain layer
 - **Tailwind CSS v4** — `@import "tailwindcss"` syntax, no `tailwind.config.js`; config is in `styles/globals.css` via `@theme inline`
-- **Radix UI Themes + primitives** — `@radix-ui/themes` for Skeleton/Slider/SegmentedControl; individual `@radix-ui/react-*` primitives for accordion, dialog, tabs, etc.
+- **shadcn/ui-style components on Radix primitives** — source files in `components/ui/` over `@radix-ui/react-*` (slider, toggle-group, select, dialog, tabs, ...), styled with the tokens; see `styling-patterns.md`. `@radix-ui/themes` is being removed; do not use it.
 - **SWR 2** — all client-side data fetching; global config in `providers/swr/index.tsx`
 - **Vitest 4 + Testing Library + MSW 2** — tests
 - **Storybook 10 (`@storybook/nextjs-vite`)** — component stories in `stories/`

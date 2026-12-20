@@ -8,7 +8,7 @@
 
 ```
 page.tsx (server)
-  └── Feature component ("use client")        e.g. DriftersPugetSound.tsx, _pathways/DrifterPathways.tsx
+  └── Feature component ("use client")        e.g. _tracks/DrifterTracks.tsx, _pathways/DrifterPathways.tsx
         └── next/dynamic, ssr: false           ClientMapView (→ DrifterMap) or an inline dynamic() of PathwaysMap
               └── DrifterMap / PathwaysMap     components/map/deck/drifter-map.tsx, pathways-map.tsx
                     └── DeckMap                components/map/deck/deck-map.tsx — <DeckGL>, terrain, basemap, chrome
@@ -115,7 +115,7 @@ const frameLength = BASE_FRAME_MS / (playbackSpeed * speedMultiplier)
 frame = (Math.floor(elapsed / frameLength) + initialFrame) % maxSliderValue
 ```
 
-The effect depends only on `playbackSpeed` and cancels the rAF on cleanup. `DriftersPugetSound` passes `speedMultiplier = 4` (the Willapa and custom pages use the default); playback speeds 0 / 1 / 2 come from `components/map/time-controls.tsx` (Radix `SegmentedControl` + `Slider`). The feature component owns `sliderValue` and passes it to the map as `frame`, plus `isPlaying={playbackSpeed !== 0}`.
+The effect depends only on `playbackSpeed` and cancels the rAF on cleanup. The Puget Sound page passes `speedMultiplier={4}` to `DrifterTracks` (the Willapa and custom pages use the default); playback speeds 0 / 1 / 2 come from `components/map/time-controls.tsx` (`ToggleGroup` + `Slider` from `components/ui/`). The feature component owns `sliderValue` and passes it to the map as `frame`, plus `isPlaying={playbackSpeed !== 0}`.
 
 ## Animation
 

@@ -33,15 +33,25 @@ Do not hardcode colors like `bg-white` or `bg-gray-900` — always use the seman
 
 Class-based dark mode: `.dark` class on `<html>`. Managed by `next-themes` with `attribute="class"`.
 
-The custom Tailwind variant `@custom-variant dark (&:is(.dark *))` handles nested dark mode contexts. In components that force a theme context (like map controls), wrap with the appropriate class:
+Read the theme as `resolvedTheme` from `useTheme()`, never `theme`: `theme` is `"system"` until someone chooses, so comparing it with `"dark"` is wrong on a dark system.
+
+### Controls on the map
+
+Anything drawn on the map is the opposite of the page: dark on the light map, light on the dark map. Do not wrap such content in a `dark` class or a nested theme. Use the map surface:
 
 ```tsx
-<div className={theme === "dark" ? "" : "dark"}>
-  {/* force dark theme for Radix components inside the map */}
-</div>
+import { MapPanel } from "@/components/map/map-panel"
+
+<MapPanel className="flex flex-col gap-2 p-4">
+  {/* ordinary components: Slider, ToggleGroup, Skeleton, text */}
+</MapPanel>
 ```
 
-Access the current theme via `useTheme()` from `next-themes`.
+`MapPanel` is a div with the `.map-surface` class (use the class directly for a legend, tooltip or other small box). `.map-surface` takes its colours from the `--map-panel*` tokens and re-points the ordinary tokens (`--background`, `--foreground`, `--border`, `--muted`, `--ring`, `--control-selected`, ...) for its subtree, so any component styled with the semantic tokens gets the inverted colours without knowing it is on the map. Buttons on the map use `<Button variant="map">`.
+
+Because of this, do not use the `dark:` variant in a component that can sit on a map panel: `dark:` follows the page, and the panel is the opposite. Use a token.
+
+Two tokens exist only for controls: `--control-accent` (the blue of the slider fill and of a highlighted option, the same in both themes) and `--control-selected` (the selected item of a segmented control).
 
 ## Utility Patterns
 
@@ -73,11 +83,7 @@ const buttonVariants = cva("base-classes", {
 Components use Tailwind utility classes inline in JSX. No CSS modules are used.
 
 ### Scoped CSS files
-A few components have companion `.css` files for third-party library overrides that cannot be done with Tailwind:
-- `components/map/time-controls.css` — Radix UI theme overrides
-- `components/video.css`
-
-Use this pattern only when Tailwind utilities genuinely can't reach the target selectors.
+One component has a companion `.css` file: `components/video.css`. Use this pattern only when Tailwind utilities genuinely can't reach the target selectors; restyling a library's components through its class names is a sign the component should be one of ours instead.
 
 ## Typography
 
@@ -85,14 +91,24 @@ Prose content uses the `@tailwindcss/typography` plugin. The `.typography` compo
 
 Apply `.typography` to MDX content containers. Use the standard `prose` class in simpler contexts.
 
-## Radix UI
+## Components
 
-Two Radix packages are in use — use them correctly:
+One approach: shadcn/ui-style source files in `components/ui/`, built on the unstyled `@radix-ui/react-*` primitives and styled with Tailwind classes on the tokens. There is one component for each need:
 
-- **`@radix-ui/themes`** — higher-level component library: `Skeleton`, `Slider`, `SegmentedControl`, `Button`, `Popover`. Import: `import { Skeleton } from "@radix-ui/themes"`. Requires `@radix-ui/themes/styles.css` imported in `globals.css` (already done globally).
-- **`@radix-ui/react-*` primitives** — lower-level unstyled primitives (`react-accordion`, `react-dialog`, `react-tabs`, `react-dropdown-menu`, etc.). Use these when you need full styling control.
+| Need | Component |
+| --- | --- |
+| Button (and buttons on the map) | `ui/button` (`variant="map"` on the map) |
+| Slider, single or range | `ui/slider`: one thumb per entry in `value`; label thumbs with `thumbs={[{ "aria-label": ... }]}` |
+| Segmented control (one choice, always set) | `ui/toggle-group`: `ToggleGroup` + `ToggleGroupItem`, `size="sm"` or `"lg"` |
+| Dropdown | `ui/select`: `Select`, `SelectTrigger`, `SelectContent`, `SelectItem` |
+| Loading placeholder | `ui/skeleton`: wrap the content, pass `loading` |
+| Panel on the map | `components/map/map-panel` |
+| Tooltip at a point on the map | `ui/tooltip` (positioned at `x`, `y`; not a hover tooltip) |
+| Dialog, sheet, tabs, collapsible, scroll area, separator, breadcrumb, command | the file of that name in `ui/` |
 
-Do not mix them for the same component type — pick one.
+Add a component with the shadcn CLI (`pnpm dlx shadcn@latest add <name>`; `components.json` is set up for it), then adjust it to the tokens. Keep the `@radix-ui/react-<name>` import style the other files use, and take icons from `react-icons/lu` (the Lucide set) rather than adding `lucide-react`.
+
+Do not import components from `@radix-ui/themes`. It styles itself from its own appearance and not from the tokens, which is why it needed overrides and a nested theme on the map. The package, its stylesheet (`styles/globals.css`) and the root `<Theme>` wrapper (`providers/theme`) are still present only until the last pages that use it are converted; see `.kiro/specs/design-system/`.
 
 ## Animation
 

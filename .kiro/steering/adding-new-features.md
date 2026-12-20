@@ -18,115 +18,52 @@ app/interactive/<featurename>/
     <FeatureName>.test.tsx
 ```
 
-If the feature has dataset variants (like `pugetsound` vs `willapaandgrays`):
+A new dataset for an existing feature is not a new component. The drifter pages share two feature components that take the dataset and the starting view as props; a new drifter page is only a `page.tsx` (and its `search-meta.ts`):
+
 ```
-app/interactive/<featurename>/
-  <variant>/
-    page.tsx
-    <FeatureName><Variant>.tsx
-    types.ts
-    __tests__/
+app/interactive/drifters/
+  _tracks/DrifterTracks.tsx        ← time slider and playback (Puget Sound, Willapa & Grays, custom)
+  _pathways/DrifterPathways.tsx    ← pathways under the pointer
+  <variant>/page.tsx               ← the props and the page's text
 ```
 
-### 2. Feature Component Template
+### 2. Feature Component
+
+For a new drifter tracks page, use `DrifterTracks` from the page:
 
 ```tsx
-"use client"
-
-import { ReactNode, useEffect, useMemo, useState } from "react"
-import { Skeleton } from "@radix-ui/themes"
-import { useTheme } from "next-themes"
-
-import ClientMapView from "@/components/map/client-map-view"
-import TimeControls from "@/components/map/time-controls"
-
-import { useFetchData } from "../../useFetchData"
-import { usePlayback } from "../usePlayback"
-import { IDataFileNames } from "./types"
-
-const initialZoomLevel = 8  // adjust per region
-const initialLat = 48       // adjust per region
-const initialLong = -123    // adjust per region
-
-export const dataFilenames: IDataFileNames = {
-  tracks: "XX_tracks.json",
-  times: "XX_times.json",
-}
-
-function FeatureName({ children }: { children: ReactNode }) {
-  const { isLoading: isLoadingTracks, times, points } = useFetchData(
-    dataFilenames.tracks,
-    dataFilenames.times
-  )
-
-  const [playbackSpeed, setPlaybackSpeed] = useState(0)
-  const maxSliderValue = points.length - 1
-
-  // third argument is an optional speed multiplier (Puget Sound uses 4)
-  const [sliderValue, setSliderValue] = usePlayback(playbackSpeed, maxSliderValue, 4)
-  const [isLoadingRender, setIsLoadingRender] = useState(true)
-
-  const isLoading = isLoadingTracks || isLoadingRender
-
-  const timeDeltaMS = useMemo(() => {
-    const start = new Date(times[0])
-    const end = new Date(times[1])
-    return end.getTime() - start.getTime()
-  }, [times])
-
-  useEffect(() => {
-    if (isLoading) {
-      setPlaybackSpeed(0)
-      setSliderValue(0)
-    } else {
-      setPlaybackSpeed(1)
-    }
-  }, [isLoading])
-
-  const { theme } = useTheme()
-
-  return (
-    <div className="gap-4 lg:flex">
-      <ClientMapView
-        frame={sliderValue}
-        timeDeltaMS={timeDeltaMS}
-        onLoadData={() => setIsLoadingRender(false)}
-        initialLat={initialLat}
-        initialLong={initialLong}
-        zoom={initialZoomLevel}     // site (Leaflet-scale) zoom; DeckMap converts it
-        allPoints={points}
-        isPlaying={playbackSpeed !== 0}
-        // showAllLines               // draw every drifter's track in the background
-        controls={
-          <div className={theme === "dark" ? "" : "dark"}>
-            <div className="flex flex-col gap-2 border bg-background p-4 pb-6">
-              <div className="typography">
-                <Skeleton loading={isLoading}>
-                  <h3>Time Slider: {times[sliderValue]}</h3>
-                </Skeleton>
-              </div>
-              <TimeControls
-                isLoading={isLoading}
-                value={sliderValue}
-                onPlaybackChange={setPlaybackSpeed}
-                maxSliderValue={maxSliderValue}
-                onSliderChange={(v) => {
-                  setPlaybackSpeed(0)
-                  setSliderValue(v)
-                }}
-                playbackSpeed={playbackSpeed}
-              />
-            </div>
-          </div>
-        }
-      />
-      <div className="flex-1 gap-2">{children}</div>
-    </div>
-  )
-}
-
-export default FeatureName
+// app/interactive/drifters/<variant>/page.tsx
+<DrifterTracks
+  dataFilenames={{ tracks: "XX_tracks.json", times: "XX_times.json" }}
+  initialLat={48}
+  initialLong={-123}
+  initialZoomLevel={8}        // site (Leaflet-scale) zoom; DeckMap converts it
+  // speedMultiplier={4}      // faster playback (Puget Sound)
+  // showAllLines             // draw every drifter's track in the background
+>
+  <h3>About this visualization</h3>
+  <p>...</p>
+</DrifterTracks>
 ```
+
+A feature of a new kind gets its own `"use client"` component. `_tracks/DrifterTracks.tsx` is the template: it fetches with `useFetchData`, tracks the two loading phases, owns the slider value through `usePlayback`, and passes the map its controls:
+
+```tsx
+<ClientMapView
+  frame={sliderValue}
+  // ...
+  controls={
+    <MapPanel className="flex flex-col gap-2 p-4 pb-6">
+      <Skeleton loading={isLoading}>
+        <h3 className="text-lg font-semibold">Time Slider: {times[sliderValue]}</h3>
+      </Skeleton>
+      <TimeControls ... />
+    </MapPanel>
+  }
+/>
+```
+
+`MapPanel` (`components/map/map-panel.tsx`) gives the controls the map's inverted surface; `Skeleton`, `Slider`, `ToggleGroup` and `Select` come from `components/ui/` (see `styling-patterns.md`).
 
 `ClientMapView` is the `ssr: false` dynamic import of `components/map/deck/drifter-map.tsx`; its props are `DrifterMapProps`. A feature that needs a different map (like `app/interactive/drifters/_pathways/DrifterPathways.tsx` → `pathways-map.tsx`) declares its own `dynamic(() => import(...), { ssr: false, loading: ClientMapViewLoadingSkeleton })`.
 

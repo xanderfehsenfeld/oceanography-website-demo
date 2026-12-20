@@ -26,9 +26,9 @@ app/
         __tests__/
           forecastTime.test.ts
           trailIndex.test.ts
-      pugetsound/
+      _tracks/
         __tests__/
-          DriftersPugetSound.test.tsx
+          DrifterTracks.test.tsx
   __tests__/
     page.test.tsx
 components/
@@ -40,7 +40,7 @@ lib/
     ...
 ```
 
-Name test files after the source file: `fetchData.ts` → `fetchData.test.ts`, `DriftersPugetSound.tsx` → `DriftersPugetSound.test.tsx`.
+Name test files after the source file: `fetchData.ts` → `fetchData.test.ts`, `DrifterTracks.tsx` → `DrifterTracks.test.tsx`.
 
 ## MSW Pattern for HTTP Mocking
 
@@ -83,7 +83,7 @@ No test currently mocks deck.gl, and none renders a deck.gl canvas (jsdom has no
 - Feature component tests mock the data layer, not the map. The map is loaded through `next/dynamic` with `ssr: false`, so it is not part of the synchronous render that the test asserts on:
 
 ```ts
-// DriftersPugetSound.test.tsx
+// DrifterTracks.test.tsx
 vi.mock(import("@/app/interactive/fetchData"), () => ({
   fetchPoints: vi.fn(),
   fetchTimes: vi.fn(),
@@ -189,10 +189,7 @@ These stories need WebGL and fetch the real terrain and basemap tiles over the n
 
 ### CSS in Stories
 
-`styles/globals.css` is imported globally in `.storybook/preview.tsx`. Import other CSS directly in the story file when needed:
-```ts
-import "@radix-ui/themes/styles.css" // as MapView.stories.tsx does
-```
+`styles/globals.css` is imported globally in `.storybook/preview.tsx`, and components are styled from its tokens, so stories need no CSS imports of their own.
 
 ### Global Decorator
 
