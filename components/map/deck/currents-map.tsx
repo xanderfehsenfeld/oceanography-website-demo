@@ -2,7 +2,6 @@
 
 import { ReactNode, useMemo, useState } from "react"
 import type { PickingInfo } from "@deck.gl/core"
-import { MaskExtension } from "@deck.gl/extensions"
 import { LineLayer } from "@deck.gl/layers"
 
 import type { ColorScale } from "@/lib/ocean/colormap"
@@ -15,7 +14,6 @@ import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
 import { fieldLayer } from "./field-layer"
 import type { MapCamera, MapPosition } from "./field-map"
 import { ParticleLayer, type ParticleStats } from "./particle-layer"
-import { waterMaskLayer } from "./water-mask"
 
 export interface CurrentsBackdrop {
   /** speed at each cell, in the scale's units */
@@ -57,8 +55,6 @@ export interface CurrentsMapProps {
   controls: ReactNode
 }
 
-const WATER_MASK_ID = "currents-water-mask"
-const maskedByWater = [new MaskExtension()]
 /** Distance between arrows, in pixels, at a whole-number zoom */
 const ARROW_SPACING_PX = 26
 
@@ -68,7 +64,7 @@ const positionOf = (info: PickingInfo): MapPosition | null =>
 /**
  * The deck.gl map with surface currents on it: particles that drift with
  * the flow, or fixed arrows, optionally over the speed as a coloured field.
- * Everything is clipped to the basemap's water.
+ * It is all given to DeckMap as data, which clips it to the basemap's water.
  */
 function CurrentsMap({
   initialLat,
@@ -132,7 +128,10 @@ function CurrentsMap({
       zoom={zoom}
       initialPitch={0}
       fullscreenScale={false}
-      cursor="crosshair"
+      // the particles (or the field under them) are what the water shows
+      bathymetry="off"
+      // moving lines over lettering in the water's own tone hide it
+      placeLabels={false}
       onHover={(info) => onHover(positionOf(info))}
       onPointerLeave={() => onHover(null)}
       onViewportChange={(viewport) => {
@@ -164,15 +163,8 @@ function CurrentsMap({
         )
       }}
       layers={() => [
-        // Only drawn where the basemap has water, so nothing is painted
-        // over land and the coastline is the basemap's own
-        grid &&
-          waterMaskLayer(WATER_MASK_ID, [
-            grid.bounds.west,
-            grid.bounds.south,
-            grid.bounds.east,
-            grid.bounds.north,
-          ]),
+        // DeckMap draws these only where the basemap has water, so nothing
+        // is painted over land and the coastline is the basemap's own
         grid &&
           backdrop &&
           fieldLayer({
@@ -183,8 +175,6 @@ function CurrentsMap({
             blend,
             scale: backdrop.scale,
             opacity: 0.8,
-            extensions: maskedByWater,
-            maskId: WATER_MASK_ID,
             parameters: SEA_LEVEL_OVERLAY,
           } as never),
         grid &&
@@ -200,8 +190,6 @@ function CurrentsMap({
             areaPerParticle: sparse ? 130 : 90,
             maxParticles: sparse ? 20000 : 60000,
             onStats: onParticleStats,
-            extensions: maskedByWater,
-            maskId: WATER_MASK_ID,
             // Tested against the terrain's depth, so in the 3D view hills
             // in front of the water hide it
             parameters: SEA_LEVEL_OVERLAY,
@@ -212,8 +200,6 @@ function CurrentsMap({
             data: arrowData,
             getWidth: 1.6,
             widthUnits: "pixels",
-            extensions: maskedByWater,
-            maskId: WATER_MASK_ID,
             parameters: SEA_LEVEL_OVERLAY,
           } as never),
       ]}

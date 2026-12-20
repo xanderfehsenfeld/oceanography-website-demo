@@ -92,7 +92,7 @@ export default function SectionMap({
       initialPitch={0}
       fullscreenScale={false}
       heightClassName={HEIGHT_CLASSES}
-      cursor={near ? "pointer" : "grab"}
+      hoverTarget={near ? "clickable" : "none"}
       onHover={(info) => {
         const under = sectionUnder(info)
         setNear(under?.id ?? null)
@@ -115,7 +115,9 @@ export default function SectionMap({
           zoom: toSiteZoom(viewport.zoom),
         })
       }
-      layers={({ isDark }) => {
+      // The lines are the page's furniture, not data: they cross land (the
+      // casing keeps them readable there), so they are not clipped to water
+      overlayLayers={({ isDark }) => {
         const accent = rgb(PIN_COLORS[isDark ? "dark" : "light"][1])
         const ink: Color = isDark ? [239, 239, 239] : [25, 25, 25]
         const paper: Color = isDark ? [20, 20, 20] : [255, 255, 255]
