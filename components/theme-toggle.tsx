@@ -7,10 +7,12 @@ import { RxMoon, RxSun } from "react-icons/rx"
 import { Button } from "@/components/ui/button"
 
 export function ModeToggle() {
-  const { theme, setTheme } = useTheme()
+  // `resolvedTheme`, not `theme`: the latter stays "system" until a choice
+  // is made, so on a dark system the first click would ask for dark again
+  const { resolvedTheme, setTheme } = useTheme()
 
   const toggleTheme = () => {
-    setTheme(theme === "dark" ? "light" : "dark")
+    setTheme(resolvedTheme === "dark" ? "light" : "dark")
   }
 
   return (
