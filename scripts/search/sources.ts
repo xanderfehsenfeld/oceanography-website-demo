@@ -141,11 +141,10 @@ const isOuterCoast = (lat: number, lng: number) => lat < 47.3 && lng < -123.6
 
 /**
  * Named water bodies from `public/data/places.json`, the GeoJSON
- * FeatureCollection the map-layers spec defines. The file does not exist yet,
- * so this returns nothing until it does; no other change is needed then.
+ * FeatureCollection built by `scripts/places/build-places.ts`.
  *
- * The links carry `lat`, `lng` and `zoom`. The drifter maps do not read
- * those yet (camera-in-URL is part of the map work).
+ * The links carry `lat`, `lng` and `zoom` (the site's zoom scale), which
+ * every map reads for its opening view (`linkedView` in deck-map.tsx).
  */
 export async function placeRecords(): Promise<SearchRecord[]> {
   if (!existsSync(placesFile)) return []
