@@ -303,15 +303,12 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
 
   // ------------------------------------------------------------- panels
 
-  // Which line: a card on the map, where the lines are
+  // Which line: on the map, where the lines are. The map draws the card
+  // (it is a land panel: see SectionMap)
   const chooser = useMemo(
     () => (
       // As wide as the longest line's name, so not the fixed-width MapLegend
-      <div
-        className="map-surface max-w-full rounded border px-2.5 py-1.5 shadow"
-        data-testid="section-chooser"
-        onPointerMove={(e) => e.stopPropagation()}
-      >
+      <div className="max-w-full" data-testid="section-chooser">
         <div className="mb-1 text-xs font-semibold">Section line</div>
         <div className="flex">
           <Select

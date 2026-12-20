@@ -1,59 +1,41 @@
-"use client"
+"use client";
 
-import {
-  ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
-import { hold } from "@/lib/ocean/held"
-import { useTheme } from "next-themes"
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTheme } from "next-themes";
 
-import {
-  colorFor,
-  divergingBlueRed,
-  makeColorScale,
-  sequential,
-} from "@/lib/ocean/colormap"
-import { decodeTable } from "@/lib/ocean/encoding"
-import { fetchSstAnomalyYear } from "@/lib/ocean/fetchers"
-import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture"
-import {
-  cellIndex,
-  formatLatLng,
-  nearestDataCell,
-  type Cell,
-  type OceanGrid,
-} from "@/lib/ocean/grid"
-import type { SstAnomalyManifest } from "@/lib/ocean/types"
-import {
-  mapCamera,
-  numberLists,
-  oneOf,
-  text,
-  useUrlState,
-} from "@/lib/url-state"
-import { Skeleton } from "@/components/ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import ColorLegend from "@/components/charts/color-legend"
-import MonthMatrix from "@/components/charts/month-matrix"
-import TimeSeriesChart from "@/components/charts/time-series-chart"
-import TimelineStrip from "@/components/charts/timeline-strip"
-import ClientFieldMap from "@/components/map/client-field-map"
-import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 
-import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout"
-import MapLegend from "../_shared/MapLegend"
-import PinList from "../_shared/PinList"
-import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins"
-import TimeDock from "../_shared/TimeDock"
-import { useMonthClock } from "../_shared/useMonthClock"
-import { monthLabel, signed, useOcean } from "../_shared/useOcean"
-import { useReducedMotion } from "../_shared/useReducedMotion"
-import { useYearFiles } from "../_shared/useYearFiles"
-import { monthIndex, monthKey } from "../hypoxia/months"
+
+import { colorFor, divergingBlueRed, makeColorScale, sequential } from "@/lib/ocean/colormap";
+import { decodeTable } from "@/lib/ocean/encoding";
+import { fetchSstAnomalyYear } from "@/lib/ocean/fetchers";
+import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture";
+import { cellIndex, formatLatLng, nearestDataCell, type Cell, type OceanGrid } from "@/lib/ocean/grid";
+import { hold } from "@/lib/ocean/held";
+import type { SstAnomalyManifest } from "@/lib/ocean/types";
+import { mapCamera, numberLists, oneOf, text, useUrlState } from "@/lib/url-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import ColorLegend from "@/components/charts/color-legend";
+import MonthMatrix from "@/components/charts/month-matrix";
+import TimeSeriesChart from "@/components/charts/time-series-chart";
+import TimelineStrip from "@/components/charts/timeline-strip";
+import ClientFieldMap from "@/components/map/client-field-map";
+import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view";
+import type { LandPanel } from "@/components/map/deck/land/land-overlay";
+
+
+
+import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout";
+import MapLegend from "../_shared/MapLegend";
+import PinList from "../_shared/PinList";
+import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins";
+import TimeDock from "../_shared/TimeDock";
+import { useMonthClock } from "../_shared/useMonthClock";
+import { monthLabel, signed, useOcean } from "../_shared/useOcean";
+import { useReducedMotion } from "../_shared/useReducedMotion";
+import { useYearFiles } from "../_shared/useYearFiles";
+import { monthIndex, monthKey } from "../hypoxia/months";
+
 
 const VIEWS = ["anomaly", "temperature"] as const
 type View = (typeof VIEWS)[number]
@@ -104,8 +86,9 @@ export default function HeatwaveExplorer({
     "ocean",
     "grid",
   ])
-  const { data: manifest, error: manifestError } =
-    useOcean<SstAnomalyManifest>(["ocean", "sst-manifest"])
+  const { data: manifest, error: manifestError } = useOcean<SstAnomalyManifest>(
+    ["ocean", "sst-manifest"]
+  )
   const { data: climatology, error: climatologyError } = useOcean<Uint8Array>([
     "ocean",
     "sst-climatology",
@@ -167,8 +150,7 @@ export default function HeatwaveExplorer({
       const from = (m % 12) * cells
       const out = new Float32Array(cells)
       if (view === "anomaly") {
-        for (let i = 0; i < cells; i++)
-          out[i] = tables.anomaly[file[from + i]]
+        for (let i = 0; i < cells; i++) out[i] = tables.anomaly[file[from + i]]
       } else {
         for (let i = 0; i < cells; i++)
           out[i] =
@@ -408,56 +390,158 @@ export default function HeatwaveExplorer({
         <>No ocean data here</>
       ),
     }
-  }, [hover, hoverAnomaly, hoverTemperature, hoverNormal, startYear, shownMonth])
+  }, [
+    hover,
+    hoverAnomaly,
+    hoverTemperature,
+    hoverNormal,
+    startYear,
+    shownMonth,
+  ])
+
+  // On the map's land when it has room for them, at these places in the
+  // panel beside the map when it has not
+  const [regionsHome, setRegionsHome] = useState<HTMLElement | null>(null)
+  const regionSummary = useMemo(
+    () => (
+      <div>
+        <h3 className="text-lg font-semibold in-data-[placement=land]:text-xs">
+          Warmer or cooler than usual in {monthLabel(startYear, shownMonth)}
+        </h3>
+        {regionSeries && grid ? (
+          <table
+            className="mt-2 w-full text-sm in-data-[placement=land]:mt-1 in-data-[placement=land]:text-xs"
+            data-testid="region-summary"
+          >
+            <tbody>
+              {grid.regions.map((r) => {
+                const series = regionSeries[r.id]
+                const anomaly = series?.anomaly[shownMonth]
+                if (anomaly === undefined || anomaly === null) return null
+                return (
+                  <tr key={r.id} className="border-b last:border-0">
+                    <th scope="row" className="py-1 pr-2 text-left font-normal">
+                      {r.label}
+                    </th>
+                    <td className="py-1 pr-2 text-right whitespace-nowrap tabular-nums">
+                      <span
+                        aria-hidden
+                        className="mr-1.5 inline-block h-3 w-3 rounded-[2px] align-[-1px]"
+                        style={{ background: colorFor(anomalyScale, anomaly) }}
+                      />
+                      <strong>{fmtAnomaly(anomaly)}</strong>
+                    </td>
+                    <td className="py-1 text-right whitespace-nowrap tabular-nums">
+                      {fmtTemp(series.temperature[shownMonth])}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <p className="mt-2 text-sm">
+            {missing ? "No regional data." : "Loading regional averages…"}
+          </p>
+        )}
+        <p className="mt-1 text-xs text-[#666666] in-data-[placement=land]:hidden dark:text-[#9c9c9c]">
+          The average anomaly and temperature of each area. The line in the time
+          strip on the map is the {STRIP_REGION_NAME}.
+        </p>
+      </div>
+    ),
+    // the panel's own list: what any part of it shows
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      regionSeries,
+      stripSeries,
+      grid,
+      anomalyScale,
+      startYear,
+      shownMonth,
+      missing,
+      manifest,
+      view,
+      times,
+      pins,
+      pinSeries,
+      focusedPin,
+      allLoaded,
+      remove,
+      goTo,
+    ]
+  )
+  const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
+  const pinChart = useMemo(
+    () =>
+      pins.length > 0 && (
+        <div>
+          <p className="mb-1 text-sm font-medium in-data-[placement=land]:text-xs">
+            {view === "anomaly"
+              ? "Temperature anomaly at the pins, °C"
+              : "Surface temperature at the pins, °C"}
+            {!allLoaded && " (loading…)"}
+          </p>
+          <TimeSeriesChart
+            times={times}
+            series={[
+              ...(stripSeries
+                ? [
+                    {
+                      id: "area",
+                      label: "Whole map average",
+                      color: "var(--area-line)",
+                      values: stripSeries[view],
+                      dashed: true,
+                      width: 1.25,
+                    },
+                  ]
+                : []),
+              ...pinSeries.map((s) => ({
+                id: `pin-${s.pin.id}`,
+                label: `Pin ${s.pin.slot + 1}`,
+                color: `var(--pin-${s.pin.slot})`,
+                values: s[view],
+              })),
+            ]}
+            selectedIndex={shownMonth}
+            onSelectIndex={goTo}
+            formatValue={
+              view === "anomaly" ? (v) => signed(v) : (v) => v.toFixed(1)
+            }
+            formatTime={formatMonthTime}
+            baseline={view === "anomaly" ? 0 : undefined}
+            label={`${view === "anomaly" ? "Temperature anomaly" : "Temperature"} at the pinned points by month, °C`}
+            csvName={`sst-${view}-at-pins`}
+          />
+        </div>
+      ),
+    // the panel's own list: what any part of it shows
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      regionSeries,
+      stripSeries,
+      grid,
+      anomalyScale,
+      startYear,
+      shownMonth,
+      missing,
+      manifest,
+      view,
+      times,
+      pins,
+      pinSeries,
+      focusedPin,
+      allLoaded,
+      remove,
+      goTo,
+    ]
+  )
 
   const panel = useMemo(
     () => (
       <section className="not-prose space-y-4" aria-label="Investigate">
-        <div>
-          <h3 className="text-lg font-semibold">
-            Warmer or cooler than usual in {monthLabel(startYear, shownMonth)}
-          </h3>
-          {regionSeries && grid ? (
-            <table className="mt-2 w-full text-sm" data-testid="region-summary">
-              <tbody>
-                {grid.regions.map((r) => {
-                  const series = regionSeries[r.id]
-                  const anomaly = series?.anomaly[shownMonth]
-                  if (anomaly === undefined || anomaly === null) return null
-                  return (
-                    <tr key={r.id} className="border-b last:border-0">
-                      <th
-                        scope="row"
-                        className="py-1 pr-2 text-left font-normal"
-                      >
-                        {r.label}
-                      </th>
-                      <td className="py-1 pr-2 text-right whitespace-nowrap tabular-nums">
-                        <span
-                          aria-hidden
-                          className="mr-1.5 inline-block h-3 w-3 rounded-[2px] align-[-1px]"
-                          style={{ background: colorFor(anomalyScale, anomaly) }}
-                        />
-                        <strong>{fmtAnomaly(anomaly)}</strong>
-                      </td>
-                      <td className="py-1 text-right whitespace-nowrap tabular-nums">
-                        {fmtTemp(series.temperature[shownMonth])}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          ) : (
-            <p className="mt-2 text-sm">
-              {missing ? "No regional data." : "Loading regional averages…"}
-            </p>
-          )}
-          <p className="mt-1 text-xs text-[#666666] dark:text-[#9c9c9c]">
-            The average anomaly and temperature of each area. The line in the
-            time strip on the map is the {STRIP_REGION_NAME}.
-          </p>
-        </div>
+        <div ref={setRegionsHome} />
 
         <div>
           <div className="mb-1 flex flex-wrap items-center gap-2 text-sm">
@@ -499,68 +583,45 @@ export default function HeatwaveExplorer({
         </div>
 
         <PinList pins={pins} onRemove={remove} />
-        {pins.length > 0 && (
-          <div>
-            <p className="mb-1 text-sm font-medium">
-              {view === "anomaly"
-                ? "Temperature anomaly at the pins, °C"
-                : "Surface temperature at the pins, °C"}
-              {!allLoaded && " (loading…)"}
-            </p>
-            <TimeSeriesChart
-              times={times}
-              series={[
-                ...(stripSeries
-                  ? [
-                      {
-                        id: "area",
-                        label: "Whole map average",
-                        color: "var(--area-line)",
-                        values: stripSeries[view],
-                        dashed: true,
-                        width: 1.25,
-                      },
-                    ]
-                  : []),
-                ...pinSeries.map((s) => ({
-                  id: `pin-${s.pin.id}`,
-                  label: `Pin ${s.pin.slot + 1}`,
-                  color: `var(--pin-${s.pin.slot})`,
-                  values: s[view],
-                })),
-              ]}
-              selectedIndex={shownMonth}
-              onSelectIndex={goTo}
-              formatValue={
-                view === "anomaly" ? (v) => signed(v) : (v) => v.toFixed(1)
-              }
-              formatTime={formatMonthTime}
-              baseline={view === "anomaly" ? 0 : undefined}
-              label={`${view === "anomaly" ? "Temperature anomaly" : "Temperature"} at the pinned points by month, °C`}
-              csvName={`sst-${view}-at-pins`}
-            />
-          </div>
-        )}
+        <div ref={setChartHome} />
       </section>
     ),
     [
-      regionSeries,
       stripSeries,
-      grid,
       anomalyScale,
       startYear,
       shownMonth,
       missing,
       manifest,
-      view,
-      times,
       pins,
-      pinSeries,
       focusedPin,
-      allLoaded,
       remove,
       goTo,
     ]
+  )
+
+  const landPanels = useMemo<LandPanel[]>(
+    () => [
+      {
+        id: "regionSummary",
+        content: regionSummary,
+        home: regionsHome,
+        size: { width: 246, height: 190 },
+        narrow: 204,
+      },
+      ...(pinChart
+        ? [
+            {
+              id: "pinChart",
+              content: pinChart,
+              home: chartHome,
+              size: { width: 300, height: 290 },
+              narrow: 246,
+            },
+          ]
+        : []),
+    ],
+    [regionSummary, regionsHome, pinChart, chartHome]
   )
 
   const mapPins = useMemo(
@@ -633,6 +694,7 @@ export default function HeatwaveExplorer({
                 record({ camera: moved ? [lat, lng, zoom] : null })
               }}
               legend={legend}
+              landPanels={landPanels}
               readout={readout}
               controls={controls}
             />

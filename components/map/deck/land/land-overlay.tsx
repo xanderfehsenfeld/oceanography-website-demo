@@ -14,7 +14,7 @@ import { createPortal } from "react-dom"
 
 import { cn } from "@/lib/utils"
 
-import { beyondTiles, isSea, waterFeaturesIn } from "../water-mask"
+import { beyondTiles, holdsData, waterFeaturesIn } from "../water-mask"
 import { InLandPanelCard } from "./in-card"
 import {
   buildGrid,
@@ -105,6 +105,8 @@ const variantsOf = (hasNarrow: boolean): Variant[] =>
 interface Layout {
   /** The view the spots were found for */
   view: string
+  /** The map's size then: on a map of another size the panels start afresh */
+  size: string
   spots: Map<string, Spot | null>
   /** Kept only for the debug view (`?landdebug` in the address) */
   grid?: LandGrid
@@ -231,6 +233,7 @@ export default function LandOverlay({
   const place = useEffectEvent(async (isStale: () => boolean) => {
     const element = container.current
     if (!element || !size.width || !size.height) return
+    const frameSize = `${size.width}x${size.height}`
     const viewport = new WebMercatorViewport({ ...viewState, ...size })
     const bounds = viewport.getBounds()
     let shapes: WaterShape[]
@@ -239,10 +242,10 @@ export default function LandOverlay({
       const tilted = (viewState.pitch ?? 0) > 20
       shapes = (
         await waterFeaturesIn(bounds, viewState.zoom - (tilted ? 1 : 0))
-      ).filter(isSea)
+      ).filter(holdsData)
     } catch {
       // No coastline, no land to speak of: the panels stay at home
-      if (!isStale()) setLayout({ view, spots: NO_SPOTS })
+      if (!isStale()) setLayout({ view, size: frameSize, spots: NO_SPOTS })
       return
     }
     if (isStale()) return
@@ -288,7 +291,7 @@ export default function LandOverlay({
       )
     }
     if (!water) {
-      setLayout({ view, spots: NO_SPOTS })
+      setLayout({ view, size: frameSize, spots: NO_SPOTS })
       return
     }
 
@@ -307,12 +310,18 @@ export default function LandOverlay({
     )
     const grid = buildGrid({ ...size, water, blocked })
     setLayout((before) => {
-      const spots = placePanels(grid, requests, before?.spots)
+      const spots = placePanels(
+        grid,
+        requests,
+        // Where the panels were only matters on the same map: one that has
+        // grown (fullscreen) or shrunk lays them out again from the corner
+        before?.size === frameSize ? before.spots : undefined
+      )
       if (debug)
         console.info(
           `land panels placed in ${(performance.now() - started).toFixed(0)} ms`
         )
-      return { view, spots, grid: debug ? grid : undefined }
+      return { view, size: frameSize, spots, grid: debug ? grid : undefined }
     })
   })
 

@@ -1,42 +1,35 @@
-"use client"
+"use client";
 
-import { hold } from "@/lib/ocean/held"
-import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useTheme } from "next-themes"
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTheme } from "next-themes";
 
-import { makeColorScale, sequential } from "@/lib/ocean/colormap"
-import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture"
-import {
-  cellIndex,
-  cellsInBox,
-  formatLatLng,
-  nearestDataCell,
-  type Cell,
-  type OceanGrid,
-} from "@/lib/ocean/grid"
-import type { Box, SurfaceManifest } from "@/lib/ocean/types"
-import { Skeleton } from "@/components/ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import ColorLegend from "@/components/charts/color-legend"
-import TimeSeriesChart, {
-  type ChartSeries,
-} from "@/components/charts/time-series-chart"
-import TimelineStrip from "@/components/charts/timeline-strip"
-import ClientFieldMap from "@/components/map/client-field-map"
 
-import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout"
-import MapLegend from "../_shared/MapLegend"
-import PinList from "../_shared/PinList"
-import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins"
-import TimeDock from "../_shared/TimeDock"
-import { useOcean } from "../_shared/useOcean"
-import { useReducedMotion } from "../_shared/useReducedMotion"
-import { useSurfacePlayback } from "./useSurfacePlayback"
-import {
-  SURFACE_VARIABLES,
-  variableById,
-  type SurfaceVariable,
-} from "./variables"
+
+import { makeColorScale, sequential } from "@/lib/ocean/colormap";
+import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture";
+import { cellIndex, cellsInBox, formatLatLng, nearestDataCell, type Cell, type OceanGrid } from "@/lib/ocean/grid";
+import { hold } from "@/lib/ocean/held";
+import type { Box, SurfaceManifest } from "@/lib/ocean/types";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import ColorLegend from "@/components/charts/color-legend";
+import TimeSeriesChart, { type ChartSeries } from "@/components/charts/time-series-chart";
+import TimelineStrip from "@/components/charts/timeline-strip";
+import ClientFieldMap from "@/components/map/client-field-map";
+import type { LandPanel } from "@/components/map/deck/land/land-overlay";
+
+
+
+import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout";
+import MapLegend from "../_shared/MapLegend";
+import PinList from "../_shared/PinList";
+import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins";
+import TimeDock from "../_shared/TimeDock";
+import { useOcean } from "../_shared/useOcean";
+import { useReducedMotion } from "../_shared/useReducedMotion";
+import { useSurfacePlayback } from "./useSurfacePlayback";
+import { SURFACE_VARIABLES, variableById, type SurfaceVariable } from "./variables";
+
 
 const DAY_MS = 864e5
 /** Opens on a summer day in the Blob years, with the Columbia plume and upwelling visible. */
@@ -308,9 +301,7 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
           }}
         />
       }
-      status={
-        error ? "Couldn't load this day" : isLoading ? "Loading…" : null
-      }
+      status={error ? "Couldn't load this day" : isLoading ? "Loading…" : null}
       playing={playing}
       onTogglePlay={() => setPlaying((p) => !p)}
       onStep={(d) => step(d)}
@@ -333,55 +324,74 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
     </TimeDock>
   )
 
+  // On the map's land when it has room for them, at these places in the
+  // panel beside the map when it has not
+  const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
+  const pinChart = pins.length > 0 && (
+    <div>
+      <div className="mb-1 flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium">
+          Daily {variable.label.toLowerCase()} ({variable.units})
+          {pinsLoading && " · loading pins…"}
+        </span>
+        <ToggleGroup
+          className="ml-auto"
+          value={chartWindow}
+          onValueChange={(v) => setChartWindow(v as Window)}
+          aria-label="Chart time span"
+        >
+          <ToggleGroupItem value="season">3 months</ToggleGroupItem>
+          <ToggleGroupItem value="year">Year</ToggleGroupItem>
+          <ToggleGroupItem value="all">2013–2024</ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+      <Skeleton loading={!manifest}>
+        <TimeSeriesChart
+          times={times}
+          series={chartSeries}
+          range={chartRange}
+          selectedIndex={day}
+          onSelectIndex={(i) => {
+            setPlaying(false)
+            setDayClamped(i)
+          }}
+          formatValue={(x) => x.toFixed(Math.min(variable.digits, 1))}
+          formatTime={longDate}
+          height={220}
+          label={`Daily ${variable.label.toLowerCase()} in ${variable.units}`}
+          csvName={`surface-${variableId}-daily`}
+        />
+      </Skeleton>
+      <p className="mt-1 text-xs text-[#666666] in-data-[placement=land]:hidden dark:text-[#9c9c9c]">
+        Dashed: the {region?.label ?? "area"} average, also the line in the
+        strip on the map. Pin values are averages over the block of 8 × 8 model
+        cells around the pin (about 4 km across in Puget Sound, larger
+        offshore); the map shows every cell.
+      </p>
+    </div>
+  )
+
   const panel = (
     <section className="not-prose space-y-3" aria-label="Investigate">
       <h3 className="text-lg font-semibold">Compare places</h3>
       <PinList pins={pins} onRemove={remove} />
-      {pins.length > 0 && (
-        <div>
-          <div className="mb-1 flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-medium">
-              Daily {variable.label.toLowerCase()} ({variable.units})
-              {pinsLoading && " · loading pins…"}
-            </span>
-            <ToggleGroup
-              className="ml-auto"
-              value={chartWindow}
-              onValueChange={(v) => setChartWindow(v as Window)}
-              aria-label="Chart time span"
-            >
-              <ToggleGroupItem value="season">3 months</ToggleGroupItem>
-              <ToggleGroupItem value="year">Year</ToggleGroupItem>
-              <ToggleGroupItem value="all">2013–2024</ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-          <Skeleton loading={!manifest}>
-            <TimeSeriesChart
-              times={times}
-              series={chartSeries}
-              range={chartRange}
-              selectedIndex={day}
-              onSelectIndex={(i) => {
-                setPlaying(false)
-                setDayClamped(i)
-              }}
-              formatValue={(x) => x.toFixed(Math.min(variable.digits, 1))}
-              formatTime={longDate}
-              height={220}
-              label={`Daily ${variable.label.toLowerCase()} in ${variable.units}`}
-              csvName={`surface-${variableId}-daily`}
-            />
-          </Skeleton>
-          <p className="mt-1 text-xs text-[#666666] dark:text-[#9c9c9c]">
-            Dashed: the {region?.label ?? "area"} average, also the line in
-            the strip on the map. Pin values are averages over the block of 8
-            × 8 model cells around the pin (about 4 km across in Puget Sound,
-            larger offshore); the map shows every cell.
-          </p>
-        </div>
-      )}
+      <div ref={setChartHome} />
     </section>
   )
+
+  const landPanels: LandPanel[] = [
+    ...(pinChart
+      ? [
+          {
+            id: "pinChart",
+            content: pinChart,
+            home: chartHome,
+            size: { width: 300, height: 360 },
+            narrow: 246,
+          },
+        ]
+      : []),
+  ]
 
   return (
     <ExplorerLayout
@@ -418,6 +428,7 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
             viewRef.current = view
           }}
           legend={legend}
+          landPanels={landPanels}
           readout={
             hover && hoverKnown
               ? {

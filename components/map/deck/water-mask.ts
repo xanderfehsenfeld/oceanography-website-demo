@@ -84,6 +84,15 @@ export interface WaterFeature {
 export const isSea = (feature: WaterFeature) =>
   feature.properties.class === "ocean"
 
+/**
+ * Water the model has values in, so nothing may be put over it: the sea
+ * and the rivers (the model runs up the Columbia and the Fraser, which the
+ * basemap classes as rivers). Lakes and ponds are not in the model.
+ */
+const NO_DATA_WATER = new Set(["lake", "pond", "swimming_pool"])
+export const holdsData = (feature: WaterFeature) =>
+  !NO_DATA_WATER.has(feature.properties.class ?? "")
+
 // Both masks draw the same tiles, so they are fetched and parsed once.
 // (Not cancelled when one mask stops waiting: the other usually still is,
 // and a tile is a few kilobytes.)
