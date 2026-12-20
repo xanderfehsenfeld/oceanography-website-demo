@@ -1,15 +1,8 @@
 import { FaFastForward, FaPause, FaPlay } from "react-icons/fa"
 
-import "./time-controls.css"
+import { SegmentedControl, Skeleton } from "@radix-ui/themes"
 
-import {
-  Button,
-  Popover,
-  SegmentedControl,
-  Skeleton,
-  Slider,
-  Tooltip,
-} from "@radix-ui/themes"
+import { Slider } from "@/components/ui/slider"
 
 const TimeControls = ({
   onPlaybackChange,
@@ -76,16 +69,11 @@ const TimeControls = ({
       </Skeleton>
       <Skeleton loading={isLoading}>
         <Slider
-          size={"3"}
-          className="cursor-grab"
-          onValueChange={(v) => {
-            const value = v[0]
-            onSliderChange(value)
-          }}
+          onValueChange={([v]) => onSliderChange(v)}
           value={[value]}
           min={0}
           max={maxSliderValue}
-          id="myRange"
+          thumbs={[{ "aria-label": "Time" }]}
         />
       </Skeleton>
     </div>

@@ -35,6 +35,8 @@
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
   --radius: 0.625rem;
+  /* The one blue of the controls (slider fill, focus), same in both themes */
+  --control-accent: oklch(0.544 0.191 267);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -129,6 +131,7 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-control-accent: var(--control-accent);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -418,10 +421,6 @@ article.typography section a {
   cursor: pointer;
 }
 
-.rt-SliderThumb {
-  cursor: grab;
-}
-
-.rt-SliderRoot, .rt-SegmentedControlRoot {
+.rt-SegmentedControlRoot {
   background-color: var(--background);
 }

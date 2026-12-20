@@ -1,17 +1,10 @@
 "use client"
 
-import {
-  ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import { ReactNode, useCallback, useMemo, useState } from "react"
 import dynamic from "next/dynamic"
-import { Skeleton, Slider } from "@radix-ui/themes"
+import { Skeleton } from "@radix-ui/themes"
 
+import { Slider } from "@/components/ui/slider"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { MapTextBoxPlacement } from "@/components/map/deck/map-text-box"
 import { MapPanel } from "@/components/map/map-panel"
@@ -34,63 +27,6 @@ const DEFAULT_DURATION_HOURS = 24
 
 /** "Dec 17, 2026, 4:00 PM" -> "Dec 17, 4:00 PM" */
 const withoutYear = (label = "") => label.replace(/,\s*\d{4},/, ",")
-
-/**
- * One slider with two handles: drift start and drift end, in whole hours.
- *
- * Radix Themes' Slider doesn't forward props to its thumbs (the elements with
- * role="slider"), and Radix labels a two-thumb slider "Minimum"/"Maximum",
- * re-applying aria-label on every render. aria-labelledby takes precedence
- * over aria-label and Radix leaves it alone, so point each thumb at a hidden
- * label instead.
- */
-function DriftRangeSlider({
-  value,
-  max,
-  startLabel,
-  endLabel,
-  onChange,
-}: {
-  value: [number, number]
-  max: number
-  startLabel: string
-  endLabel: string
-  onChange: (value: [number, number]) => void
-}) {
-  const id = useId()
-  const rootRef = useRef<HTMLSpanElement>(null)
-
-  useEffect(() => {
-    const thumbs = rootRef.current?.querySelectorAll('[role="slider"]') ?? []
-    const valueTexts = [startLabel, endLabel]
-    thumbs.forEach((thumb, i) => {
-      thumb.setAttribute("aria-labelledby", `${id}-${i}`)
-      thumb.setAttribute("aria-valuetext", valueTexts[i])
-    })
-  })
-
-  return (
-    <>
-      <span id={`${id}-0`} className="sr-only">
-        Drift start
-      </span>
-      <span id={`${id}-1`} className="sr-only">
-        Drift end
-      </span>
-      <Slider
-        ref={rootRef}
-        size="1"
-        className="cursor-grab"
-        value={value}
-        min={0}
-        max={max}
-        step={1}
-        minStepsBetweenThumbs={1}
-        onValueChange={([start, end]) => onChange([start, end])}
-      />
-    </>
-  )
-}
 
 function PathwaysStatus({
   selection,
@@ -225,12 +161,18 @@ export default function DrifterPathways({
               </div>
             </Skeleton>
             <Skeleton loading={isLoading}>
-              <DriftRangeSlider
+              {/* Two thumbs: drift start and drift end, in whole hours */}
+              <Slider
                 value={[startHours, endHours]}
+                min={0}
                 max={totalHours}
-                startLabel={startLabel}
-                endLabel={endLabel}
-                onChange={setRange}
+                step={1}
+                minStepsBetweenThumbs={1}
+                onValueChange={([start, end]) => setRange([start, end])}
+                thumbs={[
+                  { "aria-label": "Drift start", "aria-valuetext": startLabel },
+                  { "aria-label": "Drift end", "aria-valuetext": endLabel },
+                ]}
               />
             </Skeleton>
           </MapPanel>

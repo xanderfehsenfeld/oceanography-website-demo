@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react"
-import { SegmentedControl, Select, Skeleton, Slider } from "@radix-ui/themes"
+import { SegmentedControl, Select, Skeleton } from "@radix-ui/themes"
 import { useTheme } from "next-themes"
 import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 
@@ -23,6 +23,7 @@ import {
   type OceanGrid,
 } from "@/lib/ocean/grid"
 import type { Box, SurfaceManifest } from "@/lib/ocean/types"
+import { Slider } from "@/components/ui/slider"
 import ColorLegend from "@/components/charts/color-legend"
 import TimeSeriesChart, {
   type ChartSeries,
@@ -389,13 +390,12 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
                 {isoDate(start).slice(0, 4)}
               </span>
               <Slider
-                size="1"
                 className="flex-1"
                 min={0}
                 max={dayCount - 1}
                 step={1}
                 value={[day]}
-                aria-label="Day, across all years"
+                thumbs={[{ "aria-label": "Day, across all years" }]}
                 onValueChange={([v]) => {
                   setPlaying(false)
                   setDay(v)
