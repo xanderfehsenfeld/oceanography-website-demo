@@ -53,6 +53,10 @@ Because of this, do not use the `dark:` variant in a component that can sit on a
 
 Two tokens exist only for controls: `--control-accent` (the blue of the slider fill and of a highlighted option, the same in both themes) and `--control-selected` (the selected item of a segmented control).
 
+### The map is the page
+
+On a page with a map, the map takes most of the first screen and the controls on it stay small: a legend card top left, one row of time controls docked at the bottom, a read-out beside the pointer. Text, tables and charts go under the map, never beside it. The full rules are in `adding-new-features.md` ("The map comes first").
+
 ## Utility Patterns
 
 ### `cn()` helper

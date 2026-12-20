@@ -46,21 +46,41 @@ For a new drifter tracks page, use `DrifterTracks` from the page:
 </DrifterTracks>
 ```
 
-A feature of a new kind gets its own `"use client"` component. `_tracks/DrifterTracks.tsx` is the template: it fetches with `useFetchData`, tracks the two loading phases, owns the slider value through `usePlayback`, and passes the map its controls:
+A feature of a new kind gets its own `"use client"` component. `_tracks/DrifterTracks.tsx` is the template for drifters and `app/interactive/ocean/hypoxia/HypoxiaExplorer.tsx` for a gridded field: each fetches its data, owns the time shown, and hands the map its controls.
+
+#### The map comes first
+
+**On any page with a map, the map is the page.** It should be most of the first screen (well over half of it on a desktop window); everything else is there to serve it. Rules, decided 2026-12-20 after the first explorers shipped with more panel than map:
+
+- Lay the page out with `ExplorerLayout` (`app/interactive/ocean/_shared/ExplorerLayout.tsx`): the map across the full width of the content, then charts and tables (`panel`) and the explanation (`children`) under it. Never put text or charts beside the map. Give the map `heightClassName={EXPLORER_MAP_HEIGHT}` so it fills what is left of the window under the title.
+- The panel docked to the bottom of the map is **one row**: `TimeDock` (`_shared/TimeDock.tsx`) for anything with time (step back, play/pause, step forward, the time, the strip to drag). No headings, sentences, status prose or hover read-outs in it.
+- What the map shows (variable, threshold, anomaly or value) is chosen in the legend card at the top left (`_shared/MapLegend.tsx`), as a compact `ToggleGroup` next to the colour bar it changes.
+- What is under the pointer is shown beside the pointer (`readout` on `FieldMap` / `CurrentsMap`, or `MapReadout`), and nothing is shown over land.
+- **One time graph per page that doubles as a time control**: the strip in the dock. Do not add a chart below that repeats the strip's series. A chart below the map must show something the strip cannot (a matrix of months by years, a series at the reader's pins).
+- Prefer a small table of all regions for the time on the map over a region selector plus a chart. Add a selector only when the page has no point without it.
+- Anything with a play button **plays when the page opens**, unless the link names a time or the reader prefers reduced motion (`useMonthClock`'s `autoplay`, `_shared/useReducedMotion.ts`). Playback moves a fractional playhead every animation frame and blends between steps (`valuesNext` + `blend`); it never steps on a timer.
+- Values that belong to the sea floor (bottom oxygen) are drawn on it: `surface="sea-floor"` on `FieldMap`.
+- Choose the default camera for a wide map (about 1100 x 620 px on a 1440 x 900 window), so the data fills it.
 
 ```tsx
-<ClientMapView
-  frame={sliderValue}
-  // ...
-  controls={
-    <MapPanel className="flex flex-col gap-2 p-4 pb-6">
-      <Skeleton loading={isLoading}>
-        <h3 className="text-lg font-semibold">Time Slider: {times[sliderValue]}</h3>
-      </Skeleton>
-      <TimeControls ... />
-    </MapPanel>
+<ExplorerLayout
+  panel={panel /* tables, pin charts */}
+  map={
+    <ClientFieldMap
+      heightClassName={EXPLORER_MAP_HEIGHT}
+      legend={legend /* MapLegend: colour bar + the toggle that changes it */}
+      readout={readout /* beside the pointer */}
+      controls={
+        <TimeDock label={monthLabel} playing={playing} onTogglePlay={toggle} onStep={step} unit="month">
+          <TimelineStrip ... />
+        </TimeDock>
+      }
+      // ...
+    />
   }
-/>
+>
+  {children /* the explanation */}
+</ExplorerLayout>
 ```
 
 `MapPanel` (`components/map/map-panel.tsx`) gives the controls the map's control surface; `Skeleton`, `Slider`, `ToggleGroup` and `Select` come from `components/ui/` (see `styling-patterns.md`).

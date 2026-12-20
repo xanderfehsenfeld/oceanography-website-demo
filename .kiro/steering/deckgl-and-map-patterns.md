@@ -82,6 +82,13 @@ The ocean explorers: `FieldMap` (`field-map.tsx`; heatwaves, surface, hypoxia, b
 - In `deck-map.tsx` the layer uses `operation: "terrain+draw"`, `color` = the basemap `background` colour, `meshMaxError: 3`, `strategy: "no-overlap"`, `extent` = `MAX_BOUNDS`. It **must stay `pickable: true`** — otherwise draped-layer picking logs "Picked non-existent layer" on every hover.
 - Hillshading is a `LightingEffect` (ambient + one directional "sun"), with separate `LIGHTING.light` / `LIGHTING.dark` presets.
 
+### Relief close up, the sea floor, and fields on it
+
+- **Exaggeration fades with zoom.** The mesh is built at `TERRAIN_EXAGGERATION` (2) and drawn scaled by `reliefForZoom(zoom)`: 1 in a regional view, down to 0.5 (true height) from deck.gl zoom 12, in steps of 0.05. At 2x, ground cut by many small ravines (the Willapa Hills) looked like spikes or trees close up. The land mesh's normals are scaled to match in its vertex shader; do not rely on deck.gl's own handling of a non-uniform `getScale`, which turns normals the wrong way.
+- **The sea floor is meant to be seen** (`bathymetry.ts`): `WATER_TINT.on` lets most of the floor through (pale shallows, darker basins), and `FLOOR_SHADING_BOOST` steepens its slopes for shading only. `subtle` is the quieter variant.
+- **A field of bottom values is drawn on the floor.** `DeckMap`'s `floorField` (set by `FieldMap` with `surface="sea-floor"`) hands the field to the sea-floor `TerrainTilesLayer`, whose tiles (`FieldFloorMeshLayer`) colour themselves with the field layer's own shader code (`FIELD_GLSL`, `FieldTextures` in `field-layer.ts`) and shade it by the floor's slopes at part strength. The same field is also drawn flat underneath, without depth writes, so it shows where a floor tile is missing or loading; with the floor switched off (or a tile set without bathymetry) it is an ordinary flat field on the water.
+- **West of the tile set is sea.** The sea mask and the flat water reach far west of the tiles' bounds, so a wide map shows ocean there rather than uncut terrain.
+
 ## Basemap (`components/map/deck/basemap.ts`)
 
 - `basemapLayers(isDark, zoom)` returns two `MVTLayer`s reading the OpenMapTiles TileJSON at `https://xanderfehsenfeld.github.io/openmap-tiles-demo/metadata.json` (tile zoom 6–13):
