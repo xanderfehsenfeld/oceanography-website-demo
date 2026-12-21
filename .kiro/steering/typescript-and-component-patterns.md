@@ -37,6 +37,9 @@
   })
   ```
 
+### Left menu
+- The root layout renders it, through `components/sidebar/frame.tsx`, for `/docs` and `/interactive` alike. Do not render `<Sidebar>` in a section's own layout: it would remount between sections and lose its scroll position and folded sections.
+
 ### File naming
 | Location | Convention | Example |
 |---|---|---|

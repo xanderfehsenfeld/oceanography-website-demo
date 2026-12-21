@@ -48,11 +48,18 @@ Do not add `force-cache` to live forecast requests; the data service sets `Cache
 
 ## Interpolation
 
-`buildTrackBuffer` (in `fetchData.ts`) interpolates each track with `sampleSpline` (`interpolate.ts`): d3's centripetal Catmull-Rom curve (`curveCatmullRom.alpha(0.5)`) is drawn into a small context object that samples each Bezier segment straight into the `Float32Array`. For Puget Sound (2016 drifters × 73 steps → 721 frames) this takes ~50 ms on the main thread, so no worker is needed. Do not go back to building GeoJSON features per point: that took 2–3 s and over a GB of memory.
+`buildTrackBuffer` (in `trackBuffer.ts`) interpolates each track with `sampleSpline` (`interpolate.ts`): d3's centripetal Catmull-Rom curve (`curveCatmullRom.alpha(0.5)`) is drawn into a small context object that samples each Bezier segment straight into the `Float32Array`. For Puget Sound (2016 drifters × 73 steps → 721 frames) this takes ~50 ms. Do not go back to building GeoJSON features per point: that took 2–3 s and over a GB of memory.
+
+### Keeping the paths off the land
+
+The forecast has one point an hour, so a curve through the points can cut across a peninsula. `LandRouter` (`avoidLand.ts`) replaces each hourly step that crosses land with a short way round through the water (A* on a grid; the method of the R package [pathroutr](https://github.com/jmlondon/pathroutr)). The forecast's own points never move, and land is expensive, not forbidden, because some of those points are on the map's land (the model's coastline is coarser).
+
+- The land comes from `public/data/land-mask.bin` (cells of ~50 m, format in `landMask.ts`), built from the basemap's water tiles by `pnpm run landmask:build`. Run it again when the basemap's tiles change, or with larger `BOUNDS` when drifters are released elsewhere: outside the mask nothing counts as land.
+- This takes 1.5–2 s for Puget Sound, so `buildTracks` runs it in a worker (`tracks.worker.ts`). Without the mask the plain curves are drawn; without a worker it runs on the main thread.
 
 ## Domain Types
 
-Core types in `app/interactive/fetchData.ts` and `app/interactive/drifters/pugetsound/types.ts`:
+Core types in `app/interactive/trackBuffer.ts` (also exported by `fetchData.ts`) and `app/interactive/drifters/pugetsound/types.ts`:
 
 ```ts
 // Raw forecast data from the API; values arrive as strings, e.g. "-122.895"

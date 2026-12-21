@@ -15,6 +15,8 @@ export const handlers = [
   http.get("/api/forecast/drifters/*", () => {
     return HttpResponse.json(sampleLiveoceanResponse)
   }),
+  // The paths are drawn without a land mask when there is none
+  http.get("/data/land-mask.bin", () => new HttpResponse(null, { status: 404 })),
 ]
 
 export const server = setupServer(...handlers)

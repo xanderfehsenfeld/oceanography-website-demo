@@ -13,7 +13,10 @@ services:
       - postgis-data:/var/lib/postgresql/data
     restart: always
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      # Check over TCP: on first start the image runs a temporary, socket-only
+      # server for setup, which must not count as healthy
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      start_period: 120s
       interval: 10s
       timeout: 5s
       retries: 5

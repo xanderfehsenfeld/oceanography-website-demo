@@ -6,7 +6,6 @@ import {
   type LayerProps,
   type UpdateParameters,
 } from "@deck.gl/core"
-import { MaskExtension } from "@deck.gl/extensions"
 import { TileLayer, _Tileset2D as Tileset2D } from "@deck.gl/geo-layers"
 import { SimpleMeshLayer } from "@deck.gl/mesh-layers"
 
@@ -17,6 +16,7 @@ import {
   FieldTextures,
   fieldUniforms,
 } from "./field-layer"
+import { SmoothMaskExtension } from "./smooth-mask"
 import { loadTerrainTile } from "./terrain-client"
 import {
   FLOOR_RULES,
@@ -261,13 +261,6 @@ if (mask.enabled && coast.taper > 0.0) {
   size.z = mix(coast.lowZ, size.z, smoothstep(0.5, 1.0, land / 16.0));
 }
 `,
-        "fs:#decl": `\
-float coast_water(vec2 uv) {
-  vec4 m = texture(mask_texture, uv);
-  // the mask is 0 inside its polygons (water), 1 outside
-  return mask.channel == 0 ? m.r : mask.channel == 1 ? m.g : mask.channel == 2 ? m.b : m.a;
-}
-`,
         "fs:#main-end": `\
 if (mask.enabled && coast.color.a > 0.0 && !bool(picking.isActive)) {
   vec2 dx = dFdx(mask_texCoords) * coast.width;
@@ -276,22 +269,42 @@ if (mask.enabled && coast.color.a > 0.0 && !bool(picking.isActive)) {
   vec2 db = (dx - dy) * 0.7071;
   // eight directions: four left gaps in the line wherever the coast ran
   // diagonally to them
-  float nearest = min(
-    min(
-      min(coast_water(mask_texCoords + dx), coast_water(mask_texCoords - dx)),
-      min(coast_water(mask_texCoords + dy), coast_water(mask_texCoords - dy))
-    ),
-    min(
-      min(coast_water(mask_texCoords + da), coast_water(mask_texCoords - da)),
-      min(coast_water(mask_texCoords + db), coast_water(mask_texCoords - db))
-    )
-  );
-  float edge = 1.0 - smoothstep(0.4, 0.9, nearest);
-  fragColor.rgb = mix(fragColor.rgb, coast.color.rgb, coast.color.a * edge);
-  // The mask's own cut is all or nothing. Fade the last pixel of land into
-  // the water behind it instead, so the coast has no jagged steps.
-  float here = coast_water(mask_texCoords);
-  fragColor.a *= clamp((here - 0.5) / max(fwidth(here), 1e-4) + 0.25, 0.0, 1.0);
+  // Smoothing costs 72 lookups, so first look for water near by: single
+  // ones, round two rings, the outer past the reach of the smoothing
+  float near = 1.0;
+  for (int i = 1; i <= 2; i++) {
+    float ring = float(i);
+    near = min(near, min(
+      min(
+        min(mask_channelValue(mask_texCoords + dx * ring), mask_channelValue(mask_texCoords - dx * ring)),
+        min(mask_channelValue(mask_texCoords + dy * ring), mask_channelValue(mask_texCoords - dy * ring))
+      ),
+      min(
+        min(mask_channelValue(mask_texCoords + da * ring), mask_channelValue(mask_texCoords - da * ring)),
+        min(mask_channelValue(mask_texCoords + db * ring), mask_channelValue(mask_texCoords - db * ring))
+      )
+    ));
+  }
+  vec2 spacing = mask_tapSpacing();
+  if (near < 1.0) {
+    // the smoothed mask (smooth-mask.ts): 0 in the water, 1 on land
+    float nearest = min(
+      min(
+        min(mask_smoothValue(mask_texCoords + dx, spacing), mask_smoothValue(mask_texCoords - dx, spacing)),
+        min(mask_smoothValue(mask_texCoords + dy, spacing), mask_smoothValue(mask_texCoords - dy, spacing))
+      ),
+      min(
+        min(mask_smoothValue(mask_texCoords + da, spacing), mask_smoothValue(mask_texCoords - da, spacing)),
+        min(mask_smoothValue(mask_texCoords + db, spacing), mask_smoothValue(mask_texCoords - db, spacing))
+      )
+    );
+    float edge = 1.0 - smoothstep(0.15, 0.85, nearest);
+    fragColor.rgb = mix(fragColor.rgb, coast.color.rgb, coast.color.a * edge);
+  }
+  // The soft edge of the cut (smooth-mask.ts). Set here: where the basemap
+  // is draped on the mesh, deck.gl's terrain hook returns before the mask's
+  // own can run.
+  fragColor.a = mask_coverage;
 }
 `,
       },
@@ -642,7 +655,7 @@ interface TileHeader {
 }
 
 const DUMMY_DATA = [1]
-const seaClip = [new MaskExtension()]
+const seaClip = [new SmoothMaskExtension()]
 
 const tileUrl = (template: string, { x, y, z }: TileIndex) =>
   template

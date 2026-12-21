@@ -43,13 +43,24 @@ export default async function Pages() {
         <h4>Exploring pathways</h4>
 
         <p>
-          Move your mouse over the water. Green lines grow outward from the
-          mouse location, tracing where each nearby drifter goes next, with a
-          blue dot marking its current position. When you move the mouse, the
-          lines clear and start again from the new location. On a touch screen,
-          tap the map instead. The box on the map over the Olympic Peninsula
-          shows how many drifters are nearby and how far into the drift the
-          animation has reached.
+          Move your mouse over the water. Lines grow outward from the mouse
+          location, tracing where each nearby drifter goes next, with a dot
+          marking its current position. The colour along a line shows the time
+          since the drift start, from violet at the start to amber at the end.
+          When you move the mouse, the lines clear and start again from the new
+          location. On a touch screen, tap the map instead. The box on the map
+          over the Olympic Peninsula shows how many drifters are nearby and how
+          far into the drift the animation has reached.
+        </p>
+
+        <p>
+          The <strong>Where they go</strong> box puts the paths into words: the
+          named waters where the drifters begin, the ones most of them pass
+          through and about how long that takes, and where they end up, with how
+          many go to each place when they part ways. It closes with their
+          average speed over the whole drift. Waters that only a few drifters
+          reach are left out, and the edges between named waters are
+          approximate.
         </p>
 
         <h4>Choosing the drift start and end</h4>
@@ -67,7 +78,9 @@ export default async function Pages() {
         <p>
           The search area is a small circle around the mouse, so zooming in
           looks at a more precise spot, and zooming out gathers drifters from a
-          wider area. You can still pan and zoom the map as usual.
+          wider area. When fewer than five drifters are inside it, the five
+          nearest are shown. When fewer than five drifters are inside it, the
+          five nearest are shown. You can still pan and zoom the map as usual.
         </p>
 
         <h4>Questions to explore</h4>

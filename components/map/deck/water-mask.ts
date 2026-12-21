@@ -10,6 +10,7 @@ import { load } from "@loaders.gl/core"
 import { MVTLoader } from "@loaders.gl/mvt"
 
 import { BASEMAP_TILES } from "./basemap"
+import { SmoothMaskExtension } from "./smooth-mask"
 
 /**
  * The basemap's water as masks for deck.gl's MaskExtension: give a layer
@@ -257,7 +258,7 @@ export function waterMaskLayer(
   return new WaterMaskLayer({ id, water, onReady, operation: "mask" })
 }
 
-const clip = new MaskExtension()
+const clip = new SmoothMaskExtension()
 
 /**
  * The same layers, each drawn only inside the mask `maskId`. Cut per pixel
