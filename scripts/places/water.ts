@@ -13,7 +13,7 @@ import { MVTLoader } from "@loaders.gl/mvt"
 export type LngLat = [number, number]
 
 const WATER_TILES = "https://xanderfehsenfeld.github.io/openmap-tiles-demo"
-const WATER_ZOOM = 11
+export const WATER_ZOOM = 11
 
 /** A download, kept in `cacheDir`; null when the server has no such file. */
 export async function cached(
@@ -32,9 +32,10 @@ export async function cached(
   return bytes
 }
 
-const RASTER = 512
-const tileX = (lng: number) => ((lng + 180) / 360) * 2 ** WATER_ZOOM
-const tileY = (lat: number) =>
+/** Pixels along a side of a tile's bitmap */
+export const RASTER = 512
+export const tileX = (lng: number) => ((lng + 180) / 360) * 2 ** WATER_ZOOM
+export const tileY = (lat: number) =>
   ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) *
   2 ** WATER_ZOOM
 
@@ -91,7 +92,8 @@ export class Water {
   private tiles = new Map<string, Promise<Record<WaterKind, Uint8Array> | null>>()
   constructor(private cacheDir: string) {}
 
-  private tile(x: number, y: number) {
+  /** A tile's bitmaps (RASTER x RASTER); null when the basemap has no such tile */
+  tile(x: number, y: number) {
     const key = `${x}/${y}`
     let tile = this.tiles.get(key)
     if (!tile) {
