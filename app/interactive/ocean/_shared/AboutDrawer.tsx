@@ -8,7 +8,8 @@ import { Typography } from "@/components/ui/typography"
 
 /**
  * The page's explanation, over the right side of a map that fills the
- * window; the map keeps working beside it. On a phone it is simply the text
+ * window, from top to bottom: over the time controls too, and any plot under
+ * the map. What is left of them keeps working beside it. On a phone it is simply the text
  * under the map.
  *
  * Always in the page, open or not, so that search engines and the browser's
@@ -58,7 +59,7 @@ export default function AboutDrawer({
       data-open={open}
       inert={isWide && !open}
       className={
-        "max-md:mt-8 md:absolute md:top-0 md:right-0 md:bottom-(--map-dock-height,0px) md:z-30 md:flex md:w-[min(28rem,60%)] md:flex-col " +
+        "max-md:mt-8 md:absolute md:top-0 md:right-0 md:bottom-0 md:z-30 md:flex md:w-[min(28rem,60%)] md:flex-col " +
         "motion-reduce:transition-none! md:border-l md:bg-background md:shadow-lg md:duration-300 " +
         // Visible from the first moment when opening, or it could not be
         // given the focus; when closing, until it has slid away

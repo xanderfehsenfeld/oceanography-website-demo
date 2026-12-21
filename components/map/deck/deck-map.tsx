@@ -518,25 +518,16 @@ function DeckMap({
   const hasLandPanels = Boolean(landPanels?.length)
 
   // Where the chips go, and the height of what is docked under the map's
-  // open part: a card opened from a chip and the page's text stay above it
+  // open part: a card opened from a chip stays above it
   const [chipSlot, setChipSlot] = useState<HTMLElement | null>(null)
-  const dockRef = useRef<HTMLDivElement>(null)
   const [bottomHeight, setBottomHeight] = useState(0)
   useEffect(() => {
-    const [bottom, dock] = [bottomRef.current, dockRef.current]
-    if (!fillsWindow || !bottom || !dock) return
-    const whole = dock.closest<HTMLElement>("[data-map-frame]")
-    const observer = new ResizeObserver(() => {
+    const bottom = bottomRef.current
+    if (!fillsWindow || !bottom) return
+    const observer = new ResizeObserver(() =>
       setBottomHeight(bottom.offsetHeight)
-      // From the frame's bottom: there may be something under the map
-      const height =
-        (whole?.getBoundingClientRect().bottom ?? 0) -
-        dock.getBoundingClientRect().top
-      whole?.style.setProperty("--map-dock-height", `${height}px`)
-    })
+    )
     observer.observe(bottom)
-    observer.observe(dock)
-    if (mapContainerRef.current) observer.observe(mapContainerRef.current)
     return () => observer.disconnect()
   }, [fillsWindow])
 
@@ -976,7 +967,7 @@ function DeckMap({
               placeNames={placeLabels}
             />
           )}
-          <div ref={dockRef}>{controls}</div>
+          <div>{controls}</div>
         </div>
 
         {showFullscreenScale && scaleInsets && (
