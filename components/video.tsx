@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { usePlayback } from "@/app/interactive/drifters/usePlayback"
 
@@ -11,7 +11,6 @@ const durationMultiplier = 100
 
 function Video({
   src,
-  ...props
 }: React.ComponentProps<"video"> & { width: number; height: number }) {
   const [playbackSpeed, setPlaybackSpeed] = useState(0)
 
@@ -19,7 +18,7 @@ function Video({
 
   const didAutoPlay = useRef(false)
 
-  const [duration, setDuration] = useState(videoRef.current?.duration || 0)
+  const [duration, setDuration] = useState(0)
 
   const isLoading = duration === 0
 
@@ -28,44 +27,15 @@ function Video({
     duration * durationMultiplier
   )
 
+  // The metadata may have loaded before React was listening for it
   useEffect(() => {
-    const video = videoRef.current
-
-    if (video && !duration) setDuration(video.duration)
-  }, [videoRef.current])
-
-  // Sync state with video events
-  useEffect(() => {
-    const video = videoRef.current
-    if (!video) return
-
-    const updateDuration = () => {
-      console.log("loaded metadata")
-
-      setDuration(video.duration)
-    }
-
-    video.addEventListener("load", () => {
-      console.log("loaded", video.duration)
-    })
-    // video.addEventListener("pause", handlePause)
-    // video.addEventListener("timeupdate", updateTime)
-    video.addEventListener("loadedmetadata", updateDuration)
-
-    return () => {
-      // video.removeEventListener("play", handlePlay)
-      // video.removeEventListener("pause", handlePause)
-      video.removeEventListener("loadedmetadata", updateDuration)
-    }
+    if (videoRef.current?.duration) setDuration(videoRef.current.duration)
   }, [])
 
   useEffect(() => {
     const video = videoRef.current
-    if (playbackSpeed) {
-      video?.play()
-    } else if (!isLoading) {
-      video?.pause()
-    }
+    if (playbackSpeed) video?.play()
+    else video?.pause()
   }, [playbackSpeed])
 
   const seek = (time: number) => {
@@ -86,7 +56,6 @@ function Video({
             setPlaybackSpeed(1)
           }
         }}
-        // autoPlay
         muted
         preload="metadata"
         className="not-prose max-h-[70vh] w-full cursor-pointer"
@@ -95,14 +64,12 @@ function Video({
           setPlaybackSpeed(playbackSpeed ? 0 : 1)
         }}
         loop
-        onLoadedMetadata={(e: any) => {
-          setDuration(e.target.duration)
+        onLoadedMetadata={(e) => {
+          setDuration(e.currentTarget.duration)
           setPlaybackSpeed(1)
         }}
-        src={src as string}
-      >
-        {/* <source src={src as string} type="video/mp4" /> */}
-      </video>
+        src={src}
+      />
       <TimeControls
         speeds={2}
         playbackSpeed={playbackSpeed}
