@@ -11,6 +11,7 @@ import { fetchSstAnomalyYear } from "@/lib/ocean/fetchers";
 import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture";
 import { cellIndex, formatLatLng, nearestDataCell, type Cell, type OceanGrid } from "@/lib/ocean/grid";
 import { hold } from "@/lib/ocean/held";
+import { memoLast } from "@/lib/ocean/memo-last";
 import type { SstAnomalyManifest } from "@/lib/ocean/types";
 import { mapCamera, numberLists, oneOf, text, useUrlState } from "@/lib/url-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -140,33 +141,28 @@ export default function HeatwaveExplorer({
 
   // Decoded months, so the same array is handed to the map each time a month
   // is shown: the field layer then knows it is already on the GPU.
-  const fieldCache = useRef(new Map<number, Float32Array>())
-  useEffect(
-    () => fieldCache.current.clear(),
+  const decode = useMemo(
+    () =>
+      tables && climatology && cells
+        ? memoLast(FIELD_CACHE, (m: number, file: Uint8Array) => {
+            const from = (m % 12) * cells
+            const out = new Float32Array(cells)
+            for (let i = 0; i < cells; i++) {
+              out[i] = tables.anomaly[file[from + i]]
+              if (view === "temperature")
+                out[i] += tables.temperature[climatology[from + i]]
+            }
+            return out
+          })
+        : null,
     [tables, climatology, cells, view]
   )
   const fieldFor = useCallback(
-    (m: number): Float32Array | null => {
-      const cache = fieldCache.current
-      const cached = cache.get(m)
-      if (cached) return cached
+    (m: number) => {
       const file = years[Math.floor(m / 12)]
-      if (!file || !tables || !climatology || !cells) return null
-      const from = (m % 12) * cells
-      const out = new Float32Array(cells)
-      if (view === "anomaly") {
-        for (let i = 0; i < cells; i++) out[i] = tables.anomaly[file[from + i]]
-      } else {
-        for (let i = 0; i < cells; i++)
-          out[i] =
-            tables.anomaly[file[from + i]] +
-            tables.temperature[climatology[from + i]]
-      }
-      if (cache.size >= FIELD_CACHE) cache.delete(cache.keys().next().value!)
-      cache.set(m, out)
-      return out
+      return file && decode ? decode(m, file) : null
     },
-    [years, tables, climatology, cells, view]
+    [years, decode]
   )
 
   const dataReady = !!(

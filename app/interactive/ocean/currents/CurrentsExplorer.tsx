@@ -5,10 +5,10 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react"
 import { hold } from "@/lib/ocean/held"
+import { memoLast } from "@/lib/ocean/memo-last"
 import { useTheme } from "next-themes"
 
 import { lineRamp, makeColorScale, sequential } from "@/lib/ocean/colormap"
@@ -92,16 +92,6 @@ function canPreloadAll() {
     deviceMemory?: number
   }
   return !nav.connection?.saveData && (nav.deviceMemory ?? 8) >= 4
-}
-
-function cached<K, V>(cache: Map<K, V>, key: K, make: () => V): V {
-  let value = cache.get(key)
-  if (value === undefined) {
-    value = make()
-    if (cache.size >= FRAME_CACHE) cache.delete(cache.keys().next().value!)
-    cache.set(key, value)
-  }
-  return value
 }
 
 export default function CurrentsExplorer({
@@ -191,25 +181,29 @@ export default function CurrentsExplorer({
 
   // The same array is handed to the map each time a month is shown, so the
   // layers know it is already on the GPU
-  const packedCache = useRef(new Map<string, Uint8Array>())
-  const speedCache = useRef(new Map<string, Float32Array>())
-  useEffect(() => {
-    packedCache.current.clear()
-    speedCache.current.clear()
-  }, [manifest, cells])
+  const pack = useMemo(
+    () =>
+      memoLast(FRAME_CACHE, (_key: string, frame: CurrentsFrame) =>
+        interleave(frame)
+      ),
+    []
+  )
+  const toSpeed = useMemo(
+    () =>
+      table &&
+      memoLast(FRAME_CACHE, (_key: string, frame: CurrentsFrame) =>
+        speedField(frame, table)
+      ),
+    [table]
+  )
   const key = (index: number) => `${typical ? "typical" : "month"}:${index}`
   const packedFor = (index: number) => {
     const frame = frameFor(index)
-    return (
-      frame &&
-      cached(packedCache.current, key(index), () => interleave(frame))
-    )
+    return frame && pack(key(index), frame)
   }
   const speedFor = (index: number) => {
     const frame = frameFor(index)
-    return frame && table
-      ? cached(speedCache.current, key(index), () => speedField(frame, table))
-      : null
+    return frame && toSpeed ? toSpeed(key(index), frame) : null
   }
 
   const last = (typical ? 12 : monthCount) - 1

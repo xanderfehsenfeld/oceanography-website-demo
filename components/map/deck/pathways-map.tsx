@@ -4,6 +4,7 @@ import {
   ReactNode,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -134,14 +135,12 @@ export default function PathwaysMap({
   const endFrame = pathEndFrame(index, startFrame, durationFrames)
   const totalFrames = Math.max(endFrame - startFrame, 0)
 
+  const reportLoaded = useEffectEvent(() => onLoadData?.())
   useEffect(() => {
-    if (index.frameCount > 0) onLoadData?.()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (index.frameCount > 0) reportLoaded()
   }, [index])
 
   const [origin, setOrigin] = useState<Origin | null>(null)
-  const originRef = useRef<Origin | null>(null)
-  originRef.current = origin
   // The ring follows the pointer on every move; `origin` (which restarts the
   // trails) only follows once the pointer has moved MOVE_THRESHOLD_PX.
   const [reticule, setReticule] = useState<ReticuleState | null>(null)
@@ -254,13 +253,12 @@ export default function PathwaysMap({
   const onHover = useCallback(
     (info: PickingInfo) => {
       if (isInteractingRef.current || !info.viewport || info.x < 0) return
-      const prev = originRef.current
       const moved =
-        !prev ||
-        Math.hypot(info.x - prev.x, info.y - prev.y) >= MOVE_THRESHOLD_PX
+        !origin ||
+        Math.hypot(info.x - origin.x, info.y - origin.y) >= MOVE_THRESHOLD_PX
       pickAt(info.viewport, info.x, info.y, moved)
     },
-    [pickAt]
+    [pickAt, origin]
   )
 
   // Tap support for touch devices, where there is no hover: the ring and the

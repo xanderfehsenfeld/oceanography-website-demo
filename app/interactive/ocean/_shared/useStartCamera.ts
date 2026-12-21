@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useState } from "react"
 
 import {
   fillingCamera,
@@ -20,17 +20,21 @@ export function useStartCamera(
   narrow: Camera,
   wide: () => Camera = fillingCamera
 ) {
-  return useMemo(() => {
-    if (!ready) return null
+  const [start, setStart] = useState<{
+    initial: Camera
+    toLink: (at: { lat: number; lng: number; zoom: number }) => Camera | null
+  } | null>(null)
+
+  if (ready && !start) {
     const home = isWideWindow() ? wide() : narrow
-    return {
+    setStart({
       initial: linked ?? home,
       /** What to keep in the link: null while the map is where it opened */
-      toLink: (camera: { lat: number; lng: number; zoom: number }) => {
+      toLink: (camera) => {
         const now = [camera.lat, camera.lng, camera.zoom]
         return now.some((v, i) => Math.abs(v - home[i]) > 1e-3) ? now : null
       },
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready])
+    })
+  }
+  return start
 }

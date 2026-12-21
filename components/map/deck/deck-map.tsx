@@ -582,16 +582,17 @@ function DeckMap({
   // draped fill, the data unclipped.
   const [hasWaterMasks, setHasWaterMasks] = useState(false)
   // Made once: a new mask layer instance makes deck.gl render the mask again
-  const masks = useMemo(() => {
-    let loaded = 0
+  const [masks] = useState(() => {
+    const loaded = { count: 0 }
     const onReady = () => {
-      if (++loaded === 2) setHasWaterMasks(true)
+      loaded.count += 1
+      if (loaded.count === 2) setHasWaterMasks(true)
     }
     return [
       waterMaskLayer(SEA_MASK_ID, "sea", onReady),
       waterMaskLayer(WATER_MASK_ID, "all", onReady),
     ]
-  }, [])
+  })
 
   // The sea: one flat surface under the terrain, seen wherever the terrain
   // is cut away. In the colour the draped, lit water fill had.

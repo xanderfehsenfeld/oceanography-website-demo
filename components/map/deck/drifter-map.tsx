@@ -1,6 +1,13 @@
 "use client"
 
-import { ReactNode, useCallback, useEffect, useMemo, useState } from "react"
+import {
+  ReactNode,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useState,
+} from "react"
 import { PickingInfo } from "@deck.gl/core"
 import { PathLayer, ScatterplotLayer } from "@deck.gl/layers"
 
@@ -153,9 +160,9 @@ function DrifterMap({
   const safeFrame = Math.min(Math.max(frame, 0), Math.max(frameCount - 1, 0))
   const positions = frames[safeFrame]
 
+  const reportLoaded = useEffectEvent(() => onLoadData?.())
   useEffect(() => {
-    if (drifterCount > 0) onLoadData?.()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (drifterCount > 0) reportLoaded()
   }, [drifterCount])
 
   // ── interaction state ─────────────────────────────────────────────────────
@@ -171,10 +178,12 @@ function DrifterMap({
   const [currentZoom, setCurrentZoom] = useState(zoom)
 
   // Clear selection when the dataset changes
-  useEffect(() => {
+  const [selectedIn, setSelectedIn] = useState(tracks)
+  if (selectedIn !== tracks) {
+    setSelectedIn(tracks)
     setSelected(new Set())
     setHovered(null)
-  }, [tracks])
+  }
 
   const onHover = useCallback((info: PickingInfo) => {
     if (info.layer?.id === "drifters" && info.index >= 0) {

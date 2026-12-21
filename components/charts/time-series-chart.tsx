@@ -160,7 +160,7 @@ export default function TimeSeriesChart({
       ...series.map((s) => `"${s.label.replace(/"/g, "'")}"`),
     ]
     const rows = [header.join(",")]
-    for (let i = i0; i <= i1; i++) {
+    for (let i = i0; i <= i1; i += 1) {
       rows.push(
         [
           new Date(times[i]).toISOString().slice(0, 10),

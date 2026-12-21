@@ -28,7 +28,11 @@ export interface Pin extends Cell {
   lng: number
 }
 
-let nextId = 1
+let lastId = 0
+const newId = () => {
+  lastId += 1
+  return lastId
+}
 
 /**
  * Points the user has pinned to compare. Pins snap to grid cells (the nearest
@@ -45,7 +49,7 @@ export function usePins(
       if (!grid) return null
       const cell = nearestDataCell(grid, lat, lng, hasData, LAND_FILL_CELLS)
       if (!cell) return null
-      const pin = { ...cell, lat, lng, id: nextId++, slot: 0 }
+      const pin = { ...cell, lat, lng, id: newId(), slot: 0 }
       setPins((prev) => {
         const kept = prev.length >= MAX_PINS ? prev.slice(1) : prev
         const used = new Set(kept.map((p) => p.slot))

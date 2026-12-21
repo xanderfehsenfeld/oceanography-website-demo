@@ -9,6 +9,7 @@ import {
   useState,
 } from "react"
 import { hold } from "@/lib/ocean/held"
+import { memoLast } from "@/lib/ocean/memo-last"
 import { useTheme } from "next-themes"
 
 import { makeColorScale, reversed, sequential } from "@/lib/ocean/colormap"
@@ -159,22 +160,22 @@ export default function HypoxiaExplorer({
 
   // Decoded months, so the same array is handed to the map each time a month
   // is shown: the field layer then knows it is already on the GPU.
-  const fieldCache = useRef(new Map<number, Float32Array>())
-  useEffect(() => fieldCache.current.clear(), [table, cells])
+  const decode = useMemo(
+    () =>
+      table &&
+      memoLast(FIELD_CACHE, (_month: number, bytes: Uint8Array) => {
+        const out = new Float32Array(bytes.length)
+        for (let i = 0; i < bytes.length; i++) out[i] = table[bytes[i]]
+        return out
+      }),
+    [table]
+  )
   const fieldFor = useCallback(
-    (m: number): Float32Array | null => {
-      const cache = fieldCache.current
-      const cached = cache.get(m)
-      if (cached) return cached
+    (m: number) => {
       const bytes = bytesFor(m)
-      if (!bytes || !table) return null
-      const out = new Float32Array(bytes.length)
-      for (let i = 0; i < bytes.length; i++) out[i] = table[bytes[i]]
-      if (cache.size >= FIELD_CACHE) cache.delete(cache.keys().next().value!)
-      cache.set(m, out)
-      return out
+      return bytes && decode ? decode(m, bytes) : null
     },
-    [bytesFor, table]
+    [bytesFor, decode]
   )
 
   const field = useMemo(() => fieldFor(baseMonth), [fieldFor, baseMonth])

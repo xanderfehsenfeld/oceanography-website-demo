@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useEffectEvent, useState } from "react"
 
 /**
  * A page's one clock, in months (or years: any whole steps). Paused, the
@@ -30,7 +30,6 @@ export function useMonthClock({
   autoplay?: boolean
 }) {
   const [playhead, setPlayhead] = useState<number | null>(null)
-  const playheadRef = useRef(0)
   const playing = playhead !== null
   const last = monthCount - 1
 
@@ -42,37 +41,35 @@ export function useMonthClock({
     [onChange, last]
   )
 
+  const readPlayhead = useEffectEvent(() => playhead ?? month)
   useEffect(() => {
     if (!playing) return
+    let at = readPlayhead()
     let before = performance.now()
-    let frame = requestAnimationFrame(function tick(now) {
+    let frame = 0
+    const tick = (now: number) => {
       // A long gap (a hidden tab) shouldn't skip months
-      let next = playheadRef.current + Math.min(100, now - before) / monthMs
+      at += Math.min(100, now - before) / monthMs
       before = now
       // The last month is held for its full time, then the first follows
-      if (next >= last + 1) next = 0
-      playheadRef.current = next
-      setPlayhead(next)
+      if (at >= last + 1) at = 0
+      setPlayhead(at)
       frame = requestAnimationFrame(tick)
-    })
+    }
+    frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [playing, last, monthMs, goTo])
+  }, [playing, last, monthMs])
 
   const shownMonth = playing ? Math.min(last, Math.round(playhead)) : month
   const baseMonth = playing ? Math.min(last, Math.floor(playhead)) : month
 
-  const play = useCallback(() => {
-    playheadRef.current = month
-    setPlayhead(month)
-  }, [month])
-  const toggle = () => (playing ? goTo(shownMonth) : play())
+  const toggle = () => (playing ? goTo(shownMonth) : setPlayhead(month))
 
-  const autoplayed = useRef(false)
-  useEffect(() => {
-    if (!autoplay || autoplayed.current) return
-    autoplayed.current = true
-    play()
-  }, [autoplay, play])
+  const [autoplayed, setAutoplayed] = useState(false)
+  if (autoplay && !autoplayed) {
+    setAutoplayed(true)
+    setPlayhead(month)
+  }
 
   return {
     playing,
