@@ -2,10 +2,8 @@
 
 import {
   createContext,
-  memo,
   ReactElement,
   ReactNode,
-  useCallback,
   useContext,
   useState,
 } from "react"
@@ -41,63 +39,55 @@ function Tree({ children }: { children: ReactNode }): ReactElement {
   )
 }
 
-export const Folder = memo(
-  ({
-    label,
-    name,
-    open,
-    defaultOpen = false,
-    onToggle,
-    children,
-  }: FolderProps) => {
-    const indent = useIndent()
-    const [isOpen, setIsOpen] = useState(defaultOpen)
+export function Folder({
+  label,
+  name,
+  open,
+  defaultOpen = false,
+  onToggle,
+  children,
+}: FolderProps) {
+  const indent = useIndent()
+  const [isOpen, setIsOpen] = useState(defaultOpen)
 
-    const toggle = useCallback(() => {
-      onToggle?.(!isOpen)
-      setIsOpen(!isOpen)
-    }, [isOpen, onToggle])
-
-    const isFolderOpen = open === undefined ? isOpen : open
-
-    return (
-      <li className="list-none">
-        <div
-          onClick={toggle}
-          title={name}
-          className={cn(
-            "inline-flex cursor-pointer items-center py-1 text-xs transition-all hover:text-muted-foreground"
-          )}
-        >
-          <span className="ml-1">
-            {isFolderOpen ? (
-              <LuFolderClosed size={14} />
-            ) : (
-              <LuFolder size={14} />
-            )}
-          </span>
-          <span className="ml-2">{label ?? name}</span>
-        </div>
-        <div
-          className={cn(
-            "grid transition-[grid-template-rows] duration-200 ease-in-out",
-            isFolderOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-          )}
-        >
-          <div className="overflow-hidden">
-            <ul className="list-none pl-3!">
-              <ctx.Provider value={indent + 1}>{children}</ctx.Provider>
-            </ul>
-          </div>
-        </div>
-      </li>
-    )
+  const toggle = () => {
+    onToggle?.(!isOpen)
+    setIsOpen(!isOpen)
   }
-)
 
-Folder.displayName = "Folder"
+  const isFolderOpen = open === undefined ? isOpen : open
 
-export const File = memo(({ label, name }: FileProps) => (
+  return (
+    <li className="list-none">
+      <div
+        onClick={toggle}
+        title={name}
+        className={cn(
+          "inline-flex cursor-pointer items-center py-1 text-xs transition-all hover:text-muted-foreground"
+        )}
+      >
+        <span className="ml-1">
+          {isFolderOpen ? <LuFolderClosed size={14} /> : <LuFolder size={14} />}
+        </span>
+        <span className="ml-2">{label ?? name}</span>
+      </div>
+      <div
+        className={cn(
+          "grid transition-[grid-template-rows] duration-200 ease-in-out",
+          isFolderOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+        )}
+      >
+        <div className="overflow-hidden">
+          <ul className="list-none pl-3!">
+            <ctx.Provider value={indent + 1}>{children}</ctx.Provider>
+          </ul>
+        </div>
+      </div>
+    </li>
+  )
+}
+
+export const File = ({ label, name }: FileProps) => (
   <li className="list-none">
     <div className="inline-flex cursor-default items-center py-1 text-xs transition-all hover:text-muted-foreground">
       <span className="ml-1">
@@ -106,8 +96,6 @@ export const File = memo(({ label, name }: FileProps) => (
       <span className="mr-2 ml-2">{label ?? name}</span>
     </div>
   </li>
-))
-
-File.displayName = "File"
+)
 
 export default Tree

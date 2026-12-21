@@ -1,7 +1,6 @@
 "use client"
 
 import {
-  memo,
   useEffect,
   useId,
   useMemo,
@@ -365,8 +364,7 @@ function CastChart({
   )
 }
 
-/** Drawn again only when its casts or the axes change, not on hover */
-const GroupPaths = memo(function GroupPaths({
+function GroupPaths({
   group: { casts, color, lineWidth, opacity, dot },
   x,
   y,
@@ -389,6 +387,6 @@ const GroupPaths = memo(function GroupPaths({
       <path d={dotsPath(casts, x, y, dot === 0)} strokeWidth={dot || 3} />
     </g>
   )
-})
+}
 
-export default memo(CastChart)
+export default CastChart

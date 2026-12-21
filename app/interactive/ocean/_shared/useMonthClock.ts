@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useEffectEvent, useState } from "react"
+import { useEffect, useEffectEvent, useState } from "react"
 
 /**
  * A page's one clock, in months (or years: any whole steps). Paused, the
@@ -33,13 +33,10 @@ export function useMonthClock({
   const playing = playhead !== null
   const last = monthCount - 1
 
-  const goTo = useCallback(
-    (index: number) => {
-      setPlayhead(null)
-      onChange(Math.min(last, Math.max(0, index)))
-    },
-    [onChange, last]
-  )
+  const goTo = (index: number) => {
+    setPlayhead(null)
+    onChange(Math.min(last, Math.max(0, index)))
+  }
 
   const readPlayhead = useEffectEvent(() => playhead ?? month)
   useEffect(() => {

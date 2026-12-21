@@ -1,6 +1,6 @@
 "use client"
 
-import { ReactNode, useCallback, useMemo, useState } from "react"
+import { ReactNode, useState } from "react"
 import dynamic from "next/dynamic"
 
 import { Skeleton } from "@/components/ui/skeleton"
@@ -109,15 +109,12 @@ export default function DrifterPathways({
   const isLoading = isLoadingTracks || isLoadingRender
 
   const [selection, setSelection] = useState<PathwaysSelection | null>(null)
-  const onLoadData = useCallback(() => setIsLoadingRender(false), [])
+  const onLoadData = () => setIsLoadingRender(false)
 
   // The slider works in whole hours; frames are interpolated (several per hour)
   const { frameCount } = tracks
-  const hoursPerFrame = useMemo(
-    // If labels can't be parsed, fall back to the 3-day forecast length
-    () => getHoursPerFrame(times) ?? 72 / Math.max(frameCount - 1, 1),
-    [times, frameCount]
-  )
+  const hoursPerFrame =
+    getHoursPerFrame(times) ?? 72 / Math.max(frameCount - 1, 1)
   const totalHours = Math.max(Math.round((frameCount - 1) * hoursPerFrame), 1)
   const toFrame = (hours: number) =>
     Math.min(Math.round(hours / hoursPerFrame), Math.max(frameCount - 1, 0))

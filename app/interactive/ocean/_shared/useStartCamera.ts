@@ -20,21 +20,18 @@ export function useStartCamera(
   narrow: Camera,
   wide: () => Camera = fillingCamera
 ) {
-  const [start, setStart] = useState<{
-    initial: Camera
-    toLink: (at: { lat: number; lng: number; zoom: number }) => Camera | null
-  } | null>(null)
-
-  if (ready && !start) {
+  const open = () => {
     const home = isWideWindow() ? wide() : narrow
-    setStart({
+    return {
       initial: linked ?? home,
       /** What to keep in the link: null while the map is where it opened */
-      toLink: (camera) => {
+      toLink: (camera: { lat: number; lng: number; zoom: number }) => {
         const now = [camera.lat, camera.lng, camera.zoom]
         return now.some((v, i) => Math.abs(v - home[i]) > 1e-3) ? now : null
       },
-    })
+    }
   }
+  const [start, setStart] = useState(() => (ready ? open() : null))
+  if (ready && !start) setStart(open())
   return start
 }

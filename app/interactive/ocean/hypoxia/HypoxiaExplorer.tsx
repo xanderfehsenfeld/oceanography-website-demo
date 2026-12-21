@@ -123,10 +123,7 @@ export default function HypoxiaExplorer({
 
   // While playing, the clock's playhead (a fractional month) is the time;
   // paused, the month in the URL is.
-  const onMonth = useCallback(
-    (m: number) => set({ month: monthKey(startYear, m) }),
-    [set, startYear]
-  )
+  const onMonth = (m: number) => set({ month: monthKey(startYear, m) })
   const clock = useMonthClock({
     month,
     monthCount,
@@ -198,11 +195,8 @@ export default function HypoxiaExplorer({
 
   // ------------------------------------------------------- hover and pins
 
-  const hasData = useCallback(
-    (cell: Cell) =>
-      !!grid && !!depth && depth[cellIndex(grid, cell)] !== NO_DATA,
-    [grid, depth]
-  )
+  const hasData = (cell: Cell) =>
+    !!grid && !!depth && depth[cellIndex(grid, cell)] !== NO_DATA
   const { pins, add, move, remove } = usePins(grid, hasData)
   const [hover, setHover] = useState<{
     lat: number
@@ -268,132 +262,97 @@ export default function HypoxiaExplorer({
   const missing = manifestError || areasError || gridError
   const isLoading = !grid || !field
 
-  // The panels below are built with useMemo so that playback, which
-  // re-renders this component on every frame to move the blend, doesn't
-  // re-render them until the month (or something they show) changes.
-
-  const legend = useMemo(
-    () => (
-      <MapLegend title="Oxygen at the sea floor">
-        <ColorLegend
-          scale={scale}
-          units="mg/L"
-          format={(v) => v.toFixed(0)}
-          marker={hoverValue}
-          marks={[thresholdValue]}
-        />
-        <div
-          className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]"
-          data-testid="threshold-key"
-        >
-          <span
-            aria-hidden
-            className="inline-block h-3 w-5 rounded-[2px] border-[1.5px] border-white outline outline-1 outline-black"
-            style={{
-              background: `repeating-linear-gradient(135deg, ${scale.interpolate(0.12)} 0 3px, #fff 3px 4px)`,
-            }}
-          />
-          <span id="threshold-label">Low: below</span>
-          <ToggleGroup
-            value={threshold}
-            aria-labelledby="threshold-label"
-            onValueChange={(v) => set({ threshold: v as Threshold })}
-          >
-            {THRESHOLDS.map((t) => (
-              <ToggleGroupItem key={t} value={t} aria-label={`${t} mg/L`}>
-                {t}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          mg/L
-        </div>
-        <BiasNote short />
-      </MapLegend>
-    ),
-    [scale, hoverValue, thresholdValue, threshold, set]
-  )
-
-  const controls = useMemo(
-    () => (
-      <TimeDock
-        label={
-          <Skeleton loading={isLoading && !missing}>
-            {monthLabel(startYear, shownMonth)}
-          </Skeleton>
-        }
-        status={
-          allLoaded || missing
-            ? null
-            : `Loading ${loadedYears} of ${years.length || "?"} years`
-        }
-        playing={playing}
-        onTogglePlay={togglePlay}
-        onStep={(d) => goTo(shownMonth + d)}
-        unit="month"
+  const legend = (
+    <MapLegend title="Oxygen at the sea floor">
+      <ColorLegend
+        scale={scale}
+        units="mg/L"
+        format={(v) => v.toFixed(0)}
+        marker={hoverValue}
+        marks={[thresholdValue]}
+      />
+      <div
+        className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]"
+        data-testid="threshold-key"
       >
-        <TimelineStrip
-          times={times}
-          values={stripSeries}
-          selectedIndex={shownMonth}
-          onSelectIndex={goTo}
-          label={`Month, with the area of the ${STRIP_REGION_NAME} below ${threshold} mg/L`}
-          formatValue={formatKm2}
-          formatTime={(t) => {
-            const d = new Date(t)
-            return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
+        <span
+          aria-hidden
+          className="inline-block h-3 w-5 rounded-[2px] border-[1.5px] border-white outline outline-1 outline-black"
+          style={{
+            background: `repeating-linear-gradient(135deg, ${scale.interpolate(0.12)} 0 3px, #fff 3px 4px)`,
           }}
         />
-      </TimeDock>
-    ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- togglePlay changes only with what is listed
-    [
-      threshold,
-      shownMonth,
-      playing,
-      isLoading,
-      missing,
-      allLoaded,
-      loadedYears,
-      years.length,
-      times,
-      stripSeries,
-      startYear,
-      goTo,
-    ]
+        <span id="threshold-label">Low: below</span>
+        <ToggleGroup
+          value={threshold}
+          aria-labelledby="threshold-label"
+          onValueChange={(v) => set({ threshold: v as Threshold })}
+        >
+          {THRESHOLDS.map((t) => (
+            <ToggleGroupItem key={t} value={t} aria-label={`${t} mg/L`}>
+              {t}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        mg/L
+      </div>
+      <BiasNote short />
+    </MapLegend>
   )
 
-  const readout = useMemo(() => {
-    // Nothing over land: a card there would only be in the way
-    if (!hover || hoverValue === null || hoverValue !== hoverValue) return null
-    return {
-      lat: hover.lat,
-      lng: hover.lng,
-      content: (
-        <>
-          <strong>{fmtOxygen(hoverValue)}</strong> (
-          {hoverValue < thresholdValue ? "below" : "not below"} {threshold}{" "}
-          mg/L)
-          <br />
+  const controls = (
+    <TimeDock
+      label={
+        <Skeleton loading={isLoading && !missing}>
           {monthLabel(startYear, shownMonth)}
-          {hoverDepth !== null && hoverDepth === hoverDepth && (
-            <>, sea floor {Math.round(hoverDepth)} m down</>
-          )}
-          <br />
-          <span className="opacity-75">
-            {formatLatLng(hover.lat, hover.lng)}
-          </span>
-        </>
-      ),
-    }
-  }, [
-    hover,
-    hoverValue,
-    hoverDepth,
-    thresholdValue,
-    threshold,
-    startYear,
-    shownMonth,
-  ])
+        </Skeleton>
+      }
+      status={
+        allLoaded || missing
+          ? null
+          : `Loading ${loadedYears} of ${years.length || "?"} years`
+      }
+      playing={playing}
+      onTogglePlay={togglePlay}
+      onStep={(d) => goTo(shownMonth + d)}
+      unit="month"
+    >
+      <TimelineStrip
+        times={times}
+        values={stripSeries}
+        selectedIndex={shownMonth}
+        onSelectIndex={goTo}
+        label={`Month, with the area of the ${STRIP_REGION_NAME} below ${threshold} mg/L`}
+        formatValue={formatKm2}
+        formatTime={(t) => {
+          const d = new Date(t)
+          return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
+        }}
+      />
+    </TimeDock>
+  )
+
+  // Nothing over land: a card there would only be in the way
+  const readout = hover && hoverValue !== null && !Number.isNaN(hoverValue) ? {
+    lat: hover.lat,
+    lng: hover.lng,
+    content: (
+      <>
+        <strong>{fmtOxygen(hoverValue)}</strong> (
+        {hoverValue < thresholdValue ? "below" : "not below"} {threshold}{" "}
+        mg/L)
+        <br />
+        {monthLabel(startYear, shownMonth)}
+        {hoverDepth !== null && hoverDepth === hoverDepth && (
+          <>, sea floor {Math.round(hoverDepth)} m down</>
+        )}
+        <br />
+        <span className="opacity-75">
+          {formatLatLng(hover.lat, hover.lng)}
+        </span>
+      </>
+    ),
+  } : null
 
   const mapRegions = useMemo(
     () =>
@@ -412,90 +371,69 @@ export default function HypoxiaExplorer({
   // On the map, or on a phone in the panel under it
   const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
 
-  const pinChart = useMemo(
-    () =>
-      pins.length > 0 && (
-      <div className="space-y-2">
-        <PinList pins={pins} onRemove={remove} />
-        <p className="mb-1 text-sm font-medium in-data-[land-panel]:text-xs">
-          Bottom oxygen at the pins, mg/L
-          {!allLoaded && " (loading…)"}
-        </p>
-        <TimeSeriesChart
-          times={times}
-          series={[
-            // a second entry makes the chart show its legend for one pin
-            {
-              id: "threshold",
-              label: `${threshold} mg/L`,
-              color: "var(--area-line)",
-              values: new Float32Array(monthCount).fill(thresholdValue),
-              dashed: true,
-              width: 1.25,
-            },
-            ...pinSeries.map((s) => ({
-              id: `pin-${s.pin.id}`,
-              label: `Pin ${s.pin.slot + 1}`,
-              color: `var(--pin-${s.pin.slot})`,
-              values: s.values,
-            })),
-          ]}
-          selectedIndex={shownMonth}
-          onSelectIndex={goTo}
-          formatValue={(v) => v.toFixed(2)}
-          formatTime={(t) => {
-            const d = new Date(t)
-            return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-          }}
-          baseline={0}
-          label="Bottom oxygen at the pinned points by month, mg/L"
-          csvName="bottom-oxygen-at-pins"
-        />
-      </div>
-      ),
-    [
-      threshold,
-      thresholdValue,
-      shownMonth,
-      monthCount,
-      times,
-      pins,
-      pinSeries,
-      allLoaded,
-      goTo,
-      remove,
-    ]
+  const pinChart = pins.length > 0 && (
+  <div className="space-y-2">
+    <PinList pins={pins} onRemove={remove} />
+    <p className="mb-1 text-sm font-medium in-data-[land-panel]:text-xs">
+      Bottom oxygen at the pins, mg/L
+      {!allLoaded && " (loading…)"}
+    </p>
+    <TimeSeriesChart
+      times={times}
+      series={[
+        // a second entry makes the chart show its legend for one pin
+        {
+          id: "threshold",
+          label: `${threshold} mg/L`,
+          color: "var(--area-line)",
+          values: new Float32Array(monthCount).fill(thresholdValue),
+          dashed: true,
+          width: 1.25,
+        },
+        ...pinSeries.map((s) => ({
+          id: `pin-${s.pin.id}`,
+          label: `Pin ${s.pin.slot + 1}`,
+          color: `var(--pin-${s.pin.slot})`,
+          values: s.values,
+        })),
+      ]}
+      selectedIndex={shownMonth}
+      onSelectIndex={goTo}
+      formatValue={(v) => v.toFixed(2)}
+      formatTime={(t) => {
+        const d = new Date(t)
+        return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
+      }}
+      baseline={0}
+      label="Bottom oxygen at the pinned points by month, mg/L"
+      csvName="bottom-oxygen-at-pins"
+    />
+  </div>
   )
 
   const hasPins = pins.length > 0
-  const panel = useMemo(
-    () => (
-      <section className="not-prose space-y-4" aria-label="Investigate">
-        {!hasPins && <PinList pins={[]} onRemove={remove} />}
-        <div ref={setChartHome} />
-      </section>
-    ),
-    [hasPins, remove]
+  const panel = (
+    <section className="not-prose space-y-4" aria-label="Investigate">
+      {!hasPins && <PinList pins={[]} onRemove={remove} />}
+      <div ref={setChartHome} />
+    </section>
   )
 
-  const landPanels = useMemo<LandPanel[]>(
-    () => [
-      ...(pinChart
-        ? [
-            {
-              id: "pinChart",
-              title: "Pins",
-              priority: 2,
-              content: pinChart,
-              home: chartHome,
-              size: { width: 300, height: 320 },
-              narrow: 246,
-            },
-          ]
-        : []),
-    ],
-    [pinChart, chartHome]
-  )
+  const landPanels: LandPanel[] = [
+    ...(pinChart
+      ? [
+          {
+            id: "pinChart",
+            title: "Pins",
+            priority: 2,
+            content: pinChart,
+            home: chartHome,
+            size: { width: 300, height: 320 },
+            narrow: 246,
+          },
+        ]
+      : []),
+  ]
 
   const mapPins = useMemo(
     () =>

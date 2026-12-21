@@ -3,7 +3,6 @@
 import {
   ReactNode,
   useCallback,
-  useEffect,
   useMemo,
   useState,
 } from "react"
@@ -132,14 +131,8 @@ export default function CurrentsExplorer({
     monthIndex(DEFAULT_MONTH, startYear, monthCount) ??
     0
   const year = Math.floor(month / 12)
-  const setMonth = useCallback(
-    (index: number) => set({ month: monthKey(startYear, index) }),
-    [set, startYear]
-  )
-  const setCalendarMonth = useCallback(
-    (m: number) => setMonth(Math.min(monthCount - 1, year * 12 + m)),
-    [setMonth, monthCount, year]
-  )
+  const setMonth = (index: number) => set({ month: monthKey(startYear, index) })
+  const setCalendarMonth = (m: number) => setMonth(Math.min(monthCount - 1, year * 12 + m))
   // Set once the first month is on the map: see `autoplay` below
   const [started, setStarted] = useState(false)
   const clock = useMonthClock({
@@ -210,7 +203,10 @@ export default function CurrentsExplorer({
   const frame = packedFor(baseMonth)
   const frameNext = playing && baseMonth < last ? packedFor(baseMonth + 1) : null
   const blend = frameNext ? clock.blend : 0
-  const shownFrame = frameFor(shownMonth)
+  const shownFrame = useMemo(
+    () => frameFor(shownMonth),
+    [frameFor, shownMonth]
+  )
   if (frame && !started) setStarted(true)
 
   const showBackdrop = url.backdrop === "speed"
@@ -233,17 +229,15 @@ export default function CurrentsExplorer({
     () => makeColorScale(sequential("tealblues"), SPEED_RANGE),
     []
   )
+  const speed = showBackdrop ? hold(speedFor(baseMonth)) : null
+  const speedNext =
+    showBackdrop && frameNext ? hold(speedFor(baseMonth + 1)) : null
   const backdrop = useMemo(
     () =>
       showBackdrop
-        ? {
-            values: hold(speedFor(baseMonth)),
-            valuesNext: frameNext ? hold(speedFor(baseMonth + 1)) : null,
-            scale: fieldScale,
-          }
+        ? { values: speed, valuesNext: speedNext, scale: fieldScale }
         : null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- speedFor changes with frameFor
-    [showBackdrop, baseMonth, !!frameNext, frameFor, table, fieldScale]
+    [showBackdrop, speed, speedNext, fieldScale]
   )
   const arrows = useMemo(
     () =>
@@ -253,24 +247,17 @@ export default function CurrentsExplorer({
 
   // -------------------------------------------------------------- hover
 
-  const hasData = useCallback(
-    (cell: Cell) =>
-      !!grid &&
-      !!shownFrame &&
-      shownFrame.east[cellIndex(grid, cell)] !== NO_DATA,
-    [grid, shownFrame]
-  )
   const [hover, setHover] = useState<{ lat: number; lng: number } | null>(null)
-  const hoverCell =
-    hover && grid ? nearestDataCell(grid, hover.lat, hover.lng, hasData, 1) : null
   const hoverFlow = useMemo(() => {
-    if (!hoverCell || !grid || !shownFrame || !table) return null
-    const i = cellIndex(grid, hoverCell)
-    const east = table[shownFrame.east[i]]
-    const north = table[shownFrame.north[i]]
-    return { speed: Math.hypot(east, north), bearing: bearingOf(east, north) }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the cell's indexes say whether it changed
-  }, [hoverCell?.row, hoverCell?.col, grid, shownFrame, table])
+    if (!hover || !grid || !shownFrame || !table) return null
+    const { east, north } = shownFrame
+    const hasData = (cell: Cell) => east[cellIndex(grid, cell)] !== NO_DATA
+    const cell = nearestDataCell(grid, hover.lat, hover.lng, hasData, 1)
+    if (!cell) return null
+    const i = cellIndex(grid, cell)
+    const flow = [table[east[i]], table[north[i]]] as const
+    return { speed: Math.hypot(...flow), bearing: bearingOf(...flow) }
+  }, [hover, grid, shownFrame, table])
 
   // --------------------------------------------------------------- text
 
@@ -297,150 +284,114 @@ export default function CurrentsExplorer({
     !typical && !missing && !!manifest && !frameFor(shownMonth)
   const climatologyYears = manifest?.climatology?.years ?? 11
 
-  // Built with useMemo so that playback, which re-renders this component on
-  // every frame to move the blend, doesn't re-render them until something
-  // they show changes.
-
-  const legend = useMemo(
-    () => (
-      <MapLegend title="Surface current speed">
-        <ColorLegend
-          scale={showBackdrop ? fieldScale : lineScale}
-          units="cm/s"
-          format={(v) => (v * 100).toFixed(0)}
-          marker={hoverFlow?.speed}
-        />
-        <div
-          className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px]"
-          // The map under the card must not read this as hovering the water
-          onPointerMove={(e) => e.stopPropagation()}
-        >
-          <ToggleGroup
-            value={typical ? "typical" : "month"}
-            aria-label="Which months"
-            onValueChange={(v) => {
-              // Settle on the month being shown; the year in the link
-              // is kept, so switching back returns to the same month
-              if (playing) clock.toggle()
-              set({ mode: v as Mode })
-            }}
-          >
-            <ToggleGroupItem value="month">This month</ToggleGroupItem>
-            <ToggleGroupItem value="typical">Typical month</ToggleGroupItem>
-          </ToggleGroup>
-          <label className="flex cursor-pointer items-center gap-1.5">
-            <input
-              type="checkbox"
-              checked={showBackdrop}
-              onChange={(e) =>
-                set({ backdrop: e.target.checked ? "speed" : "off" })
-              }
-            />
-            Colour the water by speed
-          </label>
-        </div>
-        <div className="mt-1 text-[11px] opacity-80" data-testid="legend-note">
-          Monthly mean: the tides are averaged out.
-        </div>
-      </MapLegend>
-    ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- clock.toggle changes only with what is listed
-    [
-      showBackdrop,
-      fieldScale,
-      lineScale,
-      hoverFlow?.speed,
-      typical,
-      playing,
-      shownMonth,
-      set,
-    ]
-  )
-
-  const controls = useMemo(
-    () => (
-      <TimeDock
-        label={
-          <Skeleton loading={isLoading && !missing}>
-            {typical
-              ? LONG_MONTHS[shownMonth]
-              : monthLabel(startYear, shownMonth)}
-          </Skeleton>
-        }
-        status={
-          missing
-            ? "No current data"
-            : waitingForYear
-              ? `Loading ${startYear + Math.floor(shownMonth / 12)}…`
-              : typical
-                ? `Average of ${climatologyYears} years`
-                : null
-        }
-        playing={playing}
-        onTogglePlay={clock.toggle}
-        onStep={(d) => goTo(shownMonth + d)}
-        unit="month"
+  const legend = (
+    <MapLegend title="Surface current speed">
+      <ColorLegend
+        scale={showBackdrop ? fieldScale : lineScale}
+        units="cm/s"
+        format={(v) => (v * 100).toFixed(0)}
+        marker={hoverFlow?.speed}
+      />
+      <div
+        className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px]"
+        // The map under the card must not read this as hovering the water
+        onPointerMove={(e) => e.stopPropagation()}
       >
-        <TimelineStrip
-          times={times}
-          values={meanSpeed}
-          selectedIndex={shownMonth}
-          onSelectIndex={goTo}
-          seasons={typical}
-          label="Month, with the mean surface speed over the whole map"
-          formatValue={(v) => `${v.toFixed(1)} cm/s`}
-          formatTime={(t) => {
-            const d = new Date(t)
-            return typical
-              ? LONG_MONTHS[d.getUTCMonth()]
-              : monthLabel(d.getUTCFullYear(), d.getUTCMonth())
+        <ToggleGroup
+          value={typical ? "typical" : "month"}
+          aria-label="Which months"
+          onValueChange={(v) => {
+            // Settle on the month being shown; the year in the link
+            // is kept, so switching back returns to the same month
+            if (playing) clock.toggle()
+            set({ mode: v as Mode })
           }}
-        />
-      </TimeDock>
-    ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- clock.toggle changes only with what is listed
-    [
-      typical,
-      shownMonth,
-      playing,
-      isLoading,
-      missing,
-      waitingForYear,
-      climatologyYears,
-      times,
-      meanSpeed,
-      startYear,
-      goTo,
-    ]
+        >
+          <ToggleGroupItem value="month">This month</ToggleGroupItem>
+          <ToggleGroupItem value="typical">Typical month</ToggleGroupItem>
+        </ToggleGroup>
+        <label className="flex cursor-pointer items-center gap-1.5">
+          <input
+            type="checkbox"
+            checked={showBackdrop}
+            onChange={(e) =>
+              set({ backdrop: e.target.checked ? "speed" : "off" })
+            }
+          />
+          Colour the water by speed
+        </label>
+      </div>
+      <div className="mt-1 text-[11px] opacity-80" data-testid="legend-note">
+        Monthly mean: the tides are averaged out.
+      </div>
+    </MapLegend>
   )
 
-  const readout = useMemo(() => {
-    if (!hover) return null
-    return {
-      lat: hover.lat,
-      lng: hover.lng,
-      content: hoverFlow ? (
-        <>
-          <strong>{fmtSpeed(hoverFlow.speed)}</strong>
-          {hoverFlow.speed > 0 && (
-            <>
-              {" "}
-              towards <strong>{compassPoint(hoverFlow.bearing)}</strong> (
-              {Math.round(hoverFlow.bearing)}°)
-            </>
-          )}
-          <br />
-          Mean for {timeLabel}
-          <br />
-          <span className="opacity-75">
-            {formatLatLng(hover.lat, hover.lng)}
-          </span>
-        </>
-      ) : (
-        <>No ocean data here</>
-      ),
-    }
-  }, [hover, hoverFlow, timeLabel])
+  const controls = (
+    <TimeDock
+      label={
+        <Skeleton loading={isLoading && !missing}>
+          {typical
+            ? LONG_MONTHS[shownMonth]
+            : monthLabel(startYear, shownMonth)}
+        </Skeleton>
+      }
+      status={
+        missing
+          ? "No current data"
+          : waitingForYear
+            ? `Loading ${startYear + Math.floor(shownMonth / 12)}…`
+            : typical
+              ? `Average of ${climatologyYears} years`
+              : null
+      }
+      playing={playing}
+      onTogglePlay={clock.toggle}
+      onStep={(d) => goTo(shownMonth + d)}
+      unit="month"
+    >
+      <TimelineStrip
+        times={times}
+        values={meanSpeed}
+        selectedIndex={shownMonth}
+        onSelectIndex={goTo}
+        seasons={typical}
+        label="Month, with the mean surface speed over the whole map"
+        formatValue={(v) => `${v.toFixed(1)} cm/s`}
+        formatTime={(t) => {
+          const d = new Date(t)
+          return typical
+            ? LONG_MONTHS[d.getUTCMonth()]
+            : monthLabel(d.getUTCFullYear(), d.getUTCMonth())
+        }}
+      />
+    </TimeDock>
+  )
+
+  const readout = hover ? {
+    lat: hover.lat,
+    lng: hover.lng,
+    content: hoverFlow ? (
+      <>
+        <strong>{fmtSpeed(hoverFlow.speed)}</strong>
+        {hoverFlow.speed > 0 && (
+          <>
+            {" "}
+            towards <strong>{compassPoint(hoverFlow.bearing)}</strong> (
+            {Math.round(hoverFlow.bearing)}°)
+          </>
+        )}
+        <br />
+        Mean for {timeLabel}
+        <br />
+        <span className="opacity-75">
+          {formatLatLng(hover.lat, hover.lng)}
+        </span>
+      </>
+    ) : (
+      <>No ocean data here</>
+    ),
+  } : null
 
   const [sparse] = useState(
     () =>

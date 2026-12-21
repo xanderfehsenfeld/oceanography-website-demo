@@ -57,13 +57,9 @@ export default function TimelineStrip({
   const [i0, i1] = range ?? [0, times.length - 1]
   const clamp = (i: number) => Math.min(i1, Math.max(i0, i))
 
-  const x = useMemo(
-    () =>
-      scaleUtc()
-        .domain([times[i0], times[i1]])
-        .range([0, Math.max(1, width)]),
-    [times, i0, i1, width]
-  )
+  const x = scaleUtc()
+    .domain([times[i0], times[i1]])
+    .range([0, Math.max(1, width)])
 
   const { y, linePath, above, below } = useMemo(() => {
     let lo = Infinity

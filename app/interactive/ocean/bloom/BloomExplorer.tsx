@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 
 
@@ -142,10 +142,7 @@ export default function BloomExplorer({
     indexOfYear(DEFAULT_YEAR) ??
     years.length - 1
 
-  const onYear = useCallback(
-    (i: number) => set({ year: String(years[i]) }),
-    [set, years]
-  )
+  const onYear = (i: number) => set({ year: String(years[i]) })
   // The page's one clock, counted in years. (useMonthClock only counts
   // steps; here a step is a year.)
   const clock = useMonthClock({
@@ -197,11 +194,8 @@ export default function BloomExplorer({
 
   // ------------------------------------------------------- hover and pins
 
-  const hasData = useCallback(
-    (cell: Cell) =>
-      !!grid && !!median && median[cellIndex(grid, cell)] !== NO_DATA,
-    [grid, median]
-  )
+  const hasData = (cell: Cell) =>
+    !!grid && !!median && median[cellIndex(grid, cell)] !== NO_DATA
   const { pins, add, move, remove } = usePins(grid, hasData)
   const [hover, setHover] = useState<{
     lat: number
@@ -275,138 +269,111 @@ export default function BloomExplorer({
   const isLoading = !grid || !field
   const units = manifest ? prettyUnits(manifest.sourceUnits) : ""
 
-  // The panels below are built with useMemo so that playback, which
-  // re-renders this component on every frame to move the blend, doesn't
-  // re-render them until the year (or something they show) changes.
-
-  const legend = useMemo(
-    () => (
-      <MapLegend
-        title={
-          view === "diff"
-            ? "Bloom start, compared with usual"
-            : "Day the spring bloom starts"
-        }
-      >
-        {view === "diff" ? (
-          <ColorLegend
-            scale={scale}
-            units=""
-            format={(v) =>
-              v === 0
-                ? "as usual"
-                : `${Math.abs(v)} d ${v < 0 ? "earlier" : "later"}`
-            }
-            marker={hoverDiff}
-          />
-        ) : (
-          <DateLegend scale={scale} marker={hoverStart} />
-        )}
-        <div
-          className="mt-1.5 flex items-center gap-1.5 text-[11px]"
-          data-testid="no-start-key"
-        >
-          <span
-            aria-hidden
-            className="inline-block h-3 w-5 rounded-[2px]"
-            style={{
-              background: `repeating-linear-gradient(45deg, ${NO_START_CSS} 0 3px, #cfcfcf 3px 4px)`,
-            }}
-          />
-          {view === "diff"
-            ? "No start, or too few years to say what is usual"
-            : "No bloom start found"}
-        </div>
-        <ToggleGroup
-          value={view}
-          aria-label="What the map shows"
-          className="mt-1.5"
-          onValueChange={(v) => set({ view: v as View })}
-        >
-          <ToggleGroupItem value="date">Start date</ToggleGroupItem>
-          <ToggleGroupItem value="diff">Versus usual</ToggleGroupItem>
-        </ToggleGroup>
-        <ModelNote short />
-      </MapLegend>
-    ),
-    [view, scale, hoverDiff, hoverStart, set]
-  )
-
-  const controls = useMemo(
-    () => (
-      <TimeDock
-        label={<Skeleton loading={isLoading && !missing}>{shownYear}</Skeleton>}
-        status={
-          allLoaded || missing
-            ? null
-            : `Loading ${loadedYears} of ${files.length || "?"} years`
-        }
-        playing={playing}
-        onTogglePlay={togglePlay}
-        onStep={(d) => goTo(shownIndex + d)}
-        unit="year"
-      >
-        <TimelineStrip
-          times={times}
-          values={stripValues}
-          selectedIndex={shownIndex}
-          onSelectIndex={goTo}
-          label={`Year, with the median bloom start in ${region?.label ?? "the region"} (higher is later)`}
-          formatValue={(v) => formatDayOfYear(v)}
-          formatTime={(t) => String(new Date(t).getUTCFullYear())}
+  const legend = (
+    <MapLegend
+      title={
+        view === "diff"
+          ? "Bloom start, compared with usual"
+          : "Day the spring bloom starts"
+      }
+    >
+      {view === "diff" ? (
+        <ColorLegend
+          scale={scale}
+          units=""
+          format={(v) =>
+            v === 0
+              ? "as usual"
+              : `${Math.abs(v)} d ${v < 0 ? "earlier" : "later"}`
+          }
+          marker={hoverDiff}
         />
-      </TimeDock>
-    ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- togglePlay changes only with what is listed
-    [
-      shownIndex,
-      shownYear,
-      playing,
-      isLoading,
-      missing,
-      allLoaded,
-      loadedYears,
-      files.length,
-      times,
-      stripValues,
-      region,
-      goTo,
-    ]
+      ) : (
+        <DateLegend scale={scale} marker={hoverStart} />
+      )}
+      <div
+        className="mt-1.5 flex items-center gap-1.5 text-[11px]"
+        data-testid="no-start-key"
+      >
+        <span
+          aria-hidden
+          className="inline-block h-3 w-5 rounded-[2px]"
+          style={{
+            background: `repeating-linear-gradient(45deg, ${NO_START_CSS} 0 3px, #cfcfcf 3px 4px)`,
+          }}
+        />
+        {view === "diff"
+          ? "No start, or too few years to say what is usual"
+          : "No bloom start found"}
+      </div>
+      <ToggleGroup
+        value={view}
+        aria-label="What the map shows"
+        className="mt-1.5"
+        onValueChange={(v) => set({ view: v as View })}
+      >
+        <ToggleGroupItem value="date">Start date</ToggleGroupItem>
+        <ToggleGroupItem value="diff">Versus usual</ToggleGroupItem>
+      </ToggleGroup>
+      <ModelNote short />
+    </MapLegend>
   )
 
-  const readout = useMemo(() => {
-    if (!hover) return null
-    return {
-      lat: hover.lat,
-      lng: hover.lng,
-      content:
-        hover.cell && shownBytes ? (
-          <>
-            {hoverStart !== null ? (
-              <>
-                Bloom starts{" "}
-                <strong>{formatDayOfYear(hoverStart, shownYear)}</strong>{" "}
-                {shownYear}
-                <br />
-                {hoverDiff !== null && hoverUsual !== null
-                  ? hoverDiff === 0
-                    ? "The usual day here"
-                    : `${daysWord(Math.abs(hoverDiff))} ${hoverDiff < 0 ? "earlier" : "later"} than usual here (${formatDayOfYear(hoverUsual, shownYear, true)})`
-                  : "Too few years with a start to say what is usual"}
-              </>
-            ) : (
-              <strong>No bloom start found in {shownYear}</strong>
-            )}
-            <br />
-            <span className="opacity-75">
-              {formatLatLng(hover.lat, hover.lng)}
-            </span>
-          </>
-        ) : (
-          <>No ocean data here</>
-        ),
-    }
-  }, [hover, shownBytes, hoverStart, hoverDiff, hoverUsual, shownYear])
+  const controls = (
+    <TimeDock
+      label={<Skeleton loading={isLoading && !missing}>{shownYear}</Skeleton>}
+      status={
+        allLoaded || missing
+          ? null
+          : `Loading ${loadedYears} of ${files.length || "?"} years`
+      }
+      playing={playing}
+      onTogglePlay={togglePlay}
+      onStep={(d) => goTo(shownIndex + d)}
+      unit="year"
+    >
+      <TimelineStrip
+        times={times}
+        values={stripValues}
+        selectedIndex={shownIndex}
+        onSelectIndex={goTo}
+        label={`Year, with the median bloom start in ${region?.label ?? "the region"} (higher is later)`}
+        formatValue={(v) => formatDayOfYear(v)}
+        formatTime={(t) => String(new Date(t).getUTCFullYear())}
+      />
+    </TimeDock>
+  )
+
+  const readout = hover ? {
+    lat: hover.lat,
+    lng: hover.lng,
+    content:
+      hover.cell && shownBytes ? (
+        <>
+          {hoverStart !== null ? (
+            <>
+              Bloom starts{" "}
+              <strong>{formatDayOfYear(hoverStart, shownYear)}</strong>{" "}
+              {shownYear}
+              <br />
+              {hoverDiff !== null && hoverUsual !== null
+                ? hoverDiff === 0
+                  ? "The usual day here"
+                  : `${daysWord(Math.abs(hoverDiff))} ${hoverDiff < 0 ? "earlier" : "later"} than usual here (${formatDayOfYear(hoverUsual, shownYear, true)})`
+                : "Too few years with a start to say what is usual"}
+            </>
+          ) : (
+            <strong>No bloom start found in {shownYear}</strong>
+          )}
+          <br />
+          <span className="opacity-75">
+            {formatLatLng(hover.lat, hover.lng)}
+          </span>
+        </>
+      ) : (
+        <>No ocean data here</>
+      ),
+  } : null
 
   const mapRegions = useMemo(
     () =>
@@ -426,167 +393,135 @@ export default function BloomExplorer({
   const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
   // The trends are through all the years, so nothing here changes with the
   // year shown: that is in the labels on the map
-  const trends = useMemo(
-    () => (
-      <div>
-        <h3 className="text-lg font-semibold in-data-[land-panel]:text-xs">
-          Is the bloom getting earlier?
-        </h3>
-        {stats && regions ? (
-          <table
-            className="mt-2 w-full text-sm in-data-[land-panel]:mt-1 in-data-[land-panel]:text-xs"
-            data-testid="region-trends"
-          >
-            <tbody>
-              {regions.map((r) => {
-                const s = stats.regions[r.id]
-                if (!s) return null
-                return (
-                  <tr key={r.id} className="border-b last:border-0">
-                    <th scope="row" className="py-1 pr-2 text-left font-normal">
-                      {r.label}
-                    </th>
-                    <td className="py-1 text-right tabular-nums">
-                      {shortTrend(s.trend)}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        ) : (
-          <p className="mt-2 text-sm">
-            {missing ? "No regional data." : "Loading regional trends…"}
-          </p>
-        )}
-        <p className="mt-1 text-xs opacity-80">
-          Change per decade, with its 95% uncertainty. One smaller than its ±
-          cannot be told apart from no change.
+  const trends = (
+    <div>
+      <h3 className="text-lg font-semibold in-data-[land-panel]:text-xs">
+        Is the bloom getting earlier?
+      </h3>
+      {stats && regions ? (
+        <table
+          className="mt-2 w-full text-sm in-data-[land-panel]:mt-1 in-data-[land-panel]:text-xs"
+          data-testid="region-trends"
+        >
+          <tbody>
+            {regions.map((r) => {
+              const s = stats.regions[r.id]
+              if (!s) return null
+              return (
+                <tr key={r.id} className="border-b last:border-0">
+                  <th scope="row" className="py-1 pr-2 text-left font-normal">
+                    {r.label}
+                  </th>
+                  <td className="py-1 text-right tabular-nums">
+                    {shortTrend(s.trend)}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <p className="mt-2 text-sm">
+          {missing ? "No regional data." : "Loading regional trends…"}
         </p>
-      </div>
-    ),
-    [stats, regions, missing]
+      )}
+      <p className="mt-1 text-xs opacity-80">
+        Change per decade, with its 95% uncertainty. One smaller than its ±
+        cannot be told apart from no change.
+      </p>
+    </div>
   )
 
-  const pinCharts = useMemo(() => {
-    if (!hasPins || !manifest) return null
-    const seriesStart = surface ? Date.parse(`${surface.start}T00:00:00Z`) : 0
-    return (
-          <div className="space-y-3">
-            <PinList pins={pins} onRemove={remove} />
-            <p className="text-sm font-medium in-data-[land-panel]:text-xs">
-              Daily surface phytoplankton at the pins in {shownYear}, {units}
-              {pinsLoading && " (loading…)"}
-            </p>
-            {pinError || blocksError || surfaceError ? (
-              <p className="text-sm" role="alert" data-testid="pin-missing">
-                The daily series for pinned points could not be loaded (the
-                surface explorer&rsquo;s series files or this page&rsquo;s block
-                files are missing). The map and the regional chart still work.
-              </p>
-            ) : (
-              <>
-                {pins.map((p, k) => {
-                  const b = blocks
-                    ? blockIndex(p.row, p.col, shownIndex, manifest.blocks)
-                    : -1
-                  return (
-                    <PinSeries
-                      key={p.id}
-                      pin={p}
-                      year={shownYear}
-                      values={surface ? pinValues?.[k] : undefined}
-                      seriesStart={seriesStart}
-                      definition={manifest.definition}
-                      threshold={blocks ? blocks.threshold[b] : NaN}
-                      blockStart={
-                        blocks ? startDay(blocks.start[b], noBloom) : null
-                      }
-                      cellStart={
-                        grid
-                          ? startDay(shownBytes?.[cellIndex(grid, p)], noBloom)
-                          : null
-                      }
-                      blockCells={manifest.blocks.blockSize}
-                      units={units}
-                    />
-                  )
-                })}
-                <p className="text-xs text-[#666666] in-data-[land-panel]:hidden dark:text-[#9c9c9c]">
-                  Each curve is the average over a block of{" "}
-                  {manifest.blocks.blockSize} × {manifest.blocks.blockSize}{" "}
-                  model cells around the pin (about 4 km across in Puget Sound,
-                  wider offshore), stored in steps of 1 to 2%: the finest daily
-                  series this site keeps. The start and threshold marked on it
-                  were found on that same block average, by the same rule as the
-                  map. The map dates every cell separately, so the pinned
-                  cell&rsquo;s own date can differ; it is drawn as a dashed line
-                  when it does.
-                </p>
-              </>
-            )}
-          </div>
-    )
-  }, [
-    regionStats,
-    shownIndex,
-    shownYear,
-    region,
-    manifest,
-    pins,
-    hasPins,
-    pinValues,
-    pinsLoading,
-    pinError,
-    blocksError,
-    surfaceError,
-    blocks,
-    surface,
-    grid,
-    shownBytes,
-    noBloom,
-    units,
-    remove,
-  ])
-
-  const panel = useMemo(
-    () => (
-      <section className="not-prose space-y-4" aria-label="Investigate">
-        <div ref={setTrendsHome} />
-        {!hasPins && <PinList pins={[]} onRemove={remove} />}
-        <div ref={setChartHome} />
-      </section>
-    ),
-    [hasPins, remove]
+  const seriesStart = surface ? Date.parse(`${surface.start}T00:00:00Z`) : 0
+  const pinCharts = hasPins && manifest && (
+    <div className="space-y-3">
+      <PinList pins={pins} onRemove={remove} />
+      <p className="text-sm font-medium in-data-[land-panel]:text-xs">
+        Daily surface phytoplankton at the pins in {shownYear}, {units}
+        {pinsLoading && " (loading…)"}
+      </p>
+      {pinError || blocksError || surfaceError ? (
+        <p className="text-sm" role="alert" data-testid="pin-missing">
+          The daily series for pinned points could not be loaded (the
+          surface explorer&rsquo;s series files or this page&rsquo;s block
+          files are missing). The map and the regional chart still work.
+        </p>
+      ) : (
+        <>
+          {pins.map((p, k) => {
+            const b = blocks
+              ? blockIndex(p.row, p.col, shownIndex, manifest.blocks)
+              : -1
+            return (
+              <PinSeries
+                key={p.id}
+                pin={p}
+                year={shownYear}
+                values={surface ? pinValues?.[k] : undefined}
+                seriesStart={seriesStart}
+                definition={manifest.definition}
+                threshold={blocks ? blocks.threshold[b] : NaN}
+                blockStart={
+                  blocks ? startDay(blocks.start[b], noBloom) : null
+                }
+                cellStart={
+                  grid
+                    ? startDay(shownBytes?.[cellIndex(grid, p)], noBloom)
+                    : null
+                }
+                blockCells={manifest.blocks.blockSize}
+                units={units}
+              />
+            )
+          })}
+          <p className="text-xs text-[#666666] in-data-[land-panel]:hidden dark:text-[#9c9c9c]">
+            Each curve is the average over a block of{" "}
+            {manifest.blocks.blockSize} × {manifest.blocks.blockSize}{" "}
+            model cells around the pin (about 4 km across in Puget Sound,
+            wider offshore), stored in steps of 1 to 2%: the finest daily
+            series this site keeps. The start and threshold marked on it
+            were found on that same block average, by the same rule as the
+            map. The map dates every cell separately, so the pinned
+            cell&rsquo;s own date can differ; it is drawn as a dashed line
+            when it does.
+          </p>
+        </>
+      )}
+    </div>
   )
 
-  const landPanels = useMemo<LandPanel[]>(
-    () => [
-      ...(pinCharts
-        ? [
-            {
-              id: "pinChart",
-              title: "Pins",
-              priority: 2,
-              content: pinCharts,
-              home: chartHome,
-              size: { width: 300, height: 320 },
-              narrow: 246,
-            },
-          ]
-        : []),
-      {
-        id: "trends",
-        title: "Trends",
-        priority: 5,
-        content: trends,
-        home: trendsHome,
-        size: { width: 300, height: 220 },
-        narrow: 246,
-      },
-    ],
-    [pinCharts, chartHome, trends, trendsHome]
+  const panel = (
+    <section className="not-prose space-y-4" aria-label="Investigate">
+      <div ref={setTrendsHome} />
+      {!hasPins && <PinList pins={[]} onRemove={remove} />}
+      <div ref={setChartHome} />
+    </section>
   )
+
+  const landPanels: LandPanel[] = [
+    ...(pinCharts
+      ? [
+          {
+            id: "pinChart",
+            title: "Pins",
+            priority: 2,
+            content: pinCharts,
+            home: chartHome,
+            size: { width: 300, height: 320 },
+            narrow: 246,
+          },
+        ]
+      : []),
+    {
+      id: "trends",
+      title: "Trends",
+      priority: 5,
+      content: trends,
+      home: trendsHome,
+      size: { width: 300, height: 220 },
+      narrow: 246,
+    },
+  ]
 
   const mapPins = useMemo(
     () =>

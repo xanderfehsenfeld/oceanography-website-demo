@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 
 import {
   effectiveZoom,
@@ -54,10 +54,8 @@ export function usePlaceLabels(enabled: boolean, zoom: number, pitch = 0) {
   // changed the letter size): panning and turning leave the selection as
   // it is
   const step = selectionZoom(effectiveZoom(zoom, pitch))
-  const selected = useMemo(
-    () =>
-      enabled ? selectLabels(places, step, step + SELECTION_ZOOM_STEP) : NONE,
-    [enabled, places, step]
-  )
-  return useMemo(() => ({ places, selected }), [places, selected])
+  const selected = enabled
+    ? selectLabels(places, step, step + SELECTION_ZOOM_STEP)
+    : NONE
+  return { places, selected }
 }

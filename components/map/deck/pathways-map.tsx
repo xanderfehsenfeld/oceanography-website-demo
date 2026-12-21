@@ -2,7 +2,6 @@
 
 import {
   ReactNode,
-  useCallback,
   useEffect,
   useEffectEvent,
   useMemo,
@@ -241,35 +240,31 @@ export default function PathwaysMap({
   ])
 
   // ── pointer input ─────────────────────────────────────────────────────────
-  const pickAt = useCallback(
-    (viewport: Viewport, x: number, y: number, restart: boolean) => {
-      const next = pathwaysOriginAt(viewport, x, y)
-      // setReticule(next)
-      if (next && restart) setOrigin(next)
-    },
-    []
-  )
+  const pickAt = (
+    viewport: Viewport,
+    x: number,
+    y: number,
+    restart: boolean
+  ) => {
+    const next = pathwaysOriginAt(viewport, x, y)
+    // setReticule(next)
+    if (next && restart) setOrigin(next)
+  }
 
-  const onHover = useCallback(
-    (info: PickingInfo) => {
-      if (isInteractingRef.current || !info.viewport || info.x < 0) return
-      const moved =
-        !origin ||
-        Math.hypot(info.x - origin.x, info.y - origin.y) >= MOVE_THRESHOLD_PX
-      pickAt(info.viewport, info.x, info.y, moved)
-    },
-    [pickAt, origin]
-  )
+  const onHover = (info: PickingInfo) => {
+    if (isInteractingRef.current || !info.viewport || info.x < 0) return
+    const moved =
+      !origin ||
+      Math.hypot(info.x - origin.x, info.y - origin.y) >= MOVE_THRESHOLD_PX
+    pickAt(info.viewport, info.x, info.y, moved)
+  }
 
   // Tap support for touch devices, where there is no hover: the ring and the
   // selection stay where they were tapped until the next tap
-  const onClick = useCallback(
-    (info: PickingInfo) => {
-      if (info.viewport && info.x >= 0)
-        pickAt(info.viewport, info.x, info.y, true)
-    },
-    [pickAt]
-  )
+  const onClick = (info: PickingInfo) => {
+    if (info.viewport && info.x >= 0)
+      pickAt(info.viewport, info.x, info.y, true)
+  }
 
   // ── layers ────────────────────────────────────────────────────────────────
   const headFrame = startFrame + elapsedFrames

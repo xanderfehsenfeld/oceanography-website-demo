@@ -94,13 +94,9 @@ export default function TimeSeriesChart({
   const [hover, setHover] = useState<number | null>(null)
   const [i0, i1] = range ?? [0, times.length - 1]
 
-  const x = useMemo(
-    () =>
-      scaleUtc()
-        .domain([times[i0], times[i1]])
-        .range([MARGIN.left, Math.max(MARGIN.left + 1, width - MARGIN.right)]),
-    [times, i0, i1, width]
-  )
+  const x = scaleUtc()
+    .domain([times[i0], times[i1]])
+    .range([MARGIN.left, Math.max(MARGIN.left + 1, width - MARGIN.right)])
 
   const y = useMemo(() => {
     let lo = Infinity

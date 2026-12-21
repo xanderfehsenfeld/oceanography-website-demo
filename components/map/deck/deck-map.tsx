@@ -3,7 +3,6 @@
 import {
   ComponentProps,
   ReactNode,
-  useCallback,
   useContext,
   useEffect,
   useEffectEvent,
@@ -490,10 +489,7 @@ function DeckMap({
     return () => observer.disconnect()
   }, [showFullscreenScale, fillsWindow])
 
-  const axisBounds = useMemo(
-    () => getAxisBounds(viewState, size),
-    [viewState, size]
-  )
+  const axisBounds = getAxisBounds(viewState, size)
 
   const reportViewport = useEffectEvent(() => {
     if (size.width && size.height)
@@ -743,13 +739,10 @@ function DeckMap({
   const isInteracting = useRef(false)
   const refreshTimer = useRef<number | undefined>(undefined)
 
-  const handleHover = useCallback(
-    (info: PickingInfo) => {
-      pointer.current = info.x >= 0 ? { x: info.x, y: info.y } : null
-      onHover?.(info)
-    },
-    [onHover]
-  )
+  const handleHover = (info: PickingInfo) => {
+    pointer.current = info.x >= 0 ? { x: info.x, y: info.y } : null
+    onHover?.(info)
+  }
 
   const refreshHover = useEffectEvent(() => {
     refreshTimer.current = undefined
@@ -765,24 +758,21 @@ function DeckMap({
   }, [hoverRefreshKey])
   useEffect(() => () => window.clearTimeout(refreshTimer.current), [])
 
-  const handleInteractionStateChange = useCallback(
-    (state: {
-      isDragging?: boolean
-      isPanning?: boolean
-      isRotating?: boolean
-      isZooming?: boolean
-    }) => {
-      const interacting = Boolean(
-        state.isDragging ||
-          state.isPanning ||
-          state.isRotating ||
-          state.isZooming
-      )
-      isInteracting.current = interacting
-      onInteractingChange?.(interacting)
-    },
-    [onInteractingChange]
-  )
+  const handleInteractionStateChange = (state: {
+    isDragging?: boolean
+    isPanning?: boolean
+    isRotating?: boolean
+    isZooming?: boolean
+  }) => {
+    const interacting = Boolean(
+      state.isDragging ||
+        state.isPanning ||
+        state.isRotating ||
+        state.isZooming
+    )
+    isInteracting.current = interacting
+    onInteractingChange?.(interacting)
+  }
 
   return (
     <div

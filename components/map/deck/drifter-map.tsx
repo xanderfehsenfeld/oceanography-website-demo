@@ -2,7 +2,6 @@
 
 import {
   ReactNode,
-  useCallback,
   useEffect,
   useEffectEvent,
   useMemo,
@@ -185,7 +184,7 @@ function DrifterMap({
     setHovered(null)
   }
 
-  const onHover = useCallback((info: PickingInfo) => {
+  const onHover = (info: PickingInfo) => {
     if (info.layer?.id === "drifters" && info.index >= 0) {
       setHovered({ id: info.index, x: info.x, y: info.y })
     } else {
@@ -196,41 +195,38 @@ function DrifterMap({
     } else {
       setReticule(null)
     }
-  }, [])
+  }
 
   // During playback a drifter moves out from under a still pointer. Drop the
   // hover then (cursor and tooltip would be stale), but don't pick up the
   // next drifter to pass by: that would flicker without the pointer moving.
-  const onHoverRefresh = useCallback((info: PickingInfo) => {
+  const onHoverRefresh = (info: PickingInfo) => {
     setHovered((current) =>
       current && info.layer?.id === "drifters" && info.index === current.id
         ? current
         : null
     )
-  }, [])
+  }
 
-  const onClick = useCallback(
-    (info: PickingInfo) => {
-      if (info.layer?.id === "drifters" && info.index >= 0) {
-        // Clicking a drifter selects just that drifter
-        setSelected(new Set([info.index]))
-        return
-      }
-      if (!positions || !info.viewport) return
-      // Clicking the map selects every drifter inside the reticule
-      const r = reticuleAt(info.viewport, info.x, info.y)
-      setReticule(r)
-      if (!r) return
-      const inside = pointsInReticule(r, positions)
-      if (inside.length) setSelected(new Set(inside))
-    },
-    [positions]
-  )
+  const onClick = (info: PickingInfo) => {
+    if (info.layer?.id === "drifters" && info.index >= 0) {
+      // Clicking a drifter selects just that drifter
+      setSelected(new Set([info.index]))
+      return
+    }
+    if (!positions || !info.viewport) return
+    // Clicking the map selects every drifter inside the reticule
+    const r = reticuleAt(info.viewport, info.x, info.y)
+    setReticule(r)
+    if (!r) return
+    const inside = pointsInReticule(r, positions)
+    if (inside.length) setSelected(new Set(inside))
+  }
 
-  const onInteractingChange = useCallback((interacting: boolean) => {
+  const onInteractingChange = (interacting: boolean) => {
     setIsInteracting(interacting)
     if (interacting) setReticule(null)
-  }, [])
+  }
 
   // ── marching ants ─────────────────────────────────────────────────────────
   const antsActive = !isPlaying && currentZoom > ANTS_MIN_ZOOM
@@ -252,23 +248,18 @@ function DrifterMap({
   // ── layer data (memoized: rebuilding tracks every frame would be costly) ──
   const hoveredId = hovered?.id
   // Tracks to highlight: hovered (faint) + selected (solid)
-  const highlighted = useMemo(() => {
-    const ids = new Set(selected)
-    if (hoveredId !== undefined) ids.add(hoveredId)
-    return [...ids].map(buffers.track)
-  }, [selected, hoveredId, buffers])
+  const highlighted = [
+    ...new Set(hoveredId === undefined ? selected : [...selected, hoveredId]),
+  ].map(buffers.track)
 
-  const backgroundData = useMemo(
-    () => ({
-      length: drifterCount,
-      startIndices: buffers.startIndices,
-      attributes: {
-        getPath: { value: buffers.tracks, size: 2 },
-        getTimestamps: { value: buffers.distances, size: 1 },
-      },
-    }),
-    [buffers, drifterCount]
-  )
+  const backgroundData = {
+    length: drifterCount,
+    startIndices: buffers.startIndices,
+    attributes: {
+      getPath: { value: buffers.tracks, size: 2 },
+      getTimestamps: { value: buffers.distances, size: 1 },
+    },
+  }
 
   // ── layers ────────────────────────────────────────────────────────────────
   const layers = ({ isDark, viewState }: DeckMapRenderContext) => {
