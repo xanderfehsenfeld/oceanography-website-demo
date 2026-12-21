@@ -1,20 +1,13 @@
 "use client"
 
-import {
-  ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import { ReactNode, useCallback, useMemo, useState } from "react"
 import dynamic from "next/dynamic"
-import { Skeleton, Slider } from "@radix-ui/themes"
-import { useTheme } from "next-themes"
 
+import { Skeleton } from "@/components/ui/skeleton"
+import { Slider } from "@/components/ui/slider"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
-import type { MapTextBoxPlacement } from "@/components/map/deck/map-text-box"
+import { MapPanel } from "@/components/map/map-panel"
+import ExplorerLayout from "@/app/interactive/ocean/_shared/ExplorerLayout"
 import type { PathwaysSelection } from "@/components/map/deck/pathways-map"
 
 import { useFetchData } from "../../useFetchData"
@@ -34,63 +27,6 @@ const DEFAULT_DURATION_HOURS = 24
 
 /** "Dec 17, 2026, 4:00 PM" -> "Dec 17, 4:00 PM" */
 const withoutYear = (label = "") => label.replace(/,\s*\d{4},/, ",")
-
-/**
- * One slider with two handles: drift start and drift end, in whole hours.
- *
- * Radix Themes' Slider doesn't forward props to its thumbs (the elements with
- * role="slider"), and Radix labels a two-thumb slider "Minimum"/"Maximum",
- * re-applying aria-label on every render. aria-labelledby takes precedence
- * over aria-label and Radix leaves it alone, so point each thumb at a hidden
- * label instead.
- */
-function DriftRangeSlider({
-  value,
-  max,
-  startLabel,
-  endLabel,
-  onChange,
-}: {
-  value: [number, number]
-  max: number
-  startLabel: string
-  endLabel: string
-  onChange: (value: [number, number]) => void
-}) {
-  const id = useId()
-  const rootRef = useRef<HTMLSpanElement>(null)
-
-  useEffect(() => {
-    const thumbs = rootRef.current?.querySelectorAll('[role="slider"]') ?? []
-    const valueTexts = [startLabel, endLabel]
-    thumbs.forEach((thumb, i) => {
-      thumb.setAttribute("aria-labelledby", `${id}-${i}`)
-      thumb.setAttribute("aria-valuetext", valueTexts[i])
-    })
-  })
-
-  return (
-    <>
-      <span id={`${id}-0`} className="sr-only">
-        Drift start
-      </span>
-      <span id={`${id}-1`} className="sr-only">
-        Drift end
-      </span>
-      <Slider
-        ref={rootRef}
-        size="1"
-        className="cursor-grab"
-        value={value}
-        min={0}
-        max={max}
-        step={1}
-        minStepsBetweenThumbs={1}
-        onValueChange={([start, end]) => onChange([start, end])}
-      />
-    </>
-  )
-}
 
 function PathwaysStatus({
   selection,
@@ -123,9 +59,19 @@ function PathwaysStatus({
 
   return (
     <p>
-      <strong>{selection.count}</strong>{" "}
-      {selection.count === 1 ? "drifter" : "drifters"} within {radius} at the
-      drift start.{" "}
+      {selection.total > selection.count ? (
+        // More drifters in the ring than are drawn
+        <>
+          Showing the nearest <strong>{selection.count}</strong> of{" "}
+          {selection.total} drifters
+        </>
+      ) : (
+        <>
+          <strong>{selection.count}</strong>{" "}
+          {selection.count === 1 ? "drifter" : "drifters"}
+        </>
+      )}{" "}
+      within {radius} at the drift start.{" "}
       {selection.isComplete
         ? `Showing ${formatDuration(durationHours)} of drift.`
         : `Drifting for ${formatDuration(selection.elapsedFrames * hoursPerFrame)}…`}
@@ -139,20 +85,17 @@ export default function DrifterPathways({
   initialLat,
   initialLong,
   initialZoomLevel,
-  textBox,
 }: {
   children: ReactNode
   dataFilenames: IDataFileNames
   initialLat: number
   initialLong: number
   initialZoomLevel: number
-  /** Where on the map to place the description/status box (over land) */
-  textBox: MapTextBoxPlacement
 }) {
   const {
     isLoading: isLoadingTracks,
     times,
-    points,
+    tracks,
   } = useFetchData(dataFilenames.tracks, dataFilenames.times)
 
   const [isLoadingRender, setIsLoadingRender] = useState(true)
@@ -162,7 +105,7 @@ export default function DrifterPathways({
   const onLoadData = useCallback(() => setIsLoadingRender(false), [])
 
   // The slider works in whole hours; frames are interpolated (several per hour)
-  const frameCount = points.length
+  const { frameCount } = tracks
   const hoursPerFrame = useMemo(
     // If labels can't be parsed, fall back to the 3-day forecast length
     () => getHoursPerFrame(times) ?? 72 / Math.max(frameCount - 1, 1),
@@ -183,12 +126,11 @@ export default function DrifterPathways({
   const startLabel = withoutYear(times[startFrame])
   const endLabel = withoutYear(times[endFrame])
 
-  const { theme } = useTheme()
-
   return (
-    <div className="gap-4 lg:flex">
+    <ExplorerLayout
+      map={
       <PathwaysMap
-        points={points}
+        tracks={tracks}
         startFrame={startFrame}
         durationFrames={endFrame - startFrame}
         onLoadData={onLoadData}
@@ -197,58 +139,72 @@ export default function DrifterPathways({
         initialLong={initialLong}
         zoom={initialZoomLevel}
         controls={
-          <div className={theme === "dark" ? "" : "dark"}>
-            <div
-              className="flex flex-col gap-2 border bg-background px-4 pt-2 pb-4 text-foreground"
-              // Keep slider drags from panning the map
-              onPointerMove={(e) => e.stopPropagation()}
-            >
-              <Skeleton loading={isLoading}>
-                <div
-                  className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs"
-                  data-testid="drift-range"
-                >
-                  <span>
-                    <span className="font-semibold">Drift</span> {startLabel} →{" "}
-                    {endLabel}
-                  </span>
-                  <span className="font-semibold">
-                    {formatDuration(durationHours)}
-                  </span>
-                </div>
-              </Skeleton>
-              <Skeleton loading={isLoading}>
-                <DriftRangeSlider
-                  value={[startHours, endHours]}
-                  max={totalHours}
-                  startLabel={startLabel}
-                  endLabel={endLabel}
-                  onChange={setRange}
-                />
-              </Skeleton>
-            </div>
-          </div>
-        }
-        textBox={textBox}
-        textBoxContent={
-          <div
-            className="border border-black bg-background/85 p-2 text-[11px] leading-snug text-foreground shadow-sm dark:border-white"
-            data-testid="pathways-status"
+          <MapPanel
+            className="flex flex-col gap-2 px-4 pt-2 pb-4"
+            // Keep slider drags from panning the map
+            onPointerMove={(e) => e.stopPropagation()}
           >
-            <p className="mb-1 text-[12px] font-semibold">Drifter Pathways</p>
-            {isLoading ? (
-              <p>Loading drifter tracks…</p>
-            ) : (
-              <PathwaysStatus
-                selection={selection}
-                hoursPerFrame={hoursPerFrame}
-                durationHours={durationHours}
+            <Skeleton loading={isLoading}>
+              <div
+                className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs"
+                data-testid="drift-range"
+              >
+                <span>
+                  <span className="font-semibold">Drift</span> {startLabel} →{" "}
+                  {endLabel}
+                </span>
+                <span className="font-semibold">
+                  {formatDuration(durationHours)}
+                </span>
+              </div>
+            </Skeleton>
+            <Skeleton loading={isLoading}>
+              {/* Two thumbs: drift start and drift end, in whole hours */}
+              <Slider
+                value={[startHours, endHours]}
+                min={0}
+                max={totalHours}
+                step={1}
+                minStepsBetweenThumbs={1}
+                onValueChange={([start, end]) => setRange([start, end])}
+                thumbs={[
+                  { "aria-label": "Drift start", "aria-valuetext": startLabel },
+                  { "aria-label": "Drift end", "aria-valuetext": endLabel },
+                ]}
               />
-            )}
-          </div>
+            </Skeleton>
+          </MapPanel>
         }
+        landPanels={[
+          {
+            id: "status",
+            // A fixed size: the text changes with every drifter pointed
+            // at, and the box must not move about the land with it
+            content: (
+              <div
+                className="min-h-28 w-44 text-[11px] leading-snug"
+                data-testid="pathways-status"
+              >
+                <p className="mb-1 text-[12px] font-semibold">
+                  Drifter Pathways
+                </p>
+                {isLoading ? (
+                  <p>Loading drifter tracks…</p>
+                ) : (
+                  <PathwaysStatus
+                    selection={selection}
+                    hoursPerFrame={hoursPerFrame}
+                    durationHours={durationHours}
+                  />
+                )}
+              </div>
+            ),
+          },
+        ]}
       />
-      <div className="flex-1 gap-2">{children}</div>
-    </div>
+      }
+    >
+      {children}
+    </ExplorerLayout>
   )
 }

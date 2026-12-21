@@ -1,78 +1,101 @@
 "use client"
 
-import {
-  IMapDataProps,
-  TimesData,
-  TimesResponse,
-} from "./drifters/pugetsound/types"
-import { interpolatePoints } from "./interpolate"
+import { IMapDataProps, TimesData } from "./drifters/pugetsound/types"
+import { interpolatedFrameCount, sampleSpline } from "./interpolate"
 import { interpolateDateSegments } from "./interpolateDates"
 
-type IPointData = { x: number; y: number }
-
+/** One drifter's forecast positions, as the data service sends them */
 export interface Track {
-  x: number[]
-  y: number[]
+  /** Longitudes (the service sends them as strings, e.g. "-122.895") */
+  x: (number | string)[]
+  /** Latitudes */
+  y: (number | string)[]
 }
 
-export interface IPoints {
-  type: "FeatureCollection"
-  features: IFeature[]
+/**
+ * Every drifter's interpolated positions in one flat array.
+ *
+ * Drifter-major: the `[lng, lat]` of drifter `d` at frame `f` is at
+ * `positions[(d * frameCount + f) * 2]`, so each drifter's track is one
+ * contiguous run.
+ */
+export interface TrackBuffer {
+  frameCount: number
+  drifterCount: number
+  positions: Float32Array
 }
 
-export interface IFeature {
-  type: "Feature"
-  properties: IProperties
-  geometry: Geometry
+export const EMPTY_TRACKS: TrackBuffer = {
+  frameCount: 0,
+  drifterCount: 0,
+  positions: new Float32Array(0),
 }
 
-interface IProperties {
-  latitude: number
-  longitude: number
-  id: string
-}
+/** Index into `positions` of drifter `drifter`'s longitude at `frame` */
+export const positionIndex = (
+  { frameCount }: TrackBuffer,
+  drifter: number,
+  frame: number
+) => (drifter * frameCount + frame) * 2
 
-interface Geometry {
-  type: "Point"
-  coordinates: [number, number]
-}
+/**
+ * Interpolates every track (see `sampleSpline`) straight into a
+ * `TrackBuffer`. Tracks normally all have the same number of points; a
+ * shorter one holds its last position to the end.
+ */
+export const buildTrackBuffer = (tracks: Track[]): TrackBuffer => {
+  const pointCount = (t: Track) => Math.min(t.x.length, t.y.length)
+  const drifterCount = tracks.length
+  const frameCount = interpolatedFrameCount(
+    tracks.reduce((max, t) => Math.max(max, pointCount(t)), 0)
+  )
+  if (!frameCount) return EMPTY_TRACKS
 
-export const getPoints = (tracksTyped: Track[]): IPoints[] => {
-  const points = tracksTyped
+  const positions = new Float32Array(drifterCount * frameCount * 2)
 
-  const pointsInterpolated = points.map(({ x, y }) => {
-    const pointsTyped: IPointData[] = x.map((xValue, i) => ({
-      x: xValue,
-      y: y[i],
-    }))
+  for (let d = 0; d < drifterCount; d++) {
+    const start = d * frameCount * 2
+    const end = start + frameCount * 2
+    const written = sampleSpline(tracks[d].x, tracks[d].y, positions, start)
 
-    const interpolated = interpolatePoints(pointsTyped)
-
-    return interpolated
-  })
-
-  return pointsInterpolated[0].map((_, timeIndex) => {
-    return {
-      type: "FeatureCollection",
-      features: pointsInterpolated.map((line, id) => {
-        const latitude = line[timeIndex].y
-        const longitude = line[timeIndex].x
-
-        return {
-          type: "Feature",
-          properties: {
-            latitude,
-            longitude,
-            id: id.toString(),
-          },
-          geometry: {
-            type: "Point",
-            coordinates: [longitude, latitude],
-          },
-        }
-      }),
+    if (written === 0) {
+      positions.fill(NaN, start, end)
+    } else {
+      const last = start + (written - 1) * 2
+      for (let i = last + 2; i < end; i += 2) {
+        positions[i] = positions[last]
+        positions[i + 1] = positions[last + 1]
+      }
     }
+  }
+
+  return { frameCount, drifterCount, positions }
+}
+
+const timeFormat = new Intl.DateTimeFormat("en-US", {
+  timeStyle: "short",
+  dateStyle: "medium",
+  timeZone: "America/Los_Angeles",
+})
+
+/**
+ * Interpolates the forecast's hourly time labels (e.g. "01/11/2026 - 04PM
+ * PST") to one per frame, formatted in Pacific time.
+ */
+export const interpolateTimes = (timeStrings: string[]): string[] => {
+  const dateTimes = timeStrings.map((timeString) => {
+    const dateString = timeString
+      .replace("-", "")
+      .replace("PM", ":00 PM")
+      .replace("AM", ":00 AM")
+      .replace("PST", "")
+
+    return new Date(dateString)
   })
+
+  return interpolateDateSegments(dateTimes).map((date) =>
+    timeFormat.format(date)
+  )
 }
 
 interface ILiveoceanDataEndpointResponse {
@@ -87,142 +110,20 @@ export const fetchData = async (
   tracksFilename: string,
   timesFilename: string
 ): Promise<IMapDataProps> => {
-  let start = performance.now()
-  const liveOceanResponse = await fetch(
+  const response = await fetch(
     `/api/forecast/drifters/${tracksFilename}-${timesFilename}`
   )
-  let end = performance.now()
-  console.log(
-    `Execution time for fetch to /api/forecast/drifters/: ${end - start} milliseconds`
-  )
+  if (!response.ok) {
+    throw new Error(
+      `Drifter forecast request failed: ${response.status} ${response.statusText}`
+    )
+  }
 
   const { drifters_forecast: driftersForecast, times } =
-    (await liveOceanResponse.json()) as ILiveoceanDataEndpointResponse
-
-  /* Disabled because it turned out to be 6x slower */
-  // If service workers are available, offload interpolation to the worker for
-  // better main-thread performance. Falls back to existing in-thread logic.
-  // if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-  //   try {
-  //     const start = performance.now()
-
-  //     // Register the service worker (no-op if already registered) and wait until active
-  //     const registration = await navigator.serviceWorker.register("/sw.js")
-  //     await navigator.serviceWorker.ready
-
-  //     const sw =
-  //       registration.active || registration.waiting || registration.installing
-
-  //     if (sw && sw.postMessage) {
-  //       const channel = new MessageChannel()
-  //       const resultPromise: Promise<any> = new Promise((resolve, reject) => {
-  //         channel.port1.onmessage = (ev) => {
-  //           const payload = ev.data
-  //           if (payload && payload.error) reject(new Error(payload.error))
-  //           else resolve(payload)
-  //         }
-  //         channel.port1.onmessageerror = (err) => reject(err)
-  //       })
-
-  //       // send raw times array (worker will parse/format them)
-  //       const timesArray = (times && times[0] && times[0].t) || []
-
-  //       sw.postMessage(
-  //         { type: "interpolate", driftersForecast, times: timesArray },
-  //         [channel.port2]
-  //       )
-
-  //       const workerResult = await resultPromise
-
-  //       const end = performance.now()
-  //       console.log(
-  //         `Execution time for service worker: ${end - start} milliseconds`
-  //       )
-  //       // Expect { points, times }
-  //       if (workerResult && workerResult.points && workerResult.times) {
-  //         return { points: workerResult.points, times: workerResult.times }
-  //       }
-  //     }
-  //   } catch (err) {
-  //     // On any worker error, fall through to client-side interpolation
-  //     console.warn("Service worker interpolation failed, falling back:", err)
-  //   }
-  // }
-
-  start = performance.now()
-
-  // Fallback: perform interpolation on the main thread (original behavior)
-  const dateTimes = times[0].t.map((timeString) => {
-    const dateString = timeString
-      .replace("-", "")
-      .replace("PM", ":00 PM")
-      .replace("AM", ":00 AM")
-      .replace("PST", "")
-
-    return new Date(dateString)
-  })
-
-  const interpolatedTimes = interpolateDateSegments(dateTimes).map((date) =>
-    new Intl.DateTimeFormat("en-US", {
-      timeStyle: "short",
-      dateStyle: "medium",
-
-      timeZone: "America/Los_Angeles",
-    }).format(date)
-  )
-
-  const points = getPoints(driftersForecast)
-  end = performance.now()
-  console.log(
-    `Execution time to interpolate without service worker: ${end - start} milliseconds`
-  )
+    (await response.json()) as ILiveoceanDataEndpointResponse
 
   return {
-    points,
-    times: interpolatedTimes,
+    tracks: buildTrackBuffer(driftersForecast),
+    times: interpolateTimes(times[0].t),
   }
-}
-
-const baseUrl = "/api/liveocean-web/"
-
-export const fetchPoints = async (filename: string) => {
-  const tracksResponse = await fetch(`${baseUrl}${filename}`, {
-    cache: "force-cache",
-    next: { revalidate: 3600 },
-  })
-  const start = performance.now()
-  const points = getPoints(await tracksResponse.json())
-  const end = performance.now()
-  console.log(`Execution time for getPoints: ${end - start} milliseconds`)
-
-  return points
-}
-
-export const fetchTimes = async (filename: string): Promise<string[]> => {
-  const timesResponse = await fetch(`${baseUrl}${filename}`, {
-    cache: "force-cache",
-    next: { revalidate: 3600 },
-  })
-
-  const times: TimesResponse = await timesResponse.json()
-
-  const dateTimes = times[0].t.map((timeString) => {
-    //01/11/2026 - 04PM PST
-    const dateString = timeString
-      .replace("-", "")
-      .replace("PM", ":00 PM")
-      .replace("AM", ":00 AM")
-      .replace("PST", "")
-
-    return new Date(dateString)
-  })
-
-  return interpolateDateSegments(dateTimes).map((date) =>
-    new Intl.DateTimeFormat("en-US", {
-      timeStyle: "short",
-      dateStyle: "medium",
-
-      timeZone: "America/Los_Angeles",
-    }).format(date)
-  )
 }

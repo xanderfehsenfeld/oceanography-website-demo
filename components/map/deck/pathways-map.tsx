@@ -12,21 +12,20 @@ import { PickingInfo, Viewport } from "@deck.gl/core"
 import { TripsLayer } from "@deck.gl/geo-layers"
 import { ScatterplotLayer } from "@deck.gl/layers"
 
-import { IPoints } from "@/app/interactive/fetchData"
 import {
   buildTrailIndex,
   pathEndFrame,
-  projectToLayer,
   PROJECTION_ZOOM,
+  projectToLayer,
   queryDriftersAt,
 } from "@/app/interactive/drifters/_pathways/trailIndex"
+import { positionIndex, TrackBuffer } from "@/app/interactive/fetchData"
 
-import { getDistanceInMiles } from "../map-utils"
+import { pathwaysRadiusPx } from "../map-utils"
 import DeckMap, { SEA_LEVEL_OVERLAY } from "./deck-map"
-import MapTextBox, { MapTextBoxPlacement } from "./map-text-box"
+import type { LandPanel } from "./land/land-overlay"
+import { reticuleAt, reticuleLayers, ReticuleState } from "./reticule"
 
-/** Hover search radius, in screen pixels (constant regardless of zoom) */
-const SEARCH_RADIUS_PX = 16
 /** Cap on simultaneous trails, nearest first, to keep drawing smooth */
 const MAX_TRAILS = 200
 /** Forecast frames revealed per second of animation */
@@ -54,6 +53,8 @@ const colorsFor = (isDark: boolean) => ({
 export interface PathwaysSelection {
   /** Number of drifters near the cursor at the start time (after the MAX_TRAILS cap) */
   count: number
+  /** Number of drifters inside the ring, before the cap */
+  total: number
   /** Search radius around the cursor, in miles */
   radiusMiles: number
   /** How far the animation has progressed from the start time, in frames */
@@ -62,13 +63,28 @@ export interface PathwaysSelection {
   isComplete: boolean
 }
 
-/** Where the cursor picked drifters */
-interface Origin {
+/**
+ * Where the cursor picked drifters: the reticule that was under the pointer,
+ * so the ring drawn and the area searched are the same circle.
+ */
+export interface Origin extends ReticuleState {
   x: number
   y: number
-  lng: number
-  lat: number
-  radiusMeters: number
+}
+
+/** The reticule at a screen point, sized for the pathways pages. */
+export function pathwaysOriginAt(
+  viewport: Viewport,
+  x: number,
+  y: number
+): Origin | null {
+  const reticule = reticuleAt(
+    viewport,
+    x,
+    y,
+    pathwaysRadiusPx(viewport.width, viewport.height)
+  )
+  return reticule && { ...reticule, x, y }
 }
 
 interface Trail {
@@ -87,7 +103,7 @@ interface Trail {
  * screens.
  */
 export default function PathwaysMap({
-  points,
+  tracks,
   startFrame,
   durationFrames,
   onLoadData,
@@ -96,10 +112,10 @@ export default function PathwaysMap({
   initialLong,
   zoom,
   controls,
-  textBox,
-  textBoxContent,
+  landPanels,
 }: {
-  points: IPoints[]
+  /** Every drifter's position at every frame */
+  tracks: TrackBuffer
   /** Frame at which drifters are matched to the cursor position */
   startFrame: number
   /** How many frames forward from the start to draw each path */
@@ -111,11 +127,10 @@ export default function PathwaysMap({
   /** Initial zoom (site/Leaflet scale) */
   zoom: number
   controls?: ReactNode
-  /** Where on the map to place `textBoxContent` (over land) */
-  textBox?: MapTextBoxPlacement
-  textBoxContent?: ReactNode
+  /** Legend, switches, charts: on the land when there is room (see DeckMap) */
+  landPanels?: LandPanel[]
 }) {
-  const index = useMemo(() => buildTrailIndex(points), [points])
+  const index = useMemo(() => buildTrailIndex(tracks), [tracks])
   const endFrame = pathEndFrame(index, startFrame, durationFrames)
   const totalFrames = Math.max(endFrame - startFrame, 0)
 
@@ -127,26 +142,35 @@ export default function PathwaysMap({
   const [origin, setOrigin] = useState<Origin | null>(null)
   const originRef = useRef<Origin | null>(null)
   originRef.current = origin
+  // The ring follows the pointer on every move; `origin` (which restarts the
+  // trails) only follows once the pointer has moved MOVE_THRESHOLD_PX.
+  const [reticule, setReticule] = useState<ReticuleState | null>(null)
   const [progress, setProgress] = useState(0)
-  const isInteracting = useRef(false)
+  const [isInteracting, setIsInteracting] = useState(false)
+  const isInteractingRef = useRef(false)
 
   // ── which drifters ────────────────────────────────────────────────────────
-  const hitIds = useMemo(() => {
+  const hits = useMemo(() => {
     if (!origin || !index.frameCount) return []
     // trailIndex works in Leaflet layer units at PROJECTION_ZOOM
-    const { x, y } = projectToLayer(origin.lat, origin.lng)
+    const { x, y } = projectToLayer(origin.latitude, origin.longitude)
     const metersPerLayerUnit =
-      (40075016.686 * Math.cos((origin.lat * Math.PI) / 180)) /
+      (40075016.686 * Math.cos((origin.latitude * Math.PI) / 180)) /
       (256 * 2 ** PROJECTION_ZOOM)
     return queryDriftersAt(
       index,
       startFrame,
       x,
       y,
-      origin.radiusMeters / metersPerLayerUnit,
-      MAX_TRAILS
-    ).map((hit) => hit.id)
+      origin.radiusMeters / metersPerLayerUnit
+    )
   }, [origin, index, startFrame])
+  const totalHits = hits.length
+  // Nearest first, so the cap keeps the ones closest to the pointer
+  const hitIds = useMemo(
+    () => hits.slice(0, MAX_TRAILS).map((hit) => hit.id),
+    [hits]
+  )
 
   const trails = useMemo<Trail[]>(
     () =>
@@ -154,16 +178,13 @@ export default function PathwaysMap({
         const n = totalFrames + 1
         const path = new Float32Array(n * 2)
         const timestamps = new Float32Array(n)
-        for (let i = 0; i < n; i++) {
-          const { longitude, latitude } =
-            points[startFrame + i].features[id].properties
-          path[i * 2] = longitude
-          path[i * 2 + 1] = latitude
-          timestamps[i] = i
-        }
+        // A drifter's frames are contiguous in `positions`
+        const start = positionIndex(tracks, id, startFrame)
+        path.set(tracks.positions.subarray(start, start + n * 2))
+        for (let i = 0; i < n; i++) timestamps[i] = i
         return { id, path, timestamps }
       }),
-    [hitIds, points, startFrame, totalFrames]
+    [hitIds, tracks, startFrame, totalFrames]
   )
 
   // Restart the animation whenever the selection or time range changes
@@ -193,57 +214,61 @@ export default function PathwaysMap({
   const elapsedFrames = Math.min(Math.floor(progress), totalFrames)
   useEffect(() => {
     const now = performance.now()
-    if (!isComplete && elapsedFrames > 0 && now - lastReport.current < REPORT_INTERVAL_MS)
+    if (
+      !isComplete &&
+      elapsedFrames > 0 &&
+      now - lastReport.current < REPORT_INTERVAL_MS
+    )
       return
     lastReport.current = now
     onSelectionChange?.(
       origin
         ? {
             count: trails.length,
+            total: totalHits,
             radiusMiles: origin.radiusMeters / 1609.344,
             elapsedFrames,
             isComplete,
           }
         : null
     )
-  }, [origin, trails.length, elapsedFrames, isComplete, onSelectionChange])
+  }, [
+    origin,
+    trails.length,
+    totalHits,
+    elapsedFrames,
+    isComplete,
+    onSelectionChange,
+  ])
 
   // ── pointer input ─────────────────────────────────────────────────────────
-  const pickAt = useCallback((viewport: Viewport, x: number, y: number) => {
-    const centre = viewport.unproject([x, y])
-    const edge = viewport.unproject([x + SEARCH_RADIUS_PX, y])
-    if (!centre || !edge || centre.some((v) => !Number.isFinite(v))) return
-    const miles = getDistanceInMiles(
-      [centre[1], centre[0]],
-      [edge[1], edge[0]]
-    )
-    setOrigin({
-      x,
-      y,
-      lng: centre[0],
-      lat: centre[1],
-      radiusMeters: miles * 1609.344,
-    })
-  }, [])
+  const pickAt = useCallback(
+    (viewport: Viewport, x: number, y: number, restart: boolean) => {
+      const next = pathwaysOriginAt(viewport, x, y)
+      // setReticule(next)
+      if (next && restart) setOrigin(next)
+    },
+    []
+  )
 
   const onHover = useCallback(
     (info: PickingInfo) => {
-      if (isInteracting.current || !info.viewport || info.x < 0) return
+      if (isInteractingRef.current || !info.viewport || info.x < 0) return
       const prev = originRef.current
-      if (
-        prev &&
-        Math.hypot(info.x - prev.x, info.y - prev.y) < MOVE_THRESHOLD_PX
-      )
-        return
-      pickAt(info.viewport, info.x, info.y)
+      const moved =
+        !prev ||
+        Math.hypot(info.x - prev.x, info.y - prev.y) >= MOVE_THRESHOLD_PX
+      pickAt(info.viewport, info.x, info.y, moved)
     },
     [pickAt]
   )
 
-  // Tap support for touch devices, where there is no hover
+  // Tap support for touch devices, where there is no hover: the ring and the
+  // selection stay where they were tapped until the next tap
   const onClick = useCallback(
     (info: PickingInfo) => {
-      if (info.viewport && info.x >= 0) pickAt(info.viewport, info.x, info.y)
+      if (info.viewport && info.x >= 0)
+        pickAt(info.viewport, info.x, info.y, true)
     },
     [pickAt]
   )
@@ -258,14 +283,18 @@ export default function PathwaysMap({
       zoom={zoom}
       // Pathways start flat (2D); the 3D button tilts the map
       initialPitch={0}
-      cursor="crosshair"
       onHover={onHover}
       onClick={onClick}
-      onPointerLeave={() => setOrigin(null)}
+      onPointerLeave={() => {
+        setOrigin(null)
+        setReticule(null)
+      }}
       onInteractingChange={(interacting) => {
-        isInteracting.current = interacting
+        isInteractingRef.current = interacting
+        setIsInteracting(interacting)
       }}
       controls={controls}
+      landPanels={landPanels}
       layers={({ isDark }) => {
         const colors = colorsFor(isDark)
         return [
@@ -289,7 +318,10 @@ export default function PathwaysMap({
             parameters: SEA_LEVEL_OVERLAY,
             data: trails,
             getPosition: (d) => {
-              const i = Math.min(headFrame - startFrame, d.timestamps.length - 1)
+              const i = Math.min(
+                headFrame - startFrame,
+                d.timestamps.length - 1
+              )
               return [d.path[i * 2], d.path[i * 2 + 1]]
             },
             getRadius: HEAD_RADIUS_PX,
@@ -299,14 +331,10 @@ export default function PathwaysMap({
           }),
         ]
       }}
-      overlay={
-        textBox && textBoxContent
-          ? ({ viewport }) => (
-              <MapTextBox viewport={viewport} {...textBox}>
-                {textBoxContent}
-              </MapTextBox>
-            )
-          : undefined
+      // Above the data, and over land too: it shows the area the paths
+      // were picked from
+      overlayLayers={({ isDark }) =>
+        reticuleLayers(isInteracting ? null : reticule, isDark)
       }
     />
   )

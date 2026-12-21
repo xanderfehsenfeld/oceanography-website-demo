@@ -4,6 +4,12 @@
 
 Small, independent changes. Each can be its own PR; order matters only where noted.
 
+> Status: A1–A5 are built on `refactor/design-system`, with the differences
+> recorded in the status table in `requirements.md` (no Radix tooltip; the
+> Themes package itself stays until the ocean-explorer PRs are converted;
+> `MapButton` instead of `MapControls`; no `useIsDark` hook). A6 is done only
+> for the unused components and the Observation Viewer's separator. A7 is open.
+
 ### A1. Make the shadcn CLI work
 
 - `components.json`: `"css": "styles/globals.css"`; set `"iconLibrary": "lucide"`;

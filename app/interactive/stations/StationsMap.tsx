@@ -6,6 +6,8 @@ import { PickingInfo } from "@deck.gl/core"
 import { ScatterplotLayer } from "@deck.gl/layers"
 import { RxCross2 } from "react-icons/rx"
 
+import { MapPanel } from "@/components/map/map-panel"
+
 import { Tooltip } from "@/components/ui/tooltip"
 import DeckMap from "@/components/map/deck/deck-map"
 
@@ -58,7 +60,7 @@ function StationsMap() {
       zoom={8}
       onHover={onHover}
       onClick={onClick}
-      cursor={hovered ? "pointer" : "grab"}
+      hoverTarget={hovered ? "clickable" : "none"}
       layers={() => [
         new ScatterplotLayer<Station>({
           id: "stations",
@@ -78,18 +80,18 @@ function StationsMap() {
         <>
           {hovered && hovered.station !== open && (
             <Tooltip x={hovered.x} y={hovered.y}>
-              <p className="rt-Text rt-r-size-1 rt-TooltipText">
+              <p>
                 {hovered.station.longname}
               </p>
             </Tooltip>
           )}
           {open && (
-            <div className="absolute top-2.5 right-2.5 z-30 max-h-[70%] w-[275px] overflow-auto rounded-md border bg-background p-3 shadow-lg sm:w-md">
+            <MapPanel className="absolute top-2.5 right-2.5 z-30 max-h-[70%] w-[275px] overflow-auto rounded-md p-3 shadow-lg sm:w-md">
               <div className="mb-2 flex items-start justify-between gap-2">
                 <h3 className="font-semibold">{open.longname}</h3>
                 <button
                   aria-label="Close"
-                  className="cursor-pointer p-1"
+                  className="cursor-pointer rounded p-1 hover:bg-map-panel-hover focus-visible:ring-2 focus-visible:ring-map-panel-ring focus-visible:outline-none"
                   onClick={() => setOpen(null)}
                 >
                   <RxCross2 />
@@ -100,7 +102,7 @@ function StationsMap() {
                 alt={open.longname}
                 width="100%"
               />
-            </div>
+            </MapPanel>
           )}
         </>
       }

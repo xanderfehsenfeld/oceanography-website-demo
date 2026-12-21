@@ -37,7 +37,7 @@ class WorldBorder(models.Model):
 
 
 class LiveOceanDrifterForecast(models.Model):
-    name = models.CharField(max_length=50, primary_key=True)
+    name = models.CharField(max_length=200, primary_key=True)
     date_of_query = models.DateField("Date of query")
     drifters_forecast = models.JSONField("JSON Response")
     tracks_filename = models.CharField("Tracks file name", max_length=50)

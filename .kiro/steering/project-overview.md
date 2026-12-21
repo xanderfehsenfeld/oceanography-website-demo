@@ -10,7 +10,7 @@ This is an oceanography visualization website built at the University of Washing
 - **deck.gl 9.4** (`@deck.gl/react`, `core`, `layers`, `geo-layers`, `extensions`) — all map rendering; see `deckgl-and-map-patterns.md`
 - **loaders.gl 4** (`@loaders.gl/terrain`) — meshes the elevation tiles for the terrain layer
 - **Tailwind CSS v4** — `@import "tailwindcss"` syntax, no `tailwind.config.js`; config is in `styles/globals.css` via `@theme inline`
-- **Radix UI Themes + primitives** — `@radix-ui/themes` for Skeleton/Slider/SegmentedControl; individual `@radix-ui/react-*` primitives for accordion, dialog, tabs, etc.
+- **shadcn/ui-style components on Radix primitives** — source files in `components/ui/` over `@radix-ui/react-*` (slider, toggle-group, select, dialog, tabs, ...), styled with the tokens; see `styling-patterns.md`. `@radix-ui/themes` has been removed; do not add it back.
 - **SWR 2** — all client-side data fetching; global config in `providers/swr/index.tsx`
 - **Vitest 4 + Testing Library + MSW 2** — tests
 - **Storybook 10 (`@storybook/nextjs-vite`)** — component stories in `stories/`
@@ -20,11 +20,12 @@ This is an oceanography visualization website built at the University of Washing
 
 Raw forecast data is `Track[]` (arrays of x/y coordinate sequences per drifter). The pipeline is:
 
-1. `fetchData()` / `fetchPoints()` — fetch from proxied API routes (`/api/liveocean-web/`, `/api/forecast/drifters/`)
-2. `getPoints()` — converts `Track[]` → `IPoints[]` (GeoJSON FeatureCollection array, one per time step)
-3. Catmull-Rom spline interpolation produces 10× more time steps for smooth playback
-4. `IPoints[]` is indexed by a frame/slider value to get the current time step's feature set
-5. The map (`components/map/deck/drifter-map.tsx`) packs `IPoints[]` into `Float32Array` buffers of `[lng, lat]` once, and deck.gl layers read the current frame's buffer directly — deck.gl does the projection
+1. `fetchData()` — fetches `/api/forecast/drifters/` (the data service, which caches the S3 files for the day)
+2. `buildTrackBuffer()` — interpolates `Track[]` with a Catmull-Rom spline (`sampleSpline` in `interpolate.ts`, 10 frames per hourly step) straight into a `TrackBuffer`: one drifter-major `Float32Array` of `[lng, lat]`
+3. The frame/slider value indexes into it: drifter `d` at frame `f` is at `positionIndex(tracks, d, f)`
+4. The map (`components/map/deck/drifter-map.tsx`) also lays it out frame by frame once, and deck.gl layers read the current frame's buffer directly — deck.gl does the projection
+
+Keep this path free of per-point objects: a forecast is ~1.5 M positions, and building GeoJSON for them took seconds and over a GB of memory.
 
 Dataset filenames (hardcoded in feature components): `PS_tracks.json`/`PS_times.json` (Puget Sound), `wgh0_tracks.json`/`wgh0_times.json` (Willapa & Grays).
 
@@ -36,9 +37,10 @@ Dataset filenames (hardcoded in feature components): `PS_tracks.json`/`PS_times.
 
 ## Ocean explorer pages
 
-`app/interactive/ocean/` (Marine Heatwaves, Daily Ocean Surface Explorer) draw gridded model fields on the deck.gl map:
+`app/interactive/ocean/` (Marine Heatwaves, Daily Ocean Surface Explorer, Hypoxia Tracker) draw gridded model fields on the deck.gl map:
 
 - `backend/oceanpipe/` (Python) writes the data to `public/data/ocean/` (git-ignored; `pnpm run ocean:data`)
 - `lib/ocean/` reads it in the browser; daily fields are fetched and decoded in a Web Worker (`surface-worker.ts`)
+- The Daily Ocean Surface Explorer plays through time with `useSurfacePlayback` (`app/interactive/ocean/surface/`): a `requestAnimationFrame` playhead in fractional days, blending two fields on the GPU (`FieldMap`'s `valuesNext` / `blend`). The fields are the pipeline's half-resolution month files (`surface/frames/`, read by `lib/ocean/surface-frames*.ts`) where they exist, whole days otherwise; paused, the page shows the full-resolution day (`useSurfaceDay`)
 - `components/map/deck/field-layer.ts` colours a field on the GPU; `water-mask.ts` keeps it off the land (masked by the basemap's water polygons); `field-map.tsx` adds pins, hover and a region outline
 - `components/charts/` holds the d3 charts (`TimeSeriesChart`, `TimelineStrip`, `MonthMatrix`, `ColorLegend`)

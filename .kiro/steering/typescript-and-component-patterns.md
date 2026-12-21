@@ -3,9 +3,9 @@
 ## TypeScript Conventions
 
 ### Types vs interfaces
-- Use `interface` for object shapes that describe data or props: `interface IFeature`, `interface IMapDataProps`
+- Use `interface` for object shapes that describe data or props: `interface TrackBuffer`, `interface IMapDataProps`
 - Use `type` for unions, derived types, and aliases: `type Paths = { ... } | { spacer: true }`, `type TimesResponse = TimesData[]`
-- Prefix interfaces with `I` when they describe data/domain objects (existing convention: `IPoints`, `IFeature`, `IProperties`, `IMapDataProps`, `IDataFileNames`)
+- Prefix interfaces with `I` when they describe data/domain objects (existing convention: `IMapDataProps`, `IDataFileNames`)
 - Do **not** create a separate `Props` type alias unless the type is reused. Inline props directly on function params:
   ```ts
   const MyComponent = ({ value, onChange }: { value: number; onChange: (v: number) => void }) => { ... }
@@ -41,7 +41,7 @@
 | Location | Convention | Example |
 |---|---|---|
 | `components/` | `kebab-case.tsx` | `client-map-view.tsx`, `time-controls.tsx` |
-| Feature component co-located with route | `PascalCase.tsx` | `DriftersPugetSound.tsx` |
+| Feature component co-located with route | `PascalCase.tsx` | `DrifterTracks.tsx`, `HeatwaveExplorer.tsx` |
 | Hooks | `camelCase.ts` | `usePlayback.ts`, `useFetchData.ts` |
 | Utilities / data functions | `camelCase.ts` | `fetchData.ts`, `interpolate.ts` |
 | Next.js reserved files | lowercase | `page.tsx`, `layout.tsx`, `loading.tsx`, `error.tsx` |
@@ -58,10 +58,11 @@
 - Feature components accept `children` for content co-location with the route:
   ```tsx
   // page.tsx
-  <DriftersPugetSound>
+  <DrifterTracks dataFilenames={...} initialLat={48} initialLong={-123} initialZoomLevel={8}>
     <h3>About this visualization...</h3>
-  </DriftersPugetSound>
+  </DrifterTracks>
   ```
+- Pages that differ only in data and starting view share one feature component and pass the differences as props (`_tracks/DrifterTracks.tsx`, `_pathways/DrifterPathways.tsx`). Do not copy a feature component to make a variant.
 - Map controls are passed via a `controls` prop on `ClientMapView`; `DeckMap` renders them in a panel docked to the bottom of the map
 
 ## State Management
@@ -73,8 +74,8 @@ No global state library. Use:
 | `useState` | UI state: playback speed, slider value, loading flags, tooltip position |
 | `useRef` | DOM nodes and values that must not trigger a re-render (map container element, latest hover origin, throttle timestamps) |
 | `useSWR` | Server data fetching — always wrap in a custom hook (`useFetchData`) |
-| `useMemo` | Typed-array buffers and layer data derived from `IPoints[]` — never rebuild these per frame |
-| `useTheme()` | Dark/light mode from `next-themes` |
+| `useMemo` | Typed-array buffers and layer data derived from the `TrackBuffer` — never rebuild these per frame |
+| `useTheme()` | Dark/light mode from `next-themes`; read `resolvedTheme`, not `theme` |
 | Context | Minimal — only `ThemeProvider`, `MetadataProvider`, `SWRConfig` |
 
 ### deck.gl layers are declarative

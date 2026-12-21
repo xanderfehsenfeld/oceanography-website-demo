@@ -31,16 +31,16 @@ export function fmtDistance(miles: number): string {
 // ─── geometry ────────────────────────────────────────────────────────────────
 
 /**
- * Place the reticule at a screen point. Its on-screen radius is a fraction of
- * the map's shorter side (reticuleRadiusPx), converted to a ground radius at
- * that point, so it stays correct when the map is tilted.
+ * Place the reticule at a screen point. Its on-screen radius (by default a
+ * fraction of the map's shorter side, reticuleRadiusPx) is converted to a
+ * ground radius at that point, so it stays correct when the map is tilted.
  */
 export function reticuleAt(
   viewport: Viewport,
   x: number,
-  y: number
+  y: number,
+  radiusPx = reticuleRadiusPx(viewport.width, viewport.height)
 ): ReticuleState | null {
-  const radiusPx = reticuleRadiusPx(viewport.width, viewport.height)
   const centre = viewport.unproject([x, y])
   const edge = viewport.unproject([x + radiusPx, y])
   if (!centre || !edge || centre.some((v) => !Number.isFinite(v))) return null

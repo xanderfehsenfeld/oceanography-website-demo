@@ -10,6 +10,18 @@ export interface ChartSeries {
   color: string
   values: ArrayLike<number>
   dashed?: boolean
+  /** line width in px (default 2); thin lines for context, thick for the subject */
+  width?: number
+  /** leave out of the legend above the chart (still in the tooltip) */
+  hideFromLegend?: boolean
+}
+
+/** A labelled vertical line at one time, such as a detected date. */
+export interface ChartMarker {
+  index: number
+  label: string
+  color: string
+  dashed?: boolean
 }
 
 const MARGIN = { top: 10, right: 12, bottom: 24, left: 44 }
@@ -52,7 +64,9 @@ export default function TimeSeriesChart({
   onSelectIndex,
   formatValue,
   formatTime,
+  formatTick,
   baseline,
+  markers,
   height = 200,
   label,
   csvName,
@@ -66,8 +80,12 @@ export default function TimeSeriesChart({
   onSelectIndex?: (index: number) => void
   formatValue: (v: number) => string
   formatTime: (t: number) => string
+  /** x-axis tick labels; defaults to d3's date format for the tick spacing */
+  formatTick?: (t: Date) => string
   /** draw a reference line at this value (e.g. 0 for anomalies) */
   baseline?: number
+  /** vertical lines with a label at the top, drawn over the series */
+  markers?: ChartMarker[]
   height?: number
   label: string
   csvName?: string
@@ -123,7 +141,8 @@ export default function TimeSeriesChart({
   }, [series, i0, i1, x, y, times, width])
 
   const xTicks = x.ticks(Math.max(2, Math.floor(width / 90)))
-  const xFormat = x.tickFormat(Math.max(2, Math.floor(width / 90)))
+  const xFormat =
+    formatTick ?? x.tickFormat(Math.max(2, Math.floor(width / 90)))
   const yTicks = y.ticks(5)
 
   const indexAt = (clientX: number, el: Element) => {
@@ -132,6 +151,7 @@ export default function TimeSeriesChart({
   }
 
   const shown = hover
+  const legend = series.filter((s) => !s.hideFromLegend)
   const inView = selectedIndex >= i0 && selectedIndex <= i1
 
   const downloadCsv = () => {
@@ -164,8 +184,8 @@ export default function TimeSeriesChart({
   return (
     <div className="not-prose">
       <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
-        {series.length > 1 &&
-          series.map((s) => (
+        {legend.length > 1 &&
+          legend.map((s) => (
             <span key={s.id} className="inline-flex items-center gap-1">
               <svg width="16" height="8" aria-hidden>
                 <line
@@ -262,11 +282,40 @@ export default function TimeSeriesChart({
                 d={p.d}
                 fill="none"
                 stroke={p.color}
-                strokeWidth={2}
+                strokeWidth={p.width ?? 2}
                 strokeLinejoin="round"
                 strokeDasharray={p.dashed ? "4 3" : undefined}
               />
             ))}
+            {markers?.map(
+              (m, k) =>
+                m.index >= i0 &&
+                m.index <= i1 && (
+                  <g key={`${m.index}-${m.label}`} data-testid="chart-marker">
+                    <line
+                      x1={x(times[m.index])}
+                      x2={x(times[m.index])}
+                      y1={MARGIN.top}
+                      y2={height - MARGIN.bottom}
+                      stroke={m.color}
+                      strokeWidth={m.dashed ? 1.5 : 2}
+                      strokeDasharray={m.dashed ? "3 3" : undefined}
+                    />
+                    <text
+                      x={x(times[m.index])}
+                      y={MARGIN.top + 9 + k * 12}
+                      dx={x(times[m.index]) > width / 2 ? -5 : 5}
+                      textAnchor={
+                        x(times[m.index]) > width / 2 ? "end" : "start"
+                      }
+                      className="fill-[#191919] stroke-white text-[10px] font-medium [paint-order:stroke] dark:fill-[#efefef] dark:stroke-[#191919]"
+                      strokeWidth={3}
+                    >
+                      {m.label}
+                    </text>
+                  </g>
+                )
+            )}
             {inView && (
               <line
                 x1={x(times[selectedIndex])}

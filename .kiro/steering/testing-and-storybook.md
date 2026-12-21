@@ -26,9 +26,9 @@ app/
         __tests__/
           forecastTime.test.ts
           trailIndex.test.ts
-      pugetsound/
+      _tracks/
         __tests__/
-          DriftersPugetSound.test.tsx
+          DrifterTracks.test.tsx
   __tests__/
     page.test.tsx
 components/
@@ -40,7 +40,7 @@ lib/
     ...
 ```
 
-Name test files after the source file: `fetchData.ts` → `fetchData.test.ts`, `DriftersPugetSound.tsx` → `DriftersPugetSound.test.tsx`.
+Name test files after the source file: `fetchData.ts` → `fetchData.test.ts`, `DrifterTracks.tsx` → `DrifterTracks.test.tsx`.
 
 ## MSW Pattern for HTTP Mocking
 
@@ -83,12 +83,12 @@ No test currently mocks deck.gl, and none renders a deck.gl canvas (jsdom has no
 - Feature component tests mock the data layer, not the map. The map is loaded through `next/dynamic` with `ssr: false`, so it is not part of the synchronous render that the test asserts on:
 
 ```ts
-// DriftersPugetSound.test.tsx
-vi.mock(import("@/app/interactive/fetchData"), () => ({
-  fetchPoints: vi.fn(),
-  fetchTimes: vi.fn(),
+// DrifterTracks.test.tsx
+vi.mock(import("@/app/interactive/fetchData"), async (importOriginal) => ({
+  ...(await importOriginal()),
   fetchData: vi.fn(),
 }))
+// then: vi.mocked(fetchData).mockResolvedValue({ times: ["time"], tracks: EMPTY_TRACKS })
 ```
 
 If a test ever needs to keep the map out entirely, mock the wrapper at the module level:
@@ -133,7 +133,7 @@ stories/
   MapView.stories.tsx      ← DrifterMap (deck.gl)
   Video.stories.tsx
   Configure.mdx
-  sample-points.json       ← IPoints[] fixture for the map stories
+  sample-points.json       ← per-frame GeoJSON fixture, converted to a TrackBuffer in the map stories
   assets/
 ```
 
@@ -165,13 +165,15 @@ Use `satisfies Meta<typeof Component>` — not `as Meta<typeof Component>`.
 
 ### Map Stories
 
-`stories/MapView.stories.tsx` renders `DrifterMap` from `@/components/map/deck/drifter-map` directly (not the `ClientMapView` dynamic wrapper) with no decorator. Data comes from `stories/sample-points.json` or a small inline `IPoints[]`:
+`stories/MapView.stories.tsx` renders `DrifterMap` from `@/components/map/deck/drifter-map` directly (not the `ClientMapView` dynamic wrapper) with no decorator. Data is a `TrackBuffer`, converted from `stories/sample-points.json` (`toTracks`) or written inline:
 
 ```tsx
 import DrifterMap from "@/components/map/deck/drifter-map"
-import { IPoints } from "@/app/interactive/fetchData"
+import { TrackBuffer } from "@/app/interactive/fetchData"
 
-import points from "./sample-points.json"
+import samplePoints from "./sample-points.json"
+
+const sampleTracks = toTracks(samplePoints as SampleFrame[])
 
 const meta = {
   title: "Components/MapView",
@@ -181,7 +183,7 @@ const meta = {
 } satisfies Meta<typeof DrifterMap>
 
 export const ShowLines: Story = {
-  args: { showAllLines: true, allPoints: points as unknown as IPoints[] },
+  args: { showAllLines: true, tracks: sampleTracks },
 }
 ```
 
@@ -189,10 +191,7 @@ These stories need WebGL and fetch the real terrain and basemap tiles over the n
 
 ### CSS in Stories
 
-`styles/globals.css` is imported globally in `.storybook/preview.tsx`. Import other CSS directly in the story file when needed:
-```ts
-import "@radix-ui/themes/styles.css" // as MapView.stories.tsx does
-```
+`styles/globals.css` is imported globally in `.storybook/preview.tsx`, and components are styled from its tokens, so stories need no CSS imports of their own.
 
 ### Global Decorator
 

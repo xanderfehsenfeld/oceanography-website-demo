@@ -1,19 +1,16 @@
 import { useEffect, useRef } from "react"
-import { createPortal } from "react-dom"
 import * as d3 from "d3"
+
+import { insetScaleTicks } from "./map-utils"
 
 // ─── Layout constants ─────────────────────────────────────────────────────────
 //
-// Leaflet's control containers have ~10px of internal padding. The action
-// buttons are h-11 (44px), so their vertical/horizontal centre sits at
-// roughly 10 + 22 = 32px from the map edge. The axis *line* is positioned at
-// this value so it visually aligns with the buttons.
+// The map's buttons are h-11 (44px) and sit 10px from the map's edges, so
+// their centre line is 10 + 22 = 32px from the edge. In fullscreen the axis
+// *line* is drawn on that line, so it visually aligns with the buttons.
 const BUTTON_MIDPOINT = 32 // px from the map edge
-
-// Each end of the fullscreen scale is inset by this amount so the horizontal
-// and vertical axes don't collide at the corners, and the buttons have
-// breathing room.
-const CORNER_INSET = 80 // px
+const TICK_LENGTH = 6 // px
+const LABEL_GAP = 3 // px between a tick and its label
 
 // ─── Bounds ──────────────────────────────────────────────────────────────────
 
@@ -32,8 +29,7 @@ const axisDomain = (bounds: MapBounds, isHorizontal: boolean) =>
 
 // ─── NormalMapScale ───────────────────────────────────────────────────────────
 //
-// Sits outside the MapContainer in the page flow (above/left of the map).
-// Behaviour is identical to the original MapScale implementation.
+// Sits outside the map in the page flow (above/left of it).
 
 export function NormalMapScale({
   isHorizontal,
@@ -90,106 +86,94 @@ export function NormalMapScale({
 
 // ─── FullscreenMapScale ───────────────────────────────────────────────────────
 //
-// Portalled into the map container so it lives inside the browser fullscreen
-// element. The axis is inset by CORNER_INSET on each end, and the domain values
-// shown are back-calculated to match only the visible inset region — not the
-// full viewport edge-to-edge range.
+// Drawn inside the map, along its top and left edges. Each scale only covers
+// the free space between the controls on its edge (`insetStart` / `insetEnd`,
+// measured by DeckMap), and the values shown are those under that part of the
+// edge, not the full edge-to-edge range. It sits below the controls in
+// stacking order and ignores the pointer.
 
 export function FullscreenMapScale({
   isHorizontal,
   bounds,
-  container,
+  totalPx,
+  insetStart,
+  insetEnd,
 }: {
   isHorizontal: boolean
   bounds: MapBounds
-  container: HTMLElement
+  /** Length of the map edge the scale runs along, in pixels */
+  totalPx: number
+  /** Pixels to keep clear at the start (left / top) and end of that edge */
+  insetStart: number
+  insetEnd: number
 }) {
   const { min, max } = axisDomain(bounds, isHorizontal)
-  const ref = useRef<HTMLDivElement>(null)
+  const scale = insetScaleTicks({
+    min,
+    max,
+    totalPx,
+    insetStart,
+    insetEnd,
+    isHorizontal,
+  })
+  // Not enough room between the controls
+  if (!scale) return null
 
-  useEffect(() => {
-    const div = ref.current
-    if (!div) return
+  const { length, ticks, tickCount } = scale
+  const format = d3.tickFormat(
+    ticks[0]?.value ?? 0,
+    ticks[ticks.length - 1]?.value ?? 1,
+    tickCount
+  )
+  const labelOffset = TICK_LENGTH + LABEL_GAP
 
-    const { width, height } = div.getBoundingClientRect()
-
-    if (isHorizontal) {
-      const totalPx = width
-      const axisLengthPx = totalPx - CORNER_INSET * 2
-
-      // Back-calculate the lat/lng values that correspond to the inset pixel
-      // positions. The full viewport [min, max] spans [0, totalPx] pixels, so:
-      //   value at pixel p = min + (max - min) * (p / totalPx)
-      const valueAtStart = min + (max - min) * (CORNER_INSET / totalPx)
-      const valueAtEnd = min + (max - min) * ((totalPx - CORNER_INSET) / totalPx)
-
-      const scale = d3
-        .scaleLinear()
-        .domain([valueAtStart, valueAtEnd])
-        .range([0, axisLengthPx])
-
-      d3.select(div)
-        .select("svg")
-        .attr("width", "100%")
-        .attr("height", "100%")
-        .select("g")
-        .attr("transform", `translate(${CORNER_INSET}, ${BUTTON_MIDPOINT})`)
-        .call(d3.axisBottom(scale).ticks(4) as any)
-    } else {
-      const totalPx = height
-      const axisLengthPx = totalPx - CORNER_INSET * 2
-
-      const valueAtStart = min + (max - min) * (CORNER_INSET / totalPx)
-      const valueAtEnd = min + (max - min) * ((totalPx - CORNER_INSET) / totalPx)
-
-      const scale = d3
-        .scaleLinear()
-        .domain([valueAtStart, valueAtEnd])
-        .range([0, axisLengthPx])
-
-      d3.select(div)
-        .select("svg")
-        .attr("width", "100%")
-        .attr("height", "100%")
-        .select("g")
-        .attr("transform", `translate(${BUTTON_MIDPOINT}, ${CORNER_INSET})`)
-        .call(d3.axisRight(scale).ticks(4) as any)
-    }
-  }, [min, max])
-
-  const el = (
-    <div
-      ref={ref}
+  return (
+    <svg
+      data-testid={`map-scale-${isHorizontal ? "x" : "y"}`}
+      aria-hidden
+      // Line and ticks in the controls' text colour (dark on the light map,
+      // light on the dark map)
+      className="pointer-events-none absolute z-10 hidden overflow-visible text-map-panel-foreground md:block"
       style={
         isHorizontal
-          ? {
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              height: BUTTON_MIDPOINT + 24,
-              zIndex: 500,
-              pointerEvents: "none",
-            }
-          : {
-              position: "absolute",
-              top: 0,
-              left: 0,
-              bottom: 0,
-              width: BUTTON_MIDPOINT + 60,
-              zIndex: 500,
-              pointerEvents: "none",
-            }
+          ? { top: BUTTON_MIDPOINT, left: insetStart, width: length, height: 1 }
+          : { top: insetStart, left: BUTTON_MIDPOINT, width: 1, height: length }
       }
-      className="hidden md:block"
     >
-      <svg style={{ overflow: "visible" }}>
-        <g></g>
-      </svg>
-    </div>
+      <path
+        d={
+          isHorizontal
+            ? `M0,${TICK_LENGTH}V0H${length}V${TICK_LENGTH}`
+            : `M${TICK_LENGTH},0H0V${length}H${TICK_LENGTH}`
+        }
+        fill="none"
+        stroke="currentColor"
+      />
+      {ticks.map(({ value, offset }) => (
+        <g
+          key={value}
+          transform={
+            isHorizontal ? `translate(${offset},0)` : `translate(0,${offset})`
+          }
+        >
+          <line
+            {...(isHorizontal ? { y2: TICK_LENGTH } : { x2: TICK_LENGTH })}
+            stroke="currentColor"
+          />
+          {/* A halo in the controls' surface colour keeps the label readable over
+              both the land and the water */}
+          <text
+            {...(isHorizontal
+              ? { y: labelOffset, dy: "0.71em", textAnchor: "middle" }
+              : { x: labelOffset, dy: "0.32em", textAnchor: "start" })}
+            className="fill-map-panel-foreground stroke-map-panel text-[10px] tabular-nums [paint-order:stroke] [stroke-linejoin:round] [stroke-width:3px]"
+          >
+            {format(value)}
+          </text>
+        </g>
+      ))}
+    </svg>
   )
-
-  return createPortal(el, container)
 }
 
 // ─── MapScale (unified export) ────────────────────────────────────────────────
@@ -197,28 +181,27 @@ export function FullscreenMapScale({
 const MapScale = ({
   isHorizontal,
   bounds,
-  isFullscreen = false,
-  container,
+  fullscreen,
 }: {
   isHorizontal: boolean
   /** null hides the axis, e.g. when the camera is pitched or rotated */
   bounds: MapBounds | null
-  isFullscreen?: boolean
-  container?: HTMLElement | null
+  /** Draw inside the map, between the controls on this edge */
+  fullscreen?: { totalPx: number; insetStart: number; insetEnd: number }
 }) => {
   if (!bounds) {
     // Keep the horizontal axis's row in normal mode so the map doesn't jump.
     // (The vertical axis is absolutely positioned and takes no space.)
-    return isFullscreen || !isHorizontal ? null : (
+    return fullscreen || !isHorizontal ? null : (
       <div className="hidden h-6 w-full md:block" />
     )
   }
-  if (isFullscreen && container) {
+  if (fullscreen) {
     return (
       <FullscreenMapScale
         isHorizontal={isHorizontal}
         bounds={bounds}
-        container={container}
+        {...fullscreen}
       />
     )
   }

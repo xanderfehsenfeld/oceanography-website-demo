@@ -74,7 +74,7 @@ few seconds while the backend fetches the forecast from LiveOcean.
 
 ### Ocean data for the explorer pages
 
-The Marine Heatwaves and Daily Ocean Surface Explorer pages
+The Marine Heatwaves, Daily Ocean Surface Explorer and Hypoxia Tracker pages
 (`/interactive/ocean/…`) read data prepared by the pipeline in
 `backend/oceanpipe/`. By default they read what the `ocean-pipeline` Cloud
 Run job wrote to a public bucket, so the pages work without any setup.
@@ -83,14 +83,16 @@ To try changes to the pipeline, run it on your machine (needs
 [uv](https://docs.astral.sh/uv/)) and point the site at its output:
 
 ```bash
-pnpm run ocean:data         # ~17 min in total; writes public/data/ocean/ (git-ignored)
+pnpm run ocean:data         # ~1 hour in total; writes public/data/ocean/ (git-ignored)
 NEXT_PUBLIC_OCEAN_DATA_BASE=/data/ocean pnpm run dev
 ```
 
 When and how the pipeline runs in the cloud is described in
 [backend/oceanpipe/README.md](backend/oceanpipe/README.md). The daily maps
 themselves are read straight from the model output on `s3.kopah.uw.edu`,
-through the `/api/cas7/` proxy.
+through the `/api/cas7/` proxy. Playing through time uses prerendered
+half-resolution frames (`surface/frames/`, the pipeline's last step) where
+they exist, and whole days where they do not.
 
 ### Environment variables
 
@@ -98,7 +100,7 @@ through the `/api/cas7/` proxy.
 |---|---|---|
 | `BACKEND_URL` | the deployed Cloud Run service | Backend that `/api/forecast/drifters/…` is proxied to |
 | `NEXT_PUBLIC_OCEAN_DATA_BASE` | the `oceanography-gis-ocean-data` bucket | Where the ocean pipeline's output is read from; `/data/ocean` for output generated locally |
-| `NEXT_PUBLIC_TERRAIN_TILES_URL` | self-hosted bare-earth tiles | Elevation tiles for the maps (`aws` for the AWS Terrain Tiles) |
+| `NEXT_PUBLIC_TERRAIN_TILES_URL` | self-hosted bare-earth tiles | Another copy of our own elevation tiles (`…/{z}/{x}/{y}.png`), such as a local build of the tile set; a production build ignores other hosts |
 
 ### Tests
 
@@ -128,6 +130,7 @@ the Web app is built using the following:
 pnpm run dev            # dev server on http://localhost:3000
 pnpm run lint           # ESLint
 pnpm run test -- --run  # Vitest, single run
+pnpm run places:build   # rebuild public/data/places.json (map place names)
 pnpm run storybook      # Storybook on http://localhost:6006
 ```
 
@@ -143,6 +146,14 @@ pnpm run storybook      # Storybook on http://localhost:6006
 - Marine Heatwaves: monthly sea surface temperature anomalies, 2014–2024
 - Daily Ocean Surface Explorer: daily surface temperature, salinity, oxygen, phytoplankton and nitrate, 2013–2024
 - Observation Viewer: bottle observations compared with the model
+
+Every drifter, pathways and stations map names the water bodies on it (Strait of Juan de Fuca, Hood Canal, Budd Inlet, …) in quiet atlas-style lettering, more of them as you zoom in; the "Place names" button on the map hides them. The same names are search results that open the map at that place.
+
+#### Place names
+
+The names are in `public/data/places.json`, built by `pnpm run places:build` from the hand-kept list in `scripts/places/curation.ts` (which features, how prominent, where the label sits). The build takes spellings and starting points from two gazetteers, moves each label to the middle of its water and fails if one would sit on land, judged by the basemap's coastline. Downloads are cached in `.cache/places` (not committed).
+
+Sources: U.S. Geological Survey, Geographic Names Information System (public domain); Natural Resources Canada, Canadian Geographical Names Database. Contains information licensed under the [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada). The informal basin names (Main Basin, Whidbey Basin, South Sound) and the undersea canyons and banks were added by hand. Indigenous place names are not included yet; that needs consultation first.
 
 ### Content Management
 
@@ -225,7 +236,7 @@ query never leaves the device.
 Requirements and design notes for upcoming features are in [`.kiro/specs/`](.kiro/specs/README.md):
 
 - **Map UI fixes**: theme-switch glitch on the map, control colours, fullscreen scales, cursor, a visible reticule on the pathways pages
-- **Map layers**: land always drawn above ocean data, named water bodies (straits, inlets, basins) as unobtrusive labels, sharp detail at maximum zoom without terrain spikes, and subtle bathymetry under semi-transparent water
+- **Map layers**: land always drawn above ocean data, sharp detail at maximum zoom without terrain spikes, and subtle bathymetry under semi-transparent water
 - **Visualizations**: an interactive forecast explorer to replace the embedded forecast movies, animated currents, water-column cross-sections, a hypoxia tracker and bloom timing
 - **Site search**: typo-tolerant and meaning-based search across every page, running in the browser
 - **Design system**: one component approach (shadcn/ui on Radix primitives) and a visual refresh

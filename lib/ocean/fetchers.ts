@@ -1,8 +1,21 @@
 import { gunzipIfNeeded } from "./bytes"
 import { decodeBytes, deltaDecode } from "./encoding"
 import { buildGrid, type OceanGrid } from "./grid"
+import { decodeUint16, readFloat32 } from "./sections"
 import { loadChunkOffThread } from "./surface-decoder"
-import type { GridJson, SstAnomalyManifest, SurfaceManifest } from "./types"
+import type {
+  BloomManifest,
+  BloomStats,
+  CurrentsManifest,
+  GridJson,
+  HypoxiaAreas,
+  HypoxiaManifest,
+  SectionsManifest,
+  SectionVariable,
+  SstAnomalyManifest,
+  SurfaceFramesManifest,
+  SurfaceManifest,
+} from "./types"
 
 /**
  * Where the pipeline's output is served from: the bucket the `ocean-pipeline`
@@ -74,6 +87,117 @@ export const fetchSstClimatology = () =>
   once("sst-climatology", async () => {
     const manifest = await fetchSstManifest()
     return fetchBinary(`sst-anomaly/${manifest.climatology.file}`)
+  })
+
+// ---------------------------------------------------------- bottom oxygen
+
+export const fetchHypoxiaManifest = () =>
+  fetchJson<HypoxiaManifest>("hypoxia/manifest.json")
+
+export const fetchHypoxiaAreas = async () =>
+  fetchJson<HypoxiaAreas>(`hypoxia/${(await fetchHypoxiaManifest()).areas}`)
+
+/** One year's 12 bottom-oxygen frames, quantized. */
+export const fetchHypoxiaYear = (fileIndex: number) =>
+  once(`hypoxia-year/${fileIndex}`, async () => {
+    const manifest = await fetchHypoxiaManifest()
+    return fetchBinary(`hypoxia/${manifest.oxygen.files[fileIndex]}`)
+  })
+
+/** Depth of the sea floor at each cell, quantized. */
+export const fetchHypoxiaDepth = () =>
+  once("hypoxia-depth", async () => {
+    const manifest = await fetchHypoxiaManifest()
+    return fetchBinary(`hypoxia/${manifest.depth.file}`)
+  })
+
+// ------------------------------------------------------ spring bloom timing
+
+export const fetchBloomManifest = () =>
+  fetchJson<BloomManifest>("bloom/manifest.json")
+
+export const fetchBloomStats = async () =>
+  fetchJson<BloomStats>(`bloom/${(await fetchBloomManifest()).stats}`)
+
+/** One year's map of bloom start days, as bytes (see lib/ocean/bloom.ts). */
+export const fetchBloomYear = (fileIndex: number) =>
+  once(`bloom-year/${fileIndex}`, async () => {
+    const manifest = await fetchBloomManifest()
+    return fetchBinary(`bloom/${manifest.start.files[fileIndex]}`)
+  })
+
+/** Each cell's median start day over the years, as bytes. */
+export const fetchBloomMedian = () =>
+  once("bloom-median", async () => {
+    const manifest = await fetchBloomManifest()
+    return fetchBinary(`bloom/${manifest.median.file}`)
+  })
+
+/**
+ * The detection run on the 8 x 8-cell block averages that the surface
+ * series tiles hold: start day (bytes) and threshold for every year and
+ * block, year-major.
+ */
+export const fetchBloomBlocks = () =>
+  once("bloom-blocks", async () => {
+    const { blocks } = await fetchBloomManifest()
+    const [start, threshold] = await Promise.all([
+      fetchBinary(`bloom/${blocks.start}`),
+      fetchBinary(`bloom/${blocks.threshold}`),
+    ])
+    return { start, threshold: readFloat32(threshold) }
+  })
+
+// -------------------------------------------------------- surface currents
+
+export const fetchCurrentsManifest = () =>
+  fetchJson<CurrentsManifest>("currents/manifest.json")
+
+/** One year's 12 frames of surface current (east and north bytes). */
+export const fetchCurrentsYear = (fileIndex: number) =>
+  once(`currents-year/${fileIndex}`, async () => {
+    const manifest = await fetchCurrentsManifest()
+    return fetchBinary(`currents/${manifest.files[fileIndex]}`)
+  })
+
+/** The 12 climatological months of surface current. */
+export const fetchCurrentsClimatology = () =>
+  once("currents-climatology", async () => {
+    const manifest = await fetchCurrentsManifest()
+    if (!manifest.climatology) throw new Error("No climatology")
+    return fetchBinary(`currents/${manifest.climatology.file}`)
+  })
+
+// ------------------------------------------------- water-column sections
+
+export const fetchSectionsManifest = () =>
+  fetchJson<SectionsManifest>("sections/manifest.json")
+
+async function sectionById(id: string) {
+  const manifest = await fetchSectionsManifest()
+  const section = manifest.sections.find((s) => s.id === id)
+  if (!section) throw new Error(`No section ${id}`)
+  return { manifest, section }
+}
+
+/** Depth of every layer's centre at every station (stations x layers), m. */
+export const fetchSectionDepths = (id: string) =>
+  once(`section-depths/${id}`, async () => {
+    const { section } = await sectionById(id)
+    return readFloat32(await fetchBinary(`sections/${section.depths}`))
+  })
+
+/**
+ * Every month of one variable along one section, decoded: the months, then
+ * the climatological months, each stations x layers.
+ */
+export const fetchSectionValues = (id: string, variable: SectionVariable) =>
+  once(`section-values/${id}/${variable}`, async () => {
+    const { manifest, section } = await sectionById(id)
+    return decodeUint16(
+      await fetchBinary(`sections/${section.files[variable]}`),
+      manifest.variables[variable].encoding
+    )
   })
 
 // --------------------------------------------------------- daily surface
@@ -181,6 +305,29 @@ export const fetchRegionSeries = (variable: string) =>
     return out
   })
 
+// ------------------------------------------- daily surface, for playback
+
+/**
+ * The manifest of the half-resolution playback frames, or null when they
+ * have not been published (the pipeline's `surface_frames` step has not
+ * run): playback then reads whole days, as the paused explorer does.
+ */
+export const fetchSurfaceFramesManifest = () =>
+  once("surface-frames-manifest", async () => {
+    const res = await fetch(`${OCEAN_DATA_BASE}/surface/frames/manifest.json`)
+    return res.ok ? ((await res.json()) as SurfaceFramesManifest) : null
+  })
+
+/** Where one variable's month of playback frames is. */
+export const surfaceFrameMonthUrl = (
+  manifest: SurfaceFramesManifest,
+  variable: string,
+  month: string
+) =>
+  `${OCEAN_DATA_BASE}/surface/frames/${manifest.path
+    .replace("{var}", variable)
+    .replace("{month}", month)}`
+
 /**
  * SWR keys for ocean data: ["ocean", kind, ...args]. The global SWR fetcher
  * (providers/swr) hands these to oceanFetcher.
@@ -191,6 +338,19 @@ export type OceanKey =
   | readonly ["ocean", "sst-year", number]
   | readonly ["ocean", "sst-all"]
   | readonly ["ocean", "sst-climatology"]
+  | readonly ["ocean", "hypoxia-manifest"]
+  | readonly ["ocean", "hypoxia-areas"]
+  | readonly ["ocean", "hypoxia-year", number]
+  | readonly ["ocean", "hypoxia-depth"]
+  | readonly ["ocean", "bloom-manifest"]
+  | readonly ["ocean", "bloom-stats"]
+  | readonly ["ocean", "bloom-median"]
+  | readonly ["ocean", "bloom-blocks"]
+  | readonly ["ocean", "currents-manifest"]
+  | readonly ["ocean", "currents-climatology"]
+  | readonly ["ocean", "sections-manifest"]
+  | readonly ["ocean", "section-depths", string]
+  | readonly ["ocean", "section-values", string, SectionVariable]
   | readonly ["ocean", "surface-manifest"]
   | readonly ["ocean", "point-series", string, number, number]
   /** cells as "row,col;row,col" */
@@ -209,6 +369,32 @@ export function oceanFetcher(key: OceanKey): Promise<unknown> {
       return fetchSstAnomalyAll()
     case "sst-climatology":
       return fetchSstClimatology()
+    case "hypoxia-manifest":
+      return fetchHypoxiaManifest()
+    case "hypoxia-areas":
+      return fetchHypoxiaAreas()
+    case "hypoxia-year":
+      return fetchHypoxiaYear(key[2])
+    case "hypoxia-depth":
+      return fetchHypoxiaDepth()
+    case "bloom-manifest":
+      return fetchBloomManifest()
+    case "bloom-stats":
+      return fetchBloomStats()
+    case "bloom-median":
+      return fetchBloomMedian()
+    case "bloom-blocks":
+      return fetchBloomBlocks()
+    case "currents-manifest":
+      return fetchCurrentsManifest()
+    case "currents-climatology":
+      return fetchCurrentsClimatology()
+    case "sections-manifest":
+      return fetchSectionsManifest()
+    case "section-depths":
+      return fetchSectionDepths(key[2])
+    case "section-values":
+      return fetchSectionValues(key[2], key[3])
     case "surface-manifest":
       return fetchSurfaceManifest()
     case "point-series":

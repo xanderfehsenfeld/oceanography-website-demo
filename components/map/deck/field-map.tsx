@@ -1,17 +1,22 @@
 "use client"
 
-import { ReactNode, useState } from "react"
+import { ReactNode, useMemo, useState } from "react"
 import type { PickingInfo, Viewport } from "@deck.gl/core"
-import { MaskExtension, PathStyleExtension } from "@deck.gl/extensions"
+import { PathStyleExtension } from "@deck.gl/extensions"
 import { PathLayer } from "@deck.gl/layers"
 
 import type { ColorScale } from "@/lib/ocean/colormap"
 import type { OceanGrid } from "@/lib/ocean/grid"
+import type { Held } from "@/lib/ocean/held"
 import type { Box } from "@/lib/ocean/types"
 
-import DeckMap, { SEA_LEVEL_OVERLAY } from "./deck-map"
-import { fieldLayer } from "./field-layer"
-import { waterMaskLayer } from "./water-mask"
+import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
+import type { LandPanel } from "./land/land-overlay"
+import {
+  fieldLayer,
+  type FieldContour,
+  type FieldNoValue,
+} from "./field-layer"
 
 export interface MapPin {
   id: number
@@ -27,38 +32,82 @@ export interface MapPosition {
   lng: number
 }
 
+export interface MapCamera extends MapPosition {
+  /** in the site's (Leaflet) zoom scale */
+  zoom: number
+}
+
 export interface FieldMapProps {
   initialLat: number
   initialLong: number
   /** Initial zoom, in the site's (Leaflet) zoom scale */
   zoom: number
   grid: OceanGrid | undefined
-  /** One value per grid cell (NaN = no data), or null while loading */
-  values: Float32Array | null
+  /**
+   * One value per grid cell (NaN = no data), or null while loading. Held
+   * (`hold(array)`, lib/ocean/held.ts): a bare typed array as a prop makes
+   * React's development build crawl.
+   */
+  values: Held<Float32Array> | null
   scale: ColorScale
+  /** The next time step and how far towards it to draw (0..1), for playback */
+  valuesNext?: Held<Float32Array> | null
+  blend?: number
+  /** Outline the area below a value; drawn from the same values as the colours */
+  contour?: FieldContour | null
+  /** Draw cells holding NO_VALUE (field-layer.ts) flat and hatched */
+  noValue?: FieldNoValue | null
   pins: MapPin[]
   /** Return false to refuse the move (e.g. dropped on land). */
   onMovePin: (id: number, lat: number, lng: number) => boolean
   /** Dashed outline of the area being averaged */
   regionBox: Box | null
+  /** [lng, lat] corners of a region that isn't a box; drawn instead of `regionBox` */
+  regionOutline?: [number, number][] | null
   onHover: (position: MapPosition | null) => void
   onClick: (position: MapPosition) => void
   /** Called with the visible area after every move. */
   onViewChange?: (view: Box) => void
-  /** Colour bar etc., shown at the top of the map */
+  /** Called with the camera after every move (e.g. to keep it in the URL). */
+  onCameraChange?: (camera: MapCamera) => void
+  /**
+   * Colour bar etc.: the first of the map's land panels, so on the land
+   * when there is room and at the top of the map when there is not
+   */
   legend?: ReactNode
+  /**
+   * What is under the pointer, shown beside it. On the map rather than in
+   * the docked panel, which stays one row of time controls.
+   */
+  readout?: (MapPosition & { content: ReactNode }) | null
   controls: ReactNode
+  /** Legend, switches, charts: on the land when there is room (see DeckMap) */
+  landPanels?: LandPanel[]
+  /** See DeckMap: min-h and max-h classes for the map */
+  heightClassName?: string
+  /**
+   * `sea-floor` for a field of bottom values: it is drawn on the sea
+   * floor's relief where the map has it (see DeckMap's `floorField`), with
+   * the button that switches the floor off, which lays the field flat.
+   */
+  surface?: "sea-level" | "sea-floor"
 }
 
 const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
 const dashed = [new PathStyleExtension({ dash: true })]
-const WATER_MASK_ID = "ocean-water-mask"
-const maskedByWater = [new MaskExtension()]
 /** A pin has to move this far (px) to count as a drag rather than a click. */
 const DRAG_THRESHOLD_PX = 3
 
 const positionOf = (info: PickingInfo): MapPosition | null =>
   info.coordinate ? { lng: info.coordinate[0], lat: info.coordinate[1] } : null
+
+const boxPath = (b: Box): [number, number][] => [
+  [b.west, b.south],
+  [b.east, b.south],
+  [b.east, b.north],
+  [b.west, b.north],
+  [b.west, b.south],
+]
 
 interface Drag {
   id: number
@@ -83,15 +132,41 @@ function FieldMap({
   grid,
   values,
   scale,
+  valuesNext,
+  blend,
+  contour,
+  noValue,
   pins,
   onMovePin,
   regionBox,
+  regionOutline,
   onHover,
   onClick,
   onViewChange,
+  onCameraChange,
   legend,
+  readout,
   controls,
+  landPanels,
+  heightClassName,
+  surface = "sea-level",
 }: FieldMapProps) {
+  const onFloor = surface === "sea-floor"
+  const field = useMemo(
+    () =>
+      grid
+        ? {
+            grid,
+            values: values?.array ?? null,
+            valuesNext: valuesNext?.array ?? null,
+            scale,
+            blend,
+            contour,
+            noValue,
+          }
+        : null,
+    [grid, values, scale, valuesNext, blend, contour, noValue]
+  )
   const [drag, setDrag] = useState<Drag | null>(null)
 
   const renderPins = (viewport: Viewport) =>
@@ -162,8 +237,17 @@ function FieldMap({
       initialLong={initialLong}
       zoom={zoom}
       initialPitch={0}
+      // the field covers the water, unless it lies on the floor itself
+      bathymetry={onFloor ? "on" : "off"}
+      floorField={
+        onFloor && grid
+          ? { grid, values, valuesNext, scale, blend, contour, noValue }
+          : null
+      }
+      // Lettering in the water's own tone has nothing to sit on here: over
+      // a colour scale it would need a strong outline, and compete with it
+      placeLabels={false}
       fullscreenScale={false}
-      cursor="crosshair"
       onHover={(info) => onHover(positionOf(info))}
       onClick={(info) => {
         const position = positionOf(info)
@@ -171,46 +255,41 @@ function FieldMap({
       }}
       onPointerLeave={() => onHover(null)}
       onViewportChange={
-        onViewChange &&
+        (onViewChange || onCameraChange) &&
         ((viewport) => {
           const [west, south, east, north] = viewport.getBounds()
-          onViewChange({ west, south, east, north })
+          onViewChange?.({ west, south, east, north })
+          onCameraChange?.({
+            lat: viewport.latitude,
+            lng: viewport.longitude,
+            zoom: toSiteZoom(viewport.zoom),
+          })
         })
       }
-      layers={({ isDark }) => [
-        // The field is only drawn where the basemap has water, so land is
+      layers={() => [
+        // DeckMap draws this only where the basemap has water, so land is
         // never painted over and the coastline is the basemap's own.
-        grid &&
-          waterMaskLayer(WATER_MASK_ID, [
-            grid.bounds.west,
-            grid.bounds.south,
-            grid.bounds.east,
-            grid.bounds.north,
-          ]),
-        grid &&
+        field &&
+          !onFloor &&
           fieldLayer({
             id: "ocean-field",
-            grid,
-            values,
-            scale,
+            ...field,
             opacity: 0.92,
-            extensions: maskedByWater,
-            maskId: WATER_MASK_ID,
             // Also tested against the terrain's depth, so in the 3D view
             // hills in front of the water hide it
             parameters: SEA_LEVEL_OVERLAY,
           } as never),
-        regionBox &&
-          new PathLayer<Box>({
+      ]}
+      overlayLayers={({ isDark }) => [
+        (regionOutline || regionBox) &&
+          new PathLayer<[number, number][]>({
             id: "region-outline",
-            data: [regionBox],
-            getPath: (b: Box) => [
-              [b.west, b.south],
-              [b.east, b.south],
-              [b.east, b.north],
-              [b.west, b.north],
-              [b.west, b.south],
+            data: [
+              regionOutline
+                ? [...regionOutline, regionOutline[0]]
+                : boxPath(regionBox!),
             ],
+            getPath: (path: [number, number][]) => path,
             getColor: isDark ? [239, 239, 239] : [25, 25, 25],
             getWidth: 2,
             widthUnits: "pixels",
@@ -222,16 +301,53 @@ function FieldMap({
       ]}
       overlay={({ viewport }) => (
         <>
-          {legend && (
-            <div className="absolute top-2.5 left-[4.25rem] z-10 max-w-[calc(100%-5rem)]">
-              {legend}
-            </div>
-          )}
           {renderPins(viewport)}
+          {readout && !drag && (
+            <MapReadout viewport={viewport} at={readout}>
+              {readout.content}
+            </MapReadout>
+          )}
         </>
       )}
       controls={controls}
+      landPanels={[
+        ...(legend ? [{ id: "legend", content: legend, narrow: 184 }] : []),
+        ...(landPanels ?? []),
+      ]}
+      heightClassName={heightClassName}
     />
+  )
+}
+
+/**
+ * A small card beside a point on the map. It flips to the other side of the
+ * point near the right and bottom edges, so it is never cut off.
+ */
+export function MapReadout({
+  viewport,
+  at,
+  children,
+}: {
+  viewport: Viewport
+  at: MapPosition
+  children: ReactNode
+}) {
+  const [x, y] = viewport.project([at.lng, at.lat])
+  const flipX = x > viewport.width - 260
+  const flipY = y > viewport.height - 170
+  return (
+    <div
+      role="status"
+      data-testid="readout"
+      className="map-surface pointer-events-none absolute z-10 max-w-60 rounded border px-2 py-1 text-xs leading-snug tabular-nums shadow"
+      style={{
+        left: x,
+        top: y,
+        transform: `translate(${flipX ? "calc(-100% - 14px)" : "14px"}, ${flipY ? "calc(-100% - 14px)" : "14px"})`,
+      }}
+    >
+      {children}
+    </div>
   )
 }
 

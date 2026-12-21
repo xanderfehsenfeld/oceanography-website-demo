@@ -65,6 +65,23 @@ describe("search index records", () => {
     expect(stationRecords[0].keywords).toContain(stations[0].sta)
   })
 
+  test("each named water body has a record that opens a map there", () => {
+    const places = records.filter((record) => record.type === "place")
+    expect(places.length).toBeGreaterThanOrEqual(40)
+
+    const hoodCanal = places.find((record) => record.title === "Hood Canal")
+    expect(hoodCanal?.url).toMatch(
+      /^\/interactive\/drifters\/pugetsound\?lat=47\.\d+&lng=-122\.\d+&zoom=\d+$/
+    )
+    expect(hoodCanal?.keywords).toContain("Hoods Canal")
+    // the outer coast has its own map
+    expect(
+      places.find((record) => record.title === "Willapa Bay")?.url
+    ).toContain("/interactive/drifters/willapaandgrays?")
+    // found by search even though the map never letters it
+    expect(places.some((record) => record.title === "Salish Sea")).toBe(true)
+  })
+
   test("the index stays under 150 KB gzipped", () => {
     const size = gzipSync(JSON.stringify(records)).length
 

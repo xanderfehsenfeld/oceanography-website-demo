@@ -1,7 +1,7 @@
 import Link from "next/link"
-import { Separator } from "@radix-ui/react-dropdown-menu"
 
 import { toMetadata } from "@/lib/search/metadata"
+import { Separator } from "@/components/ui/separator"
 import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"

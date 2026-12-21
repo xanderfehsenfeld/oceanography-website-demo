@@ -4,7 +4,7 @@ import { Typography } from "@/components/ui/typography"
 import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
 
-import DriftersCustom from "./DriftersCustom"
+import DrifterTracks from "../_tracks/DrifterTracks"
 import { searchMeta } from "./search-meta"
 
 // Tab title and SEO come from the same object the search index reads
@@ -14,7 +14,7 @@ export default async function Pages() {
   return (
     <section className="flex-3">
       <ArticleBreadcrumb
-        paths={["drifters", "willapaandgrays"]}
+        paths={["drifters", "custom"]}
         prefix={"/interactive"}
       />
       <div className="space-y-4">
@@ -26,7 +26,16 @@ export default async function Pages() {
       </div>
       <Typography>
         <section className="pb-4">
-          <DriftersCustom>
+          <DrifterTracks
+            dataFilenames={{
+              tracks: "willapa25_tracks.json",
+              times: "willapa25_times.json",
+            }}
+            initialLat={46.725}
+            initialLong={-124.05}
+            initialZoomLevel={9}
+            showAllLines
+          >
             <h3> Willapa Bay Customized Drifter Tracks</h3>
 
             <p>
@@ -55,7 +64,7 @@ export default async function Pages() {
               tend to lag real tides by about an hour. This is something that
               will be improved in the next version of the model.
             </p>
-          </DriftersCustom>
+          </DrifterTracks>
         </section>
         <Pagination pathname={"drifters/custom"} prefix="interactive" />
       </Typography>

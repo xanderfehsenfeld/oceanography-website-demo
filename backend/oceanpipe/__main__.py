@@ -12,6 +12,14 @@ STEPS = [
     ["oceanpipe.sst_anomaly"],
     ["oceanpipe.surface", "index"],
     ["oceanpipe.surface", "series"],
+    ["oceanpipe.hypoxia"],
+    ["oceanpipe.sections"],
+    ["oceanpipe.currents"],
+    # after `surface index`, which finds the days it reads
+    ["oceanpipe.bloom"],
+    # after `surface index` too. Last: it is the longest step and it is
+    # resumable, so a run that times out here has lost nothing (README.md).
+    ["oceanpipe.surface_frames"],
 ]
 
 

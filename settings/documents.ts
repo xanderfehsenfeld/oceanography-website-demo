@@ -94,10 +94,6 @@ export const Documents: Paths[] = [
         href: "/drifters/willapaandgrays",
       },
       {
-        title: "Drifter Pathways: Willapa & Grays",
-        href: "/drifters/willapaandgrayspathways",
-      },
-      {
         title: "Drifters: Willapa 2025 Custom",
         href: "/drifters/custom",
       },
@@ -108,6 +104,22 @@ export const Documents: Paths[] = [
       {
         title: "Daily Ocean Surface Explorer",
         href: "/ocean/surface",
+      },
+      {
+        title: "Hypoxia Tracker: Bottom Oxygen",
+        href: "/ocean/hypoxia",
+      },
+      {
+        title: "Cross-sections: Water Column",
+        href: "/ocean/sections",
+      },
+      {
+        title: "Surface Currents: Monthly Mean Flow",
+        href: "/ocean/currents",
+      },
+      {
+        title: "Spring Bloom Timing",
+        href: "/ocean/bloom",
       },
       {
         title: "Observation Viewer",
