@@ -31,7 +31,11 @@ export default function Anchor({
     return <div className={cn(className, "cursor-not-allowed")}>{children}</div>
 
   return (
-    <Link className={cn(className, isMatch && activeClassName)} {...props}>
+    <Link
+      className={cn(className, isMatch && activeClassName)}
+      aria-current={path === props.href ? "page" : undefined}
+      {...props}
+    >
       {children}
     </Link>
   )

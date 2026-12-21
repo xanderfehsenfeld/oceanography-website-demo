@@ -8,6 +8,7 @@ import Mermaid from "@/components/markdown/mermaid"
 import Note from "@/components/markdown/note"
 import { Step, StepItem } from "@/components/markdown/step"
 import { Video } from "@/components/video"
+import BasinsFigure from "@/components/map/basins-figure"
 
 import Script from 'next/script'
 import Image from "next/image"
@@ -19,6 +20,7 @@ import { HorizontalLayout } from "@/components/ui/horizontal-layout"
 
 export const components = {
   a: RoutedLink,
+  BasinsFigure,
   Card,
   CardGrid,
   FileTree,

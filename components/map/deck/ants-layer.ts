@@ -14,9 +14,9 @@ import { TripsLayer, TripsLayerProps } from "@deck.gl/geo-layers"
  * a constant on-screen size at any zoom.
  */
 
-/** Fraction of each period that is drawn (4px dash, 3px gap). */
-export const ANTS_DASH_PX = 4
-export const ANTS_GAP_PX = 3
+/** Fraction of each period that is drawn (6px dash, 5px gap). */
+export const ANTS_DASH_PX = 6
+export const ANTS_GAP_PX = 5
 const DASH_FRACTION = ANTS_DASH_PX / (ANTS_DASH_PX + ANTS_GAP_PX)
 
 export type AntsLayerProps<DataT> = Omit<

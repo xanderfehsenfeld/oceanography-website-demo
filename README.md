@@ -131,6 +131,7 @@ pnpm run dev            # dev server on http://localhost:3000
 pnpm run lint           # ESLint
 pnpm run test -- --run  # Vitest, single run
 pnpm run places:build   # rebuild public/data/places.json (map place names)
+pnpm run regions:build  # rebuild public/data/water-regions.bin (which water a point is in)
 pnpm run storybook      # Storybook on http://localhost:6006
 ```
 
@@ -154,6 +155,12 @@ Every drifter, pathways and stations map names the water bodies on it (Strait of
 The names are in `public/data/places.json`, built by `pnpm run places:build` from the hand-kept list in `scripts/places/curation.ts` (which features, how prominent, where the label sits). The build takes spellings and starting points from two gazetteers, moves each label to the middle of its water and fails if one would sit on land, judged by the basemap's coastline. Downloads are cached in `.cache/places` (not committed).
 
 Sources: U.S. Geological Survey, Geographic Names Information System (public domain); Natural Resources Canada, Canadian Geographical Names Database. Contains information licensed under the [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada). The informal basin names (Main Basin, Whidbey Basin, South Sound) and the undersea canyons and banks were added by hand. Indigenous place names are not included yet; that needs consultation first.
+
+#### Water regions
+
+`public/data/water-regions.bin` says which named water a point is in: `regionAt()` in `lib/places/regions.ts` returns for example Elliott Bay, part of Main Basin. It is a grid of cells about 100 m wide, each in at most one region, built by `pnpm run regions:build` from OpenStreetMap's bay and strait outlines; the basins of Puget Sound are grouped by hand in `scripts/places/build-regions.ts`. The map of the basins on "Changes in Puget Sound Waters" (`BasinsFigure`) names the water under the pointer from it; its outlines are drawn by hand in `components/map/basins.ts` and tested against it.
+
+The file is derived from OpenStreetMap: © OpenStreetMap contributors, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 
 ### Content Management
 

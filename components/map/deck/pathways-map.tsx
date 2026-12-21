@@ -9,7 +9,6 @@ import {
   useState,
 } from "react"
 import { PickingInfo, Viewport } from "@deck.gl/core"
-import { TripsLayer } from "@deck.gl/geo-layers"
 import { ScatterplotLayer } from "@deck.gl/layers"
 
 import {
@@ -22,41 +21,48 @@ import {
 import { positionIndex, TrackBuffer } from "@/app/interactive/fetchData"
 
 import { pathwaysRadiusPx } from "../map-utils"
+import { metersPerPixel } from "./ants-layer"
 import DeckMap, { SEA_LEVEL_OVERLAY } from "./deck-map"
+import { driftPathLayer } from "./drifter-layers"
+import {
+  DRIFT_RAMP,
+  driftColor,
+  drifterRadiusPx,
+  lineStyle,
+  MAX_START_DOTS,
+  rimColor,
+  rimWidthPx,
+  withAlpha,
+} from "./drifter-style"
 import type { LandPanel } from "./land/land-overlay"
 import { reticuleAt, reticuleLayers, ReticuleState } from "./reticule"
 
 /** Cap on simultaneous trails, nearest first, to keep drawing smooth */
 const MAX_TRAILS = 200
+/**
+ * At least this many drifters are followed: zoomed in, the ring round the
+ * pointer may hold one or none, and then the nearest ones are taken.
+ */
+const MIN_TRAILS = 5
 /** Forecast frames revealed per second of animation */
 const FRAMES_PER_SECOND = 150
 /** Cursor must move this far (screen px) before trails restart */
 const MOVE_THRESHOLD_PX = 4
-/** Trail line width, in screen pixels */
-const LINE_WIDTH_PX = 2
-/**
- * Path opacity. Overlapping paths blend, so routes many drifters share build
- * up to a stronger colour than ones taken by a single drifter.
- */
-const LINE_ALPHA = 0.35 * 255
-/** Leading dot radius, in screen pixels */
-const HEAD_RADIUS_PX = 1.75
 /** How often (ms) to report progress to the page while animating */
 const REPORT_INTERVAL_MS = 100
 
-type RGB = [number, number, number]
-const colorsFor = (isDark: boolean) => ({
-  line: (isDark ? [0, 255, 0] : [0, 100, 0]) as RGB, // lime / darkgreen
-  head: (isDark ? [135, 206, 250] : [0, 0, 255]) as RGB, // lightskyblue / blue
-})
-
 export interface PathwaysSelection {
+  /** The drifters followed, nearest first; the same array until they change */
+  drifterIds: number[]
   /** Number of drifters near the cursor at the start time (after the MAX_TRAILS cap) */
   count: number
   /** Number of drifters inside the ring, before the cap */
   total: number
   /** Search radius around the cursor, in miles */
   radiusMiles: number
+  /** Distance to the furthest drifter followed; more than the radius when
+   * there were fewer than MIN_TRAILS inside it */
+  reachMiles: number
   /** How far the animation has progressed from the start time, in frames */
   elapsedFrames: number
   /** True once every path has reached its full drift duration */
@@ -148,20 +154,24 @@ export default function PathwaysMap({
   const isInteractingRef = useRef(false)
 
   // ── which drifters ────────────────────────────────────────────────────────
-  const hits = useMemo(() => {
-    if (!origin || !index.frameCount) return []
+  const { hits, reachMiles } = useMemo(() => {
+    if (!origin || !index.frameCount) return { hits: [], reachMiles: 0 }
     // trailIndex works in Leaflet layer units at PROJECTION_ZOOM
     const { x, y } = projectToLayer(origin.latitude, origin.longitude)
     const metersPerLayerUnit =
       (40075016.686 * Math.cos((origin.latitude * Math.PI) / 180)) /
       (256 * 2 ** PROJECTION_ZOOM)
-    return queryDriftersAt(
+    const hits = queryDriftersAt(
       index,
       startFrame,
       x,
       y,
-      origin.radiusMeters / metersPerLayerUnit
+      origin.radiusMeters / metersPerLayerUnit,
+      Infinity,
+      MIN_TRAILS
     )
+    const reach = hits[Math.min(hits.length, MAX_TRAILS) - 1]?.distance ?? 0
+    return { hits, reachMiles: (reach * metersPerLayerUnit) / 1609.344 }
   }, [origin, index, startFrame])
   const totalHits = hits.length
   // Nearest first, so the cap keeps the ones closest to the pointer
@@ -222,9 +232,11 @@ export default function PathwaysMap({
     onSelectionChange?.(
       origin
         ? {
+            drifterIds: hitIds,
             count: trails.length,
             total: totalHits,
             radiusMiles: origin.radiusMeters / 1609.344,
+            reachMiles,
             elapsedFrames,
             isComplete,
           }
@@ -232,8 +244,10 @@ export default function PathwaysMap({
     )
   }, [
     origin,
+    hitIds,
     trails.length,
     totalHits,
+    reachMiles,
     elapsedFrames,
     isComplete,
     onSelectionChange,
@@ -267,7 +281,17 @@ export default function PathwaysMap({
   }
 
   // ── layers ────────────────────────────────────────────────────────────────
-  const headFrame = startFrame + elapsedFrames
+  // The drifters at the tips of the paths
+  const heads = useMemo(
+    () =>
+      Float32Array.from(
+        trails.flatMap(({ path }) => {
+          const i = Math.min(elapsedFrames * 2, path.length - 2)
+          return [path[i], path[i + 1]]
+        })
+      ),
+    [trails, elapsedFrames]
+  )
 
   return (
     <DeckMap
@@ -288,39 +312,59 @@ export default function PathwaysMap({
       }}
       controls={controls}
       landPanels={landPanels}
-      layers={({ isDark }) => {
-        const colors = colorsFor(isDark)
+      layers={({ viewState }) => {
+        const line = lineStyle(trails.length)
+        const radius = drifterRadiusPx(
+          metersPerPixel(viewState.zoom, viewState.latitude)
+        )
+        const headColor = withAlpha(
+          driftColor(totalFrames ? progress / totalFrames : 0),
+          1
+        )
+        const shared = {
+          parameters: SEA_LEVEL_OVERLAY,
+          data: trails,
+          positionFormat: "XY" as const,
+          getPath: (d: Trail) => d.path as unknown as number[],
+          getTimestamps: (d: Trail) => d.timestamps as unknown as number[],
+          widthUnits: "pixels" as const,
+          capRounded: true,
+          jointRounded: true,
+          currentTime: progress,
+        }
         return [
-          new TripsLayer<Trail>({
+          driftPathLayer<Trail>({
+            ...shared,
             id: "pathways",
-            parameters: SEA_LEVEL_OVERLAY,
-            data: trails,
-            positionFormat: "XY",
-            getPath: (d) => d.path as unknown as number[],
-            getTimestamps: (d) => d.timestamps as unknown as number[],
-            getColor: [...colors.line, LINE_ALPHA],
-            getWidth: LINE_WIDTH_PX,
-            widthUnits: "pixels",
-            capRounded: true,
-            jointRounded: true,
-            fadeTrail: false,
-            currentTime: progress,
+            getColor: withAlpha(DRIFT_RAMP[0], line.alpha),
+            getWidth: line.width,
+            duration: totalFrames,
           }),
-          new ScatterplotLayer<Trail>({
+          trails.length <= MAX_START_DOTS &&
+            new ScatterplotLayer<Trail>({
+              id: "pathway-starts",
+              parameters: SEA_LEVEL_OVERLAY,
+              data: trails,
+              getPosition: (d) => [d.path[0], d.path[1]],
+              getRadius: line.width,
+              radiusUnits: "pixels",
+              getFillColor: withAlpha(DRIFT_RAMP[0], 1),
+            }),
+          new ScatterplotLayer({
             id: "pathway-heads",
             parameters: SEA_LEVEL_OVERLAY,
-            data: trails,
-            getPosition: (d) => {
-              const i = Math.min(
-                headFrame - startFrame,
-                d.timestamps.length - 1
-              )
-              return [d.path[i * 2], d.path[i * 2 + 1]]
+            data: {
+              length: trails.length,
+              attributes: { getPosition: { value: heads, size: 2 } },
             },
-            getRadius: HEAD_RADIUS_PX,
+            // As wide as the path at least, so its end is always a dot
+            getRadius: Math.max(radius, line.width) * 1.15,
             radiusUnits: "pixels",
-            getFillColor: [...colors.head, 230],
-            updateTriggers: { getPosition: headFrame },
+            getFillColor: headColor,
+            stroked: true,
+            getLineColor: rimColor(headColor),
+            getLineWidth: rimWidthPx(radius),
+            lineWidthUnits: "pixels",
           }),
         ]
       }}

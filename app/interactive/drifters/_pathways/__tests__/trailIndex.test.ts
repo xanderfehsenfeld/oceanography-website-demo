@@ -70,6 +70,18 @@ describe("queryDriftersAt", () => {
     expect(hits[0].distance).toBeLessThan(0.05)
   })
 
+  test("takes the nearest ones when too few are inside the radius", () => {
+    const ids = (radius: number, minHits: number) =>
+      queryDriftersAt(index, 0, a.x, a.y, radius, Infinity, minHits).map(
+        (h) => h.id
+      )
+    expect(ids(10, 2)).toEqual([0, 1])
+    // More than there are: all of them
+    expect(ids(10, 5)).toEqual([0, 1, 2])
+    // Enough inside: nothing is added
+    expect(ids(100, 2)).toEqual([0, 1])
+  })
+
   test("returns nothing for out-of-range frames or empty data", () => {
     expect(queryDriftersAt(index, -1, a.x, a.y, 10)).toEqual([])
     expect(queryDriftersAt(index, 4, a.x, a.y, 10)).toEqual([])

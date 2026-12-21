@@ -8,6 +8,7 @@ import {
   useState,
 } from "react"
 import { PickingInfo } from "@deck.gl/core"
+import { TripsLayer } from "@deck.gl/geo-layers"
 import { PathLayer, ScatterplotLayer } from "@deck.gl/layers"
 
 import { EMPTY_TRACKS, TrackBuffer } from "@/app/interactive/fetchData"
@@ -26,6 +27,17 @@ import DeckMap, {
   SEA_LEVEL_OVERLAY,
   toSiteZoom,
 } from "./deck-map"
+import { TAIL_PROPS, tailData } from "./drifter-layers"
+import {
+  drifterColors,
+  drifterRadiusPx,
+  lineStyle,
+  MAX_START_DOTS,
+  type RGBA,
+  rimColor,
+  rimWidthPx,
+  withAlpha,
+} from "./drifter-style"
 import type { LandPanel } from "./land/land-overlay"
 import {
   pointsInReticule,
@@ -35,37 +47,26 @@ import {
 } from "./reticule"
 import { useAnimationSeconds } from "./use-animation-seconds"
 
-type RGBA = [number, number, number, number]
-
-// ─── styling (matches the PIXI sprites) ──────────────────────────────────────
-const DRIFTER_LIGHT: RGBA = [0, 0, 255, 255] // blue
-const DRIFTER_DARK: RGBA = [135, 206, 250, 255] // lightskyblue
-const DRIFTER_ACTIVE: RGBA = [255, 165, 0, 255] // orange
-const DRIFTER_ALPHA = 0.3 * 255
-
-const TRACK_LIGHT: RGBA = [0, 100, 0, 255] // darkgreen
-const TRACK_DARK: RGBA = [0, 255, 0, 255] // lime
-const BACKGROUND_TRACK_LIGHT: RGBA = [128, 0, 128, 77] // purple @ 0.3
-const BACKGROUND_TRACK_DARK: RGBA = [255, 0, 255, 77] // magenta @ 0.3
-
-/**
- * Drifter radius. The PIXI sprites were a fixed world size when zoomed out
- * and capped at 7.5px when zoomed in (zoom >= 10); this reproduces that.
- */
-const DRIFTER_RADIUS_M = 767
-const DRIFTER_MAX_RADIUS_PX = 7.5
+/** The drifters that are not selected step back when some are */
+const UNSELECTED_ALPHA = 0.4
+/** A drifter that is selected or pointed at is this much larger */
+const ACTIVE_SCALE = 1.4
 
 /** Animated dashes show when paused and zoomed in past this (site zoom). */
 const ANTS_MIN_ZOOM = 11
 const ANTS_SPEED_PX_PER_S = 12
 
-/** Line width in px: 2px when zoomed in, thinning out below site zoom 10. */
-const trackWidthPx = (zoom: number) =>
-  zoom > 10 ? 2 : Math.max(0.5, 3 * Math.pow(2, zoom - 11))
+/** Every drifter's track at once: thin, and thinner still zoomed out */
+const backgroundWidthPx = (zoom: number) =>
+  Math.min(1.75, Math.max(0.6, 3 * Math.pow(2, zoom - 11)))
 
-const withAlpha = ([r, g, b]: RGBA, a: number): RGBA => [r, g, b, a]
-
-interface Track { id: number; path: Float32Array; distances: Float32Array }
+interface Track {
+  id: number
+  path: Float32Array
+  distances: Float32Array
+  /** The frame at each of its points: 0, 1, 2, … */
+  times: Float32Array
+}
 
 /**
  * Lay the drifter-major tracks out frame by frame as well, once, so playback
@@ -101,10 +102,12 @@ function useDrifterBuffers(trackBuffer: TrackBuffer) {
       )
     }
 
+    const times = Float32Array.from({ length: frameCount }, (_, f) => f)
     const track = (id: number): Track => ({
       id,
       path: tracks.subarray(id * frameCount * 2, (id + 1) * frameCount * 2),
       distances: distances.subarray(id * frameCount, (id + 1) * frameCount),
+      times,
     })
 
     return {
@@ -158,6 +161,7 @@ function DrifterMap({
   const { frames, frameCount, drifterCount } = buffers
   const safeFrame = Math.min(Math.max(frame, 0), Math.max(frameCount - 1, 0))
   const positions = frames[safeFrame]
+  const tails = useMemo(() => tailData(tracks, safeFrame), [tracks, safeFrame])
 
   const reportLoaded = useEffectEvent(() => onLoadData?.())
   useEffect(() => {
@@ -265,27 +269,28 @@ function DrifterMap({
   const layers = ({ isDark, viewState }: DeckMapRenderContext) => {
     if (!drifterCount || !positions) return []
 
-    const width = trackWidthPx(toSiteZoom(viewState.zoom))
     const mpp = metersPerPixel(viewState.zoom, viewState.latitude)
     const antsPeriodPx = ANTS_DASH_PX + ANTS_GAP_PX
     const antsOffsetM =
       ((ANTS_SPEED_PX_PER_S * seconds) % antsPeriodPx) * mpp
     const antsPeriodM = antsPeriodPx * mpp
 
-    const trackAlpha = (id: number) =>
-      selected.has(id) ? 255 : 0.3 * 255
-    const trackColor = isDark ? TRACK_DARK : TRACK_LIGHT
-    const highlightedTrackColor = (d: Track) =>
-      withAlpha(trackColor, trackAlpha(d.id))
-    const backgroundTrackColor = isDark
-      ? BACKGROUND_TRACK_DARK
-      : BACKGROUND_TRACK_LIGHT
+    const colors = drifterColors(isDark)
+    const line = lineStyle(highlighted.length)
+    // A track that is only pointed at is fainter than the selected ones
+    const strength = (id: number) => (selected.has(id) ? 1 : 0.6)
+    const lineTriggers = [selected, isDark, highlighted.length]
+    const backgroundTrackColor = withAlpha(colors.drifter, 0.3)
+    const backgroundWidth = backgroundWidthPx(toSiteZoom(viewState.zoom))
 
-    const drifterColor = (index: number): RGBA => {
-      if (selected.has(index)) return DRIFTER_ACTIVE
-      if (hovered?.id === index) return withAlpha(DRIFTER_ACTIVE, DRIFTER_ALPHA)
-      return withAlpha(isDark ? DRIFTER_DARK : DRIFTER_LIGHT, DRIFTER_ALPHA)
-    }
+    const radius = drifterRadiusPx(mpp)
+    const isActive = (index: number) =>
+      selected.has(index) || hovered?.id === index
+    const restAlpha = selected.size ? UNSELECTED_ALPHA : 1
+    const drifterColor = (index: number): RGBA =>
+      isActive(index)
+        ? withAlpha(colors.active, 1)
+        : withAlpha(colors.drifter, restAlpha)
     const colorTriggers = [selected, hovered?.id, isDark]
 
     return [
@@ -300,7 +305,7 @@ function DrifterMap({
               _pathType: "open",
               positionFormat: "XY",
               getColor: backgroundTrackColor,
-              getWidth: width,
+              getWidth: backgroundWidth,
               widthUnits: "pixels",
               dashOffset: antsOffsetM,
               dashPeriod: antsPeriodM,
@@ -312,50 +317,69 @@ function DrifterMap({
               _pathType: "open",
               positionFormat: "XY",
               getColor: backgroundTrackColor,
-              getWidth: width,
+              getWidth: backgroundWidth,
               widthUnits: "pixels",
             })),
 
-      antsActive
-        ? antsLayer<Track>({
-            id: "highlighted-tracks-ants",
-            parameters: SEA_LEVEL_OVERLAY,
-            data: highlighted,
-            positionFormat: "XY",
-            getPath: (d) => d.path as unknown as number[],
-            getTimestamps: (d) => d.distances,
-            getColor: highlightedTrackColor,
-            getWidth: width,
-            widthUnits: "pixels",
-            dashOffset: antsOffsetM,
-            dashPeriod: antsPeriodM,
-            updateTriggers: { getColor: [selected, isDark] },
-          })
-        : new PathLayer<Track>({
-            id: "highlighted-tracks",
-            parameters: SEA_LEVEL_OVERLAY,
-            data: highlighted,
-            positionFormat: "XY",
-            getPath: (d) => d.path as unknown as number[],
-            getColor: highlightedTrackColor,
-            getWidth: width,
-            widthUnits: "pixels",
-            updateTriggers: { getColor: [selected, isDark] },
-          }),
-      // Ring marking where each highlighted track starts
+      // Where every drifter has just been: which way it goes, and how fast
+      new TripsLayer({
+        id: "drifter-tails",
+        parameters: SEA_LEVEL_OVERLAY,
+        data: tails,
+        _pathType: "open",
+        positionFormat: "XY",
+        getColor: withAlpha(colors.drifter, 0.75 * restAlpha),
+        getWidth: Math.max(1, radius * 0.7),
+        widthUnits: "pixels",
+        capRounded: true,
+        jointRounded: true,
+        ...TAIL_PROPS,
+      } as never),
+
+      // The highlighted tracks: dashes for the way still to go and a solid
+      // line for the way travelled up to now
+      antsLayer<Track>({
+        id: "highlighted-tracks-ahead",
+        parameters: SEA_LEVEL_OVERLAY,
+        data: highlighted,
+        positionFormat: "XY",
+        getPath: (d) => d.path as unknown as number[],
+        getTimestamps: (d) => d.distances,
+        getColor: (d) =>
+          withAlpha(colors.active, 0.7 * line.alpha * strength(d.id)),
+        getWidth: line.width * 0.6,
+        widthUnits: "pixels",
+        dashOffset: antsOffsetM,
+        dashPeriod: antsPeriodM,
+        updateTriggers: { getColor: lineTriggers },
+      }),
+      new TripsLayer<Track>({
+        id: "highlighted-tracks",
+        parameters: SEA_LEVEL_OVERLAY,
+        data: highlighted,
+        positionFormat: "XY",
+        getPath: (d) => d.path as unknown as number[],
+        getTimestamps: (d) => d.times as unknown as number[],
+        getColor: (d) =>
+          withAlpha(colors.active, line.alpha * strength(d.id)),
+        getWidth: line.width,
+        widthUnits: "pixels",
+        capRounded: true,
+        jointRounded: true,
+        fadeTrail: false,
+        currentTime: safeFrame,
+        updateTriggers: { getColor: lineTriggers },
+      }),
+      // A dot where each highlighted track starts
       new ScatterplotLayer<Track>({
         id: "track-starts",
         parameters: SEA_LEVEL_OVERLAY,
-        data: highlighted,
+        data: highlighted.length > MAX_START_DOTS ? [] : highlighted,
         getPosition: (d) => [d.path[0], d.path[1]],
-        getRadius: width * 2,
+        getRadius: line.width,
         radiusUnits: "pixels",
-        filled: false,
-        stroked: true,
-        getLineColor: highlightedTrackColor,
-        getLineWidth: width,
-        lineWidthUnits: "pixels",
-        updateTriggers: { getLineColor: [selected, isDark] },
+        getFillColor: (d) => withAlpha(colors.active, strength(d.id)),
+        updateTriggers: { getFillColor: lineTriggers },
       }),
 
       new ScatterplotLayer({
@@ -365,24 +389,38 @@ function DrifterMap({
           length: drifterCount,
           attributes: { getPosition: { value: positions, size: 2 } },
         },
-        getRadius: DRIFTER_RADIUS_M,
-        radiusUnits: "meters",
-        radiusMaxPixels: DRIFTER_MAX_RADIUS_PX,
-        radiusMinPixels: 1.5,
+        radiusUnits: "pixels",
+        radiusScale: radius,
+        getRadius: (_: unknown, { index }: { index: number }) =>
+          isActive(index) ? ACTIVE_SCALE : 1,
         getFillColor: (_: unknown, { index }: { index: number }) =>
           drifterColor(index),
         stroked: true,
-        getLineColor: (_: unknown, { index }: { index: number }) => {
-          const a = drifterColor(index)[3]
-          return [0, 0, 0, a]
-        },
+        getLineColor: (_: unknown, { index }: { index: number }) =>
+          rimColor(drifterColor(index)),
+        getLineWidth: rimWidthPx(radius),
         lineWidthUnits: "pixels",
-        getLineWidth: 1,
         pickable: true,
         updateTriggers: {
           getFillColor: colorTriggers,
           getLineColor: colorTriggers,
+          getRadius: colorTriggers,
         },
+      }),
+      // The active ones once more, so that no other drifter covers them
+      new ScatterplotLayer<Track>({
+        id: "active-drifters",
+        parameters: SEA_LEVEL_OVERLAY,
+        data: highlighted,
+        getPosition: (d) => [d.path[safeFrame * 2], d.path[safeFrame * 2 + 1]],
+        radiusUnits: "pixels",
+        getRadius: radius * ACTIVE_SCALE,
+        getFillColor: withAlpha(colors.active, 1),
+        stroked: true,
+        getLineColor: rimColor(withAlpha(colors.active, 1)),
+        getLineWidth: rimWidthPx(radius),
+        lineWidthUnits: "pixels",
+        updateTriggers: { getPosition: safeFrame },
       }),
     ]
   }
