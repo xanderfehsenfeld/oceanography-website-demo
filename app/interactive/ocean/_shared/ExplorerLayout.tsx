@@ -1,4 +1,13 @@
-import type { ReactNode } from "react"
+"use client"
+
+import { useMemo, useState, type ReactNode } from "react"
+
+import {
+  MapFrameContext,
+  useWideWindow,
+} from "@/components/map/deck/land/map-frame"
+
+import AboutDrawer from "./AboutDrawer"
 
 /**
  * Height of an explorer's map: what is left of the window under the site
@@ -7,6 +16,89 @@ import type { ReactNode } from "react"
 export const EXPLORER_MAP_HEIGHT =
   "min-h-[max(26rem,calc(100vh-18rem))] max-h-[max(26rem,calc(100vh-18rem))]"
 
+/** What a page whose map fills the window says about itself */
+export interface PageAbout {
+  title: string
+  /** Two or three sentences: the About card on the map */
+  summary: ReactNode
+}
+
+/**
+ * An explorer page whose map fills the window, under the site's top bar and
+ * beside its menu. Everything else is on the map: the page's `landPanels`,
+ * an About card with the summary, and the explanation (`children`) in a
+ * drawer that the card opens. On a phone the map is a block, with `panel`
+ * and the explanation under it.
+ *
+ * `data-map-frame` also takes the page's margins away: see `has-` in
+ * app/layout.tsx and app/interactive/layout.tsx.
+ */
+function MapFrame({
+  map,
+  panel,
+  children,
+  className,
+  about,
+}: {
+  map: ReactNode
+  panel?: ReactNode
+  children: ReactNode
+  className: string
+  about: PageAbout
+}) {
+  const isWide = useWideWindow()
+  const [isOpen, setIsOpen] = useState(false)
+  const { title, summary } = about
+  const frame = useMemo(
+    () => ({
+      panels: [
+        {
+          id: "about",
+          title: "About",
+          priority: 4,
+          onChip: () => setIsOpen(true),
+          size: { width: 300, height: 150 },
+          narrow: 230,
+          content: (
+            <div data-testid="about-card">
+              <p className="mb-1 font-semibold">{title}</p>
+              <p className="leading-snug">{summary}</p>
+              <button
+                type="button"
+                className="mt-1 cursor-pointer font-medium underline underline-offset-2"
+                onClick={() => setIsOpen(true)}
+              >
+                Read more
+              </button>
+            </div>
+          ),
+        },
+      ],
+    }),
+    [title, summary]
+  )
+
+  return (
+    <MapFrameContext value={frame}>
+      <div
+        data-map-frame
+        className={`relative isolate bg-background md:h-[max(26rem,calc(100dvh-4rem))] md:overflow-hidden ${className}`}
+      >
+        {map}
+        {!isWide && panel && <div className="mt-8">{panel}</div>}
+        <AboutDrawer
+          title={title}
+          open={isOpen && isWide}
+          isWide={isWide}
+          onClose={() => setIsOpen(false)}
+        >
+          {children}
+        </AboutDrawer>
+      </div>
+    </MapFrameContext>
+  )
+}
+
 /**
  * An explorer page: the map on the left, and beside it on the right the
  * charts and tables (`panel`) followed by the explanation (`children`).
@@ -14,6 +106,8 @@ export const EXPLORER_MAP_HEIGHT =
  *
  * `stacked` puts everything under a full-width map instead, for a page
  * whose map comes with a wide plot of its own (cross-sections).
+ *
+ * `about` makes the map fill the window instead: see `MapFrame`.
  */
 export default function ExplorerLayout({
   map,
@@ -21,6 +115,7 @@ export default function ExplorerLayout({
   children,
   className = "",
   stacked = false,
+  about,
 }: {
   map: ReactNode
   /** Charts, pins and the few controls that are not about the map itself */
@@ -29,7 +124,14 @@ export default function ExplorerLayout({
   children: ReactNode
   className?: string
   stacked?: boolean
+  about?: PageAbout
 }) {
+  if (about)
+    return (
+      <MapFrame map={map} panel={panel} about={about} className={className}>
+        {children}
+      </MapFrame>
+    )
   if (stacked)
     return (
       <div className={className}>

@@ -11,10 +11,12 @@ import {
 } from "react"
 import { MapViewState, WebMercatorViewport } from "@deck.gl/core"
 import { createPortal } from "react-dom"
+import { RxCross2 } from "react-icons/rx"
 
 import { cn } from "@/lib/utils"
 
-import { beyondTiles, holdsData, waterFeaturesIn } from "../water-mask"
+import { holdsData, waterFeaturesIn } from "../water-mask"
+import { setPanelClosed, useClosedPanels } from "./closed-panels"
 import { InLandPanelCard } from "./in-card"
 import {
   buildGrid,
@@ -27,7 +29,9 @@ import {
   type Rect,
   type WaterShape,
 } from "./occupancy"
+import PanelChips from "./panel-chips"
 import {
+  DEFAULT_PRIORITY,
   placePanels,
   type LandGrid,
   type PanelRequest,
@@ -42,16 +46,30 @@ import {
 export interface LandPanel {
   id: string
   content: ReactNode
+  /** What it is, in a word or three: the name of its chip and its × */
+  title?: string
+  /**
+   * How important it is (default 3); the land goes to the most important
+   * first. 1: the map cannot be read without it (the legend), so it is
+   * always on the map. 2: something the reader asked for (their pins).
+   * 3: a summary of what is shown. 4: about the page. 5: extra charts.
+   */
+  priority?: number
+  /** What its chip does, when that is not to open the panel's card */
+  onChip?: () => void
   /**
    * Where the panel is when it is not on the land. `"map"` (the default):
    * a card at the top of the map, like a legend. An element: somewhere on
    * the page, usually under the map, where the content is drawn as it is,
    * without a card. Null while the page has not made that element yet.
+   *
+   * On a map that fills the window there is no such place: there every
+   * panel that is not on the land, but for those of rank 1, is a chip.
    */
   home?: "map" | HTMLElement | null
   /**
-   * For a panel whose home is on the page: its size on the land, px. The
-   * height is a first guess, corrected once the panel has been drawn there.
+   * For a panel whose home is on the page, and any that can be a chip: its
+   * size on the land, px. The height is a first guess, corrected once the panel has been drawn there.
    */
   size?: { width: number; height: number }
   /**
@@ -68,6 +86,13 @@ const REST_MS = 180
 const HOME_LEFT_PX = 68
 const HOME_TOP_PX = 10
 const HOME_GAP_PX = 8
+/**
+ * The most of the free land that panels cover on a map that fills the
+ * window, 0 to 1: the map should still look like a map
+ */
+const LAND_BUDGET = 0.55
+/** Width of the panels there, px, so that their column has two straight sides */
+const CARD_WIDTH = 300
 
 interface Size {
   width: number
@@ -135,6 +160,7 @@ export default function LandOverlay({
   size,
   active,
   container,
+  chips = null,
 }: {
   panels: LandPanel[]
   viewState: MapViewState
@@ -143,7 +169,60 @@ export default function LandOverlay({
   active: boolean
   /** The map's element: its `[data-land-avoid]` children are kept clear */
   container: RefObject<HTMLElement | null>
+  /**
+   * For a map that fills the window: where the chips go, and how much of
+   * the bottom of the map is taken by them and the controls, px
+   */
+  chips?: { slot: HTMLElement | null; bottom: number } | null
 }) {
+  const filling = chips !== null
+  /** The width a panel is drawn at on the land, when it is not its content's */
+  const widthOf = ({ size: given, priority }: LandPanel) =>
+    filling && priority === 1 ? CARD_WIDTH : given?.width
+  const closed = useClosedPanels()
+  /** The panel whose chip was clicked last: shown even with no land for it */
+  const [openId, setOpenId] = useState<string | null>(null)
+  const canClose = ({ priority = DEFAULT_PRIORITY }: LandPanel) =>
+    filling && priority > 1
+  const isClosed = (panel: LandPanel) => canClose(panel) && closed.has(panel.id)
+
+  // The button pressed goes away when a card opens or closes: the focus
+  // goes to what took its place
+  const focusNext = useRef<string | null>(null)
+  const close = (id: string) => {
+    focusNext.current = id
+    setOpenId((open) => (open === id ? null : open))
+    setPanelClosed(id, true)
+  }
+  const choose = (panel: LandPanel) => {
+    if (panel.onChip) return panel.onChip()
+    if (openId === panel.id) return setOpenId(null)
+    focusNext.current = panel.id
+    setPanelClosed(panel.id, false)
+    setOpenId(panel.id)
+  }
+  useEffect(() => {
+    const id = focusNext.current
+    if (!id) return
+    focusNext.current = null
+    const find = (selector: string) =>
+      container.current?.querySelector<HTMLElement>(selector)
+    const next =
+      openId === id
+        ? find(`[data-land-panel="${id}"]`)
+        : find(`[data-land-chip="${id}"]`)
+    next?.focus({ preventScroll: true })
+  }, [openId, closed, container])
+
+  useEffect(() => {
+    if (!openId) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) setOpenId(null)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [openId])
+
   // Sizes of the panels as drawn in the map, by id
   const [measured, setMeasured] = useState<ReadonlyMap<string, Size>>(new Map())
   const observer = useRef<ResizeObserver | null>(null)
@@ -195,8 +274,13 @@ export default function LandOverlay({
   // size the page gave, or its full height for the narrow width), put
   // right once it has been drawn so
   const requests: PanelRequest[] = []
-  for (const { id, home = "map", size: given, narrow } of panels) {
-    const full = measured.get(sizeKey(id, 0)) ?? (home === "map" ? null : given)
+  for (const panel of panels) {
+    const { id, home = "map", size: given, narrow, priority } = panel
+    if (isClosed(panel)) continue
+    // (A panel at home on the map is drawn there first, and so measured)
+    const full =
+      measured.get(sizeKey(id, 0)) ??
+      (home === "map" && !filling ? null : given)
     if (!full || !full.width || !full.height) continue
     const hasNarrow = Boolean(narrow && narrow < full.width)
     const slim = hasNarrow
@@ -207,6 +291,8 @@ export default function LandOverlay({
       : full
     requests.push({
       id,
+      priority,
+      asked: id === openId,
       sizes: variantsOf(hasNarrow).map(({ width, scale }) => ({
         width: Math.ceil((width ? slim : full).width * scale),
         height: Math.ceil((width ? slim : full).height * scale),
@@ -215,8 +301,8 @@ export default function LandOverlay({
   }
   const wanted = requests
     .map(
-      ({ id, sizes }) =>
-        `${id}:${sizes.map((s) => `${s.width}x${s.height}`).join("/")}`
+      ({ id, sizes, asked }) =>
+        `${id}${asked ? "!" : ""}:${sizes.map((s) => `${s.width}x${s.height}`).join("/")}`
     )
     .join(" ")
 
@@ -257,13 +343,9 @@ export default function LandOverlay({
     const started = performance.now()
     const picture = pictureSize(bounds, viewState.zoom)
     const sea = rasterizeWater(
-      [
-        ...shapes,
-        // Outside the basemap's tiles land and sea cannot be told apart
-        ...beyondTiles(bounds).map((ring) => ({
-          geometry: { type: "Polygon", coordinates: [ring] },
-        })),
-      ],
+      // Past the edge of the basemap's tiles there is nothing: no map and
+      // no data (the model ends well inside them), so that is free too
+      shapes,
       mercatorMapping(bounds, picture.width, picture.height),
       picture.width,
       picture.height
@@ -315,7 +397,8 @@ export default function LandOverlay({
         requests,
         // Where the panels were only matters on the same map: one that has
         // grown (fullscreen) or shrunk lays them out again from the corner
-        before?.size === frameSize ? before.spots : undefined
+        before?.size === frameSize ? before.spots : undefined,
+        { budget: filling ? LAND_BUDGET : undefined }
       )
       if (debug)
         console.info(
@@ -338,13 +421,34 @@ export default function LandOverlay({
   // The camera has moved since the panels were placed
   const moving = active && layout !== null && layout.view !== view
 
+  const spotOf = (panel: LandPanel) =>
+    isClosed(panel) ? null : (spots.get(panel.id) ?? null)
+  // Until the land has been looked at, no chips: most would go at once
+  const chipped =
+    !filling || (active && !layout)
+      ? []
+      : panels.filter((panel) => canClose(panel) && !spotOf(panel))
+
   let homeTop = HOME_TOP_PX
   return (
     <>
       {active && layout?.grid && <GridDebug grid={layout.grid} />}
-      {panels.map(({ id, content, home = "map", size: given, narrow }) => {
-        const spot = spots.get(id) ?? null
-        if (!spot && home !== "map")
+      {chips?.slot &&
+        createPortal(
+          <PanelChips
+            panels={chipped.map(({ id, title = id }) => ({ id, title }))}
+            openId={openId}
+            onChoose={(id) => choose(panels.find((p) => p.id === id)!)}
+          />,
+          chips.slot
+        )}
+      {panels.map((panel) => {
+        const { id, content, home = "map", size: given, narrow } = panel
+        const spot = spotOf(panel)
+        /** Open over the map, for want of land */
+        const floating = !spot && canClose(panel)
+        if (floating && id !== openId) return null
+        if (!spot && !floating && home !== "map")
           return home ? createPortal(content, home, id) : null
 
         // How it is drawn: the variant its spot was found for
@@ -358,6 +462,12 @@ export default function LandOverlay({
         let x = HOME_LEFT_PX
         let y = homeTop
         if (spot) ({ x, y } = spot)
+        else if (floating)
+          // above its chip
+          y = Math.max(
+            HOME_TOP_PX,
+            size.height - chips!.bottom - HOME_GAP_PX - (full?.height ?? 0)
+          )
         else homeTop += (full?.height ?? 0) + HOME_GAP_PX
 
         return (
@@ -367,11 +477,15 @@ export default function LandOverlay({
             data-land-panel={id}
             data-land-size={variant.width}
             data-testid="land-panel"
+            data-filling={filling || undefined}
             data-placement={spot ? "land" : "home"}
+            tabIndex={-1}
             // The map under the panel must not read this as hovering it
             onPointerMove={(e) => e.stopPropagation()}
             className={cn(
-              "map-surface land-surface absolute top-0 left-0 z-10 origin-top-left rounded border px-2.5 py-1.5 text-xs",
+              "map-surface land-surface absolute top-0 left-0 z-10 origin-top-left rounded border px-2.5 py-1.5 text-xs outline-none",
+              // over the others, and never taller than the map
+              floating && "z-[15] overflow-y-auto",
               !spot && "max-w-[calc(100%-5rem)]",
               moving && spot && "pointer-events-none opacity-40"
             )}
@@ -379,11 +493,25 @@ export default function LandOverlay({
               transform: `translate(${x}px, ${y}px) scale(${variant.scale})`,
               width: variant.width
                 ? narrow
-                : home === "map"
-                  ? undefined
-                  : given?.width,
+                : spot || floating
+                  ? widthOf(panel)
+                  : undefined,
+              maxHeight: floating
+                ? Math.max(120, size.height - chips!.bottom - 2 * HOME_TOP_PX)
+                : undefined,
             }}
           >
+            {canClose(panel) && (
+              <button
+                type="button"
+                title="Close"
+                aria-label={`Close ${panel.title ?? id}`}
+                onClick={() => close(id)}
+                className="float-right -mt-0.5 -mr-1.5 ml-1 cursor-pointer rounded p-1 opacity-60 hover:bg-map-panel-foreground/12 hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-map-panel-ring focus-visible:outline-none"
+              >
+                <RxCross2 />
+              </button>
+            )}
             <InLandPanelCard value>{content}</InLandPanelCard>
           </div>
         )

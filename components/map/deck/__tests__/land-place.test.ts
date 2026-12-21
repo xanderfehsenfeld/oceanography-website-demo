@@ -93,18 +93,31 @@ describe("placePanels", () => {
     expect(b).toBeTruthy()
     expect(overlap(a, b)).toBe(false)
     expect(overlapsTaken(coast, b)).toBe(false)
-    // under the first, their right edges in line
-    expect(b).toMatchObject({ x: 90, y: 30 })
+    // under the first, their right edges in line, one gap (8 px) apart
+    expect(b).toMatchObject({ x: 90, y: 28 })
   })
 
-  it("holds a panel's corner when only its size changes", () => {
-    const before: Spot = { x: 80, y: 10, width: 30, height: 20, size: 0 }
-    const taller = placePanels(
-      coast,
-      [{ id: "a", sizes: [{ width: 30, height: 30 }] }],
-      new Map([["a", before]])
-    ).get("a")
-    expect(taller).toMatchObject({ x: 80, y: 10, height: 30 })
+  it("lines up the right edges of panels of different widths", () => {
+    const land = gridOf(Array.from({ length: 9 }, () => ".........."))
+    const placed = placePanels(land, [
+      { id: "a", sizes: [{ width: 43, height: 21 }] },
+      { id: "b", sizes: [{ width: 60, height: 15 }] },
+      { id: "c", sizes: [{ width: 25, height: 21 }] },
+    ])
+    const spots = [...placed.values()].map((s) => s!)
+    expect(spots.map((s) => s.x + s.width)).toEqual([100, 100, 100])
+    // and the gaps between them are the same
+    expect(spots.map((s) => s.y)).toEqual([0, 29, 52])
+  })
+
+  it("starts a second column when the first is full", () => {
+    const land = gridOf(Array.from({ length: 5 }, () => ".........."))
+    const placed = placePanels(land, [
+      { id: "a", sizes: [{ width: 40, height: 40 }] },
+      { id: "b", sizes: [{ width: 40, height: 40 }] },
+    ])
+    // one gap (8 px) to the left
+    expect(placed.get("b")).toMatchObject({ x: 12, y: 0 })
   })
 
   it("places what fits when an earlier panel does not", () => {
@@ -126,7 +139,7 @@ describe("placePanels", () => {
     expect(placed.get("a")).toEqual(before)
   })
 
-  it("moves a panel the water has come under to the nearest land", () => {
+  it("moves a panel the water has come under back to the column", () => {
     // was over what is now sea, at the left
     const before: Spot = { x: 20, y: 20, width: 30, height: 20, size: 0 }
     const spot = placePanels(
@@ -134,9 +147,18 @@ describe("placePanels", () => {
       [{ id: "a", sizes: [{ width: 30, height: 20 }] }],
       new Map([["a", before]])
     ).get("a")!
-    expect(overlapsTaken(coast, spot)).toBe(false)
-    // the nearest free box, not the far corner
-    expect(spot.x).toBeLessThan(90)
+    expect(spot).toMatchObject({ x: 90, y: 0 })
+  })
+
+  it("tidies up when a panel is far out of line", () => {
+    const land = gridOf(Array.from({ length: 5 }, () => ".".repeat(20)))
+    const before: Spot = { x: 0, y: 0, width: 30, height: 20, size: 0 }
+    const spot = placePanels(
+      land,
+      [{ id: "a", sizes: [{ width: 30, height: 20 }] }],
+      new Map([["a", before]])
+    ).get("a")!
+    expect(spot).toMatchObject({ x: 170, y: 0 })
   })
 
   it("stays off the shore when there is room, and uses it when there is not", () => {
@@ -172,6 +194,86 @@ describe("placePanels", () => {
       { id: "a", sizes: [{ width: 100, height: 10 }] },
     ]).get("a")
     expect(spot).toMatchObject({ x: 0, y: 20 })
+  })
+})
+
+describe("placePanels by importance", () => {
+  // 110 x 60 px of land: three 30 px panels side by side, with gaps
+  const land = gridOf(Array.from({ length: 6 }, () => "..........."))
+  const panel = (id: string, priority: number, width = 30, height = 60) => ({
+    id,
+    priority,
+    sizes: [{ width, height }],
+  })
+
+  it("gives the pick to the most important, whatever the order given", () => {
+    const placed = placePanels(land, [
+      panel("matrix", 5),
+      panel("about", 4),
+      panel("table", 3),
+      panel("legend", 1),
+    ])
+    expect(placed.get("legend")).toMatchObject({ x: 80, y: 0 })
+    expect(placed.get("table")).toBeTruthy()
+    expect(placed.get("matrix")).toBeNull()
+  })
+
+  it("puts a new panel in the column by its importance", () => {
+    const tall = gridOf(Array.from({ length: 16 }, () => "...."))
+    const before = placePanels(tall, [panel("table", 3)])
+    const after = placePanels(
+      tall,
+      [panel("pins", 2), panel("table", 3)],
+      before
+    )
+    expect(after.get("pins")).toMatchObject({ x: 10, y: 0 })
+    expect(after.get("table")).toMatchObject({ x: 10, y: 68 })
+  })
+
+  it("lets a new panel displace a less important one when there is not", () => {
+    const small = gridOf(Array.from({ length: 6 }, () => "...."))
+    const before = placePanels(small, [panel("table", 3)])
+    expect(before.get("table")).toBeTruthy()
+    const after = placePanels(
+      small,
+      [panel("pins", 2), panel("table", 3)],
+      before
+    )
+    expect(after.get("pins")).toBeTruthy()
+    expect(after.get("table")).toBeNull()
+  })
+
+  it("does not displace a more important one", () => {
+    const small = gridOf(Array.from({ length: 6 }, () => "...."))
+    const before = placePanels(small, [panel("table", 3)])
+    const after = placePanels(
+      small,
+      [panel("matrix", 5), panel("table", 3)],
+      before
+    )
+    expect(after.get("table")).toEqual(before.get("table"))
+    expect(after.get("matrix")).toBeNull()
+  })
+
+  it("covers no more of the land than the budget", () => {
+    const requests = [panel("a", 2), panel("b", 3), panel("c", 4)]
+    const all = placePanels(land, requests)
+    expect([...all.values()].filter(Boolean)).toHaveLength(3)
+    const half = placePanels(land, requests, undefined, { budget: 0.4 })
+    expect(half.get("a")).toBeTruthy()
+    expect(half.get("b")).toBeNull()
+    expect(half.get("c")).toBeNull()
+  })
+
+  it("holds neither the first rank nor a panel asked for to the budget", () => {
+    const placed = placePanels(
+      land,
+      [panel("legend", 1), { ...panel("matrix", 5), asked: true }],
+      undefined,
+      { budget: 0.01 }
+    )
+    expect(placed.get("legend")).toBeTruthy()
+    expect(placed.get("matrix")).toBeTruthy()
   })
 })
 

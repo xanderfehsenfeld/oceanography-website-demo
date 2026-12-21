@@ -8,14 +8,13 @@ import type { ColorScale } from "@/lib/ocean/colormap"
 import { scalePosition } from "@/lib/ocean/colormap"
 import { buildArrows, type CurrentsFrame } from "@/lib/ocean/currents"
 import type { OceanGrid } from "@/lib/ocean/grid"
+import type { Held } from "@/lib/ocean/held"
 import type { Box } from "@/lib/ocean/types"
 
 import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
-import type { LandPanel } from "./land/land-overlay"
 import { fieldLayer } from "./field-layer"
-import type { Held } from "@/lib/ocean/held"
-
 import { MapReadout, type MapCamera, type MapPosition } from "./field-map"
+import type { LandPanel } from "./land/land-overlay"
 import { ParticleLayer } from "./particle-layer"
 
 export interface CurrentsBackdrop {
@@ -224,7 +223,9 @@ function CurrentsMap({
       }
       controls={controls}
       landPanels={[
-        ...(legend ? [{ id: "legend", content: legend, narrow: 184 }] : []),
+        ...(legend
+          ? [{ id: "legend", priority: 1, content: legend, narrow: 184 }]
+          : []),
         ...(landPanels ?? []),
       ]}
       heightClassName={heightClassName}

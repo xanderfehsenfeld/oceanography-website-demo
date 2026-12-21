@@ -190,7 +190,10 @@ export default function SectionMap({
           {/* Which end is which: the plot's left edge is 0 km */}
           {selected &&
             [0, selected.lon.length - 1].map((i) => {
-              const [x, y] = viewport.project([selected.lon[i], selected.lat[i]])
+              const [x, y] = viewport.project([
+                selected.lon[i],
+                selected.lat[i],
+              ])
               return (
                 <span
                   key={i}
@@ -206,7 +209,7 @@ export default function SectionMap({
       )}
       controls={controls}
       landPanels={[
-        ...(legend ? [{ id: "legend", content: legend }] : []),
+        ...(legend ? [{ id: "legend", priority: 1, content: legend }] : []),
         ...(landPanels ?? []),
       ]}
     />

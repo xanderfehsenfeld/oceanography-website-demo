@@ -11,12 +11,9 @@ import type { Held } from "@/lib/ocean/held"
 import type { Box } from "@/lib/ocean/types"
 
 import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
+import { fieldLayer, type FieldContour, type FieldNoValue } from "./field-layer"
 import type { LandPanel } from "./land/land-overlay"
-import {
-  fieldLayer,
-  type FieldContour,
-  type FieldNoValue,
-} from "./field-layer"
+import RegionLabels, { type MapRegion } from "./region-labels"
 
 export interface MapPin {
   id: number
@@ -64,6 +61,8 @@ export interface FieldMapProps {
   regionBox: Box | null
   /** [lng, lat] corners of a region that isn't a box; drawn instead of `regionBox` */
   regionOutline?: [number, number][] | null
+  /** Areas named on the map with a value each, the most important first */
+  regions?: MapRegion[]
   onHover: (position: MapPosition | null) => void
   onClick: (position: MapPosition) => void
   /** Called with the visible area after every move. */
@@ -140,6 +139,7 @@ function FieldMap({
   onMovePin,
   regionBox,
   regionOutline,
+  regions,
   onHover,
   onClick,
   onViewChange,
@@ -279,6 +279,21 @@ function FieldMap({
             // hills in front of the water hide it
             parameters: SEA_LEVEL_OVERLAY,
           } as never),
+        // Among the data, so drawn on the water only
+        regions &&
+          new PathLayer<MapRegion>({
+            id: "region-boxes",
+            data: regions.filter((r) => r.box),
+            getPath: (r: MapRegion) => boxPath(r.box!),
+            // The field's colours are the same in both themes
+            getColor: [25, 25, 25, 130],
+            getWidth: 1.25,
+            widthUnits: "pixels",
+            getDashArray: [5, 4],
+            dashJustified: true,
+            extensions: dashed,
+            parameters: SEA_LEVEL_OVERLAY,
+          } as never),
       ]}
       overlayLayers={({ isDark }) => [
         (regionOutline || regionBox) &&
@@ -301,6 +316,7 @@ function FieldMap({
       ]}
       overlay={({ viewport }) => (
         <>
+          {regions && <RegionLabels regions={regions} viewport={viewport} />}
           {renderPins(viewport)}
           {readout && !drag && (
             <MapReadout viewport={viewport} at={readout}>
@@ -311,7 +327,9 @@ function FieldMap({
       )}
       controls={controls}
       landPanels={[
-        ...(legend ? [{ id: "legend", content: legend, narrow: 184 }] : []),
+        ...(legend
+          ? [{ id: "legend", priority: 1, content: legend, narrow: 184 }]
+          : []),
         ...(landPanels ?? []),
       ]}
       heightClassName={heightClassName}
