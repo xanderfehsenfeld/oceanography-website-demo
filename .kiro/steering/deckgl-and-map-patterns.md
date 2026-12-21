@@ -34,6 +34,7 @@ page.tsx (server)
 | `controls` | ReactNode docked to the bottom of the map (time slider etc.) |
 | `overlay` | ReactNode, or `({ viewport }) => ReactNode` for HTML positioned with a `WebMercatorViewport` |
 | `placeLabels` | Place names and their toggle button; default `true` |
+| `fixedBounds` | Locks the map flat to an area, as a figure in an article: no pan, zoom, tilt or buttons (`BasinsMap`). Hover and tap still work |
 | `landPanels` | `LandPanel[]`: legend, switches, charts. Drawn on the land when the view (flat or tilted) has room, at their home otherwise (see "Land panels") |
 
 ### Zoom scale

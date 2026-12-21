@@ -11,6 +11,7 @@
     "search:eval": "tsx scripts/search/eval.ts",
     "places:build": "tsx scripts/places/build-places.ts",
     "landmask:build": "tsx scripts/drifters/build-land-mask.ts",
+    "regions:build": "tsx scripts/places/build-regions.ts",
     "start": "next start",
     "test": "vitest",
     "lint": "eslint --quiet",

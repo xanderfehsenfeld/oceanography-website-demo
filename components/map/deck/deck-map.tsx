@@ -254,6 +254,13 @@ export interface DeckMapProps {
    */
   placeLabels?: boolean
   /**
+   * Holds the map to this area, seen flat from above, as a figure in an
+   * article: always all of it whatever the map's size, with no panning,
+   * zooming, tilting or buttons. The page scrolls under a finger or the
+   * wheel as over any picture. Hovering and tapping still work.
+   */
+  fixedBounds?: MapBounds
+  /**
    * Draw the latitude/longitude scales over the map in fullscreen. Turn off
    * for maps with their own overlays along the edges (e.g. a colour bar).
    */
@@ -321,6 +328,33 @@ export function linkedView(params: { get(name: string): string | null }) {
   }
 }
 
+/**
+ * The flat camera that shows all of `bounds` on a map of this size, above
+ * the `bottom` pixels that something else covers.
+ */
+export function viewOfBounds(
+  { west, south, east, north }: MapBounds,
+  size: { width: number; height: number },
+  bottom = 0
+) {
+  const { latitude, longitude, zoom } = new WebMercatorViewport(size).fitBounds(
+    [
+      [west, south],
+      [east, north],
+    ],
+    {
+      padding: {
+        top: 0,
+        left: 0,
+        right: 0,
+        // on a map hardly taller than that there is nothing left to fit
+        bottom: Math.min(bottom, size.height / 2),
+      },
+    }
+  )
+  return { latitude, longitude, zoom, pitch: 0, bearing: 0 }
+}
+
 /** Visible bounds for the scale axes; null when the camera is tilted/rotated. */
 const getAxisBounds = (
   viewState: MapViewState,
@@ -353,6 +387,7 @@ function DeckMap({
   bathymetry = "on",
   floorField: heldFloorField,
   placeLabels = true,
+  fixedBounds,
   fullscreenScale = true,
   controls,
   heightClassName = "max-h-[80vh] min-h-[80vh]",
@@ -373,8 +408,9 @@ function DeckMap({
 
   // A link can say where the map opens (?lat=47.6&lng=-122.95&zoom=10, zoom
   // in the site's scale): search results for places are such links
-  const linked = linkedView(useSearchParams())
-  const [viewState, setViewState] = useState<MapViewState>({
+  const searchParams = useSearchParams()
+  const linked = fixedBounds ? null : linkedView(searchParams)
+  const [camera, setViewState] = useState<MapViewState>({
     latitude: linked?.latitude ?? initialLat,
     longitude: linked?.longitude ?? initialLong,
     zoom: toDeckZoom(linked?.zoom ?? zoom),
@@ -442,10 +478,30 @@ function DeckMap({
     return () => observer.disconnect()
   }, [])
 
+  // What is docked at the map's bottom: the credits, the controls
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const [bottomHeight, setBottomHeight] = useState(0)
+  useEffect(() => {
+    const bottom = bottomRef.current
+    if (!(fillsWindow || fixedBounds) || !bottom) return
+    const observer = new ResizeObserver(() =>
+      setBottomHeight(bottom.offsetHeight)
+    )
+    observer.observe(bottom)
+    return () => observer.disconnect()
+  }, [fillsWindow, fixedBounds])
+
+  const viewState = useMemo<MapViewState>(
+    () =>
+      fixedBounds && size.width && size.height
+        ? { ...camera, ...viewOfBounds(fixedBounds, size, bottomHeight) }
+        : camera,
+    [camera, fixedBounds, size, bottomHeight]
+  )
+
   // ── fullscreen scales: only as long as the space between the controls ─────
   const topLeftRef = useRef<HTMLDivElement>(null)
   const topRightRef = useRef<HTMLDivElement>(null)
-  const bottomRef = useRef<HTMLDivElement>(null)
   const [scaleInsets, setScaleInsets] = useState<{
     horizontal: { insetStart: number; insetEnd: number }
     vertical: { insetStart: number; insetEnd: number }
@@ -513,19 +569,9 @@ function DeckMap({
   const [wantsLandPanels, toggleLandPanels] = useLandPanelsChoice()
   const hasLandPanels = Boolean(landPanels?.length)
 
-  // Where the chips go, and the height of what is docked under the map's
-  // open part: a card opened from a chip stays above it
+  // Where the chips go. A card opened from one stays above what is docked at
+  // the map's bottom (`bottomHeight`)
   const [chipSlot, setChipSlot] = useState<HTMLElement | null>(null)
-  const [bottomHeight, setBottomHeight] = useState(0)
-  useEffect(() => {
-    const bottom = bottomRef.current
-    if (!fillsWindow || !bottom) return
-    const observer = new ResizeObserver(() =>
-      setBottomHeight(bottom.offsetHeight)
-    )
-    observer.observe(bottom)
-    return () => observer.disconnect()
-  }, [fillsWindow])
 
   // ── layers ────────────────────────────────────────────────────────────────
   const floorValues = heldFloorField?.values
@@ -815,28 +861,34 @@ function DeckMap({
             onViewStateChange?.(clamped)
           }}
           onInteractionStateChange={handleInteractionStateChange}
-          controller={{
-            dragRotate: true,
-            touchRotate: true,
-            doubleClickZoom: true,
-            inertia: 300,
-          }}
+          controller={
+            !fixedBounds && {
+              dragRotate: true,
+              touchRotate: true,
+              doubleClickZoom: true,
+              inertia: 300,
+            }
+          }
+          touchAction={fixedBounds ? "pan-x pan-y" : "none"}
           effects={effects}
           layers={allLayers}
           onHover={handleHover}
           onClick={onClick}
           // The one place the map's cursor is decided, for every page
           getCursor={({ isDragging }) =>
-            isDragging
+            isDragging && !fixedBounds
               ? "grabbing"
               : hoverTarget === "clickable"
                 ? "pointer"
-                : "grab"
+                : fixedBounds
+                  ? "default"
+                  : "grab"
           }
           pickingRadius={PICKING_RADIUS}
         />
 
         {/* top-left: fullscreen + 2D/3D */}
+        {!fixedBounds && (
         <div
           ref={topLeftRef}
           data-land-avoid
@@ -900,6 +952,7 @@ function DeckMap({
             </MapButton>
           )}
         </div>
+        )}
 
         {/* top-right: theme toggle (only in fullscreen, like before) */}
         {isFullscreen && (

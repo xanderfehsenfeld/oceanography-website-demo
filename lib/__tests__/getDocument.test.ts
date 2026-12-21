@@ -17,6 +17,11 @@ vi.mock(import("@/components/video"), () => ({
   Video: vi.fn().mockReturnValue(null),
 }))
 
+// Its map needs WebGL, which jsdom has not
+vi.mock(import("@/components/map/basins-figure"), () => ({
+  default: vi.fn().mockReturnValue(null),
+}))
+
 describe("markdown documents", async () => {
   beforeEach(() => {
     // Clear mocks between tests to prevent state leakage
