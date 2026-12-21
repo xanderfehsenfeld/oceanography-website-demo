@@ -22,5 +22,11 @@ export function monthLabel(startYear: number, index: number) {
   })
 }
 
+/** The same for a time on a chart's axis */
+export const formatMonthTime = (t: number) => {
+  const d = new Date(t)
+  return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
+}
+
 export const signed = (v: number, digits = 1) =>
   `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v).toFixed(digits)}`

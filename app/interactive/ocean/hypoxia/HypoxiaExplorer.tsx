@@ -3,9 +3,7 @@
 import {
   ReactNode,
   useCallback,
-  useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react"
 import { hold } from "@/lib/ocean/held"
@@ -15,11 +13,9 @@ import { useTheme } from "next-themes"
 import { makeColorScale, reversed, sequential } from "@/lib/ocean/colormap"
 import { decodeTable, NO_DATA } from "@/lib/ocean/encoding"
 import { fetchHypoxiaYear } from "@/lib/ocean/fetchers"
-import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture"
 import {
   cellIndex,
   formatLatLng,
-  nearestDataCell,
   type Cell,
   type OceanGrid,
 } from "@/lib/ocean/grid"
@@ -34,15 +30,16 @@ import ClientFieldMap from "@/components/map/client-field-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 
+import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
 import { useStartCamera } from "../_shared/useStartCamera"
 import PinList from "../_shared/PinList"
-import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins"
+import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins"
 import { placeRegions } from "../_shared/regionPlaces"
 import TimeDock from "../_shared/TimeDock"
 import { useMonthClock } from "../_shared/useMonthClock"
-import { monthLabel, useOcean } from "../_shared/useOcean"
+import { formatMonthTime, monthLabel, useOcean } from "../_shared/useOcean"
 import { useReducedMotion } from "../_shared/useReducedMotion"
 import { useYearFiles } from "../_shared/useYearFiles"
 import BiasNote from "./BiasNote"
@@ -197,28 +194,11 @@ export default function HypoxiaExplorer({
 
   const hasData = (cell: Cell) =>
     !!grid && !!depth && depth[cellIndex(grid, cell)] !== NO_DATA
-  const { pins, add, move, remove } = usePins(grid, hasData)
-  const [hover, setHover] = useState<{
-    lat: number
-    lng: number
-    cell: Cell | null
-  } | null>(null)
-  const cellAt = (at: { lat: number; lng: number }) =>
-    grid
-      ? nearestDataCell(grid, at.lat, at.lng, hasData, LAND_FILL_CELLS)
-      : null
-
-  // Pins in the link are placed once the grid can snap them to water; from
-  // then on the link follows the pins.
-  const pinsRestored = useRef(false)
-  useEffect(() => {
-    if (pinsRestored.current || !ready || !grid || !depth) return
-    pinsRestored.current = true
-    for (const [lat, lng] of url.pins) add(lat, lng)
-  }, [ready, grid, depth, url.pins, add])
-  useEffect(() => {
-    if (pinsRestored.current) record({ pins: pins.map((p) => [p.lat, p.lng]) })
-  }, [pins, record])
+  const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData, {
+    isReady: ready && !!grid && !!depth,
+    pins: url.pins,
+    record,
+  })
 
   const hoverIndex = hover?.cell && grid ? cellIndex(grid, hover.cell) : null
   const shownBytes = bytesFor(shownMonth)
@@ -324,10 +304,7 @@ export default function HypoxiaExplorer({
         onSelectIndex={goTo}
         label={`Month, with the area of the ${STRIP_REGION_NAME} below ${threshold} mg/L`}
         formatValue={formatKm2}
-        formatTime={(t) => {
-          const d = new Date(t)
-          return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-        }}
+        formatTime={formatMonthTime}
       />
     </TimeDock>
   )
@@ -400,10 +377,7 @@ export default function HypoxiaExplorer({
       selectedIndex={shownMonth}
       onSelectIndex={goTo}
       formatValue={(v) => v.toFixed(2)}
-      formatTime={(t) => {
-        const d = new Date(t)
-        return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-      }}
+      formatTime={formatMonthTime}
       baseline={0}
       label="Bottom oxygen at the pinned points by month, mg/L"
       csvName="bottom-oxygen-at-pins"
@@ -435,28 +409,14 @@ export default function HypoxiaExplorer({
       : []),
   ]
 
-  const mapPins = useMemo(
-    () =>
-      pins.map((p) => ({
-        id: p.id,
-        lat: p.lat,
-        lng: p.lng,
-        label: String(p.slot + 1),
-        color: PIN_COLORS[isDark ? "dark" : "light"][p.slot],
-      })),
-    [pins, isDark]
-  )
+  const mapPins = useMemo(() => toMapPins(pins, isDark), [pins, isDark])
 
   const camera = useStartCamera(ready, url.camera, NARROW_CAMERA)
 
   return (
     <>
       {(missing || failed > 0) && (
-        <p
-          role="alert"
-          data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 md:mx-2 md:mt-2 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
-        >
+        <DataNotice>
           {missing ? (
             <>
               <strong>The bottom-oxygen data isn&rsquo;t available.</strong>{" "}
@@ -471,7 +431,7 @@ export default function HypoxiaExplorer({
               loaded; those months show no oxygen on the map.
             </>
           )}
-        </p>
+        </DataNotice>
       )}
       <ExplorerLayout
         about={about}
@@ -495,13 +455,8 @@ export default function HypoxiaExplorer({
               pins={mapPins}
               onMovePin={move}
               regionBox={null}
-              onHover={(at) =>
-                setHover(at && grid ? { ...at, cell: cellAt(at) } : null)
-              }
-              onClick={(at) => {
-                add(at.lat, at.lng)
-                if (grid) setHover({ ...at, cell: cellAt(at) })
-              }}
+              onHover={onHover}
+              onClick={pinAt}
               onCameraChange={(at) => record({ camera: camera.toLink(at) })}
               regions={mapRegions}
               legend={legend}

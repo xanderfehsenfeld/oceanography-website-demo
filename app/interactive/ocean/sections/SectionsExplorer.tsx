@@ -28,10 +28,16 @@ import SectionPlot, {
 import TimelineStrip from "@/components/charts/timeline-strip"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 
+import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, { type PageAbout } from "../_shared/ExplorerLayout"
 import TimeDock from "../_shared/TimeDock"
 import { useMonthClock } from "../_shared/useMonthClock"
-import { monthLabel, signed, useOcean } from "../_shared/useOcean"
+import {
+  formatMonthTime,
+  monthLabel,
+  signed,
+  useOcean,
+} from "../_shared/useOcean"
 import { useReducedMotion } from "../_shared/useReducedMotion"
 import { useStartCamera } from "../_shared/useStartCamera"
 import BiasNote from "../hypoxia/BiasNote"
@@ -367,10 +373,7 @@ export default function SectionsExplorer({
         baseline={mode === "anomaly" ? 0 : undefined}
         label={`Month, with the average ${info?.label.toLowerCase() ?? "value"} of the whole section`}
         formatValue={format}
-        formatTime={(t) => {
-          const d = new Date(t)
-          return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-        }}
+        formatTime={formatMonthTime}
       />
     </TimeDock>
   )
@@ -548,11 +551,7 @@ export default function SectionsExplorer({
   return (
     <>
       {(missing || valuesError) && (
-        <p
-          role="alert"
-          data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] md:mx-2 md:mt-2 dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
-        >
+        <DataNotice>
           {missing ? (
             <>
               <strong>The section data isn&rsquo;t available.</strong> The files
@@ -566,7 +565,7 @@ export default function SectionsExplorer({
               loaded. The other variables and lines may still work.
             </>
           )}
-        </p>
+        </DataNotice>
       )}
       <ExplorerLayout
         about={about}

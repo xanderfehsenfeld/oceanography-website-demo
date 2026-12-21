@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture"
 import { nearestDataCell, type Cell, type OceanGrid } from "@/lib/ocean/grid"
@@ -28,6 +28,21 @@ export interface Pin extends Cell {
   lng: number
 }
 
+/** The pins as the map draws them */
+export const toMapPins = (pins: Pin[], isDark: boolean) =>
+  pins.map(({ id, lat, lng, slot }) => ({
+    id,
+    lat,
+    lng,
+    label: String(slot + 1),
+    color: PIN_COLORS[isDark ? "dark" : "light"][slot],
+  }))
+
+interface Place {
+  lat: number
+  lng: number
+}
+
 let lastId = 0
 const newId = () => {
   lastId += 1
@@ -36,13 +51,26 @@ const newId = () => {
 
 /**
  * Points the user has pinned to compare. Pins snap to grid cells (the nearest
- * water cell, right at the coast); points on land are refused. A fourth pin replaces the oldest one.
+ * water cell, right at the coast); points on land are refused. A fourth pin
+ * replaces the oldest one. Also the point under the pointer (`hover`), with
+ * its cell.
+ *
+ * With `link`, the pins in the page's link are placed once `isReady` (the
+ * grid can snap them to water); from then on the link follows the pins.
  */
 export function usePins(
   grid: OceanGrid | undefined,
-  hasData: (cell: Cell) => boolean
+  hasData: (cell: Cell) => boolean,
+  link?: {
+    isReady: boolean
+    pins: number[][]
+    record: (values: { pins: number[][] }) => void
+  }
 ) {
   const [pins, setPins] = useState<Pin[]>([])
+  const [hover, setHover] = useState<(Place & { cell: Cell | null }) | null>(
+    null
+  )
 
   const add = useCallback(
     (lat: number, lng: number): Pin | null => {
@@ -79,5 +107,37 @@ export function usePins(
     setPins((prev) => prev.filter((p) => p.id !== id))
   }, [])
 
-  return { pins, add, move, remove }
+  const restored = useRef(false)
+  const { isReady, pins: linked, record } = link ?? {}
+  useEffect(() => {
+    if (restored.current || !isReady || !linked) return
+    restored.current = true
+    for (const [lat, lng] of linked) add(lat, lng)
+  }, [isReady, linked, add])
+  useEffect(() => {
+    if (restored.current) record?.({ pins: pins.map((p) => [p.lat, p.lng]) })
+  }, [pins, record])
+
+  const onHover = (at: Place | null) =>
+    setHover(
+      at && grid
+        ? {
+            ...at,
+            cell: nearestDataCell(
+              grid,
+              at.lat,
+              at.lng,
+              hasData,
+              LAND_FILL_CELLS
+            ),
+          }
+        : null
+    )
+  /** Pin the point that was clicked, which the pointer is also over */
+  const pinAt = (at: Place) => {
+    onHover(at)
+    return add(at.lat, at.lng)
+  }
+
+  return { pins, move, remove, hover, onHover, pinAt }
 }

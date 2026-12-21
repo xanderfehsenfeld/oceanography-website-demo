@@ -21,6 +21,7 @@ import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientCastsMap from "@/components/map/client-casts-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 
+import DataNotice from "../ocean/_shared/DataNotice"
 import ExplorerLayout, {
   EXPLORER_MAP_HEIGHT,
 } from "../ocean/_shared/ExplorerLayout"
@@ -29,7 +30,7 @@ import PanelButton from "../ocean/_shared/PanelButton"
 import { PIN_COLOR_VARS } from "../ocean/_shared/pins"
 import TimeDock from "../ocean/_shared/TimeDock"
 import { useMonthClock } from "../ocean/_shared/useMonthClock"
-import { monthLabel, signed } from "../ocean/_shared/useOcean"
+import { formatMonthTime, monthLabel, signed } from "../ocean/_shared/useOcean"
 import { useReducedMotion } from "../ocean/_shared/useReducedMotion"
 import { monthIndex, monthKey } from "../ocean/hypoxia/months"
 import {
@@ -376,10 +377,7 @@ export default function ObservationsExplorer({
         onSelectIndex={goTo}
         label={`Month, with the number of casts ${box ? "in the area" : "on the map"}`}
         formatValue={castCount}
-        formatTime={(t) => {
-          const d = new Date(t)
-          return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-        }}
+        formatTime={formatMonthTime}
       />
     </TimeDock>
   )
@@ -530,15 +528,11 @@ export default function ObservationsExplorer({
   return (
     <>
       {failed && (
-        <p
-          role="alert"
-          data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
-        >
+        <DataNotice className="md:mx-0 md:mt-0">
           {castsError
             ? "The list of casts could not be loaded, so the map shows none."
             : `The bottle data for ${year} could not be loaded. Other years may still work.`}
-        </p>
+        </DataNotice>
       )}
       <ExplorerLayout
         className={PIN_COLOR_VARS}

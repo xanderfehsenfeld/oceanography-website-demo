@@ -38,12 +38,13 @@ import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientCurrentsMap from "@/components/map/client-currents-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 
+import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
 import { useStartCamera } from "../_shared/useStartCamera"
 import TimeDock from "../_shared/TimeDock"
 import { useMonthClock } from "../_shared/useMonthClock"
-import { monthLabel, useOcean } from "../_shared/useOcean"
+import { formatMonthTime, monthLabel, useOcean } from "../_shared/useOcean"
 import { useReducedMotion } from "../_shared/useReducedMotion"
 import { monthIndex, monthKey } from "../hypoxia/months"
 import { useCurrentsYears } from "./useCurrentsYears"
@@ -358,12 +359,9 @@ export default function CurrentsExplorer({
         seasons={typical}
         label="Month, with the mean surface speed over the whole map"
         formatValue={(v) => `${v.toFixed(1)} cm/s`}
-        formatTime={(t) => {
-          const d = new Date(t)
-          return typical
-            ? LONG_MONTHS[d.getUTCMonth()]
-            : monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-        }}
+        formatTime={(t) =>
+          typical ? LONG_MONTHS[new Date(t).getUTCMonth()] : formatMonthTime(t)
+        }
       />
     </TimeDock>
   )
@@ -403,11 +401,7 @@ export default function CurrentsExplorer({
   return (
     <>
       {(missing || failed > 0) && (
-        <p
-          role="alert"
-          data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 md:mx-2 md:mt-2 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
-        >
+        <DataNotice>
           {missing ? (
             <>
               <strong>The surface-current data isn&rsquo;t available.</strong>{" "}
@@ -423,7 +417,7 @@ export default function CurrentsExplorer({
               load.
             </>
           )}
-        </p>
+        </DataNotice>
       )}
       <ExplorerLayout
         about={about}

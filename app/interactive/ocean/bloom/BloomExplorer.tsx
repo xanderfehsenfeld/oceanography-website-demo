@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ReactNode, useMemo, useState } from "react";
 import { useTheme } from "next-themes";
 
 
@@ -9,8 +9,7 @@ import { blockIndex, describeDefinition, describeTrend, differenceField, formatD
 import { dateRamp, divergingEarlyLate, makeColorScale } from "@/lib/ocean/colormap";
 import { NO_DATA } from "@/lib/ocean/encoding";
 import { fetchBloomYear } from "@/lib/ocean/fetchers";
-import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture";
-import { cellIndex, formatLatLng, nearestDataCell, type Cell, type OceanGrid } from "@/lib/ocean/grid";
+import { cellIndex, formatLatLng, type Cell, type OceanGrid } from "@/lib/ocean/grid";
 import { hold } from "@/lib/ocean/held";
 import type { BloomManifest, BloomStats, BloomTrend, SurfaceManifest } from "@/lib/ocean/types";
 import { mapCamera, numberLists, oneOf, text, useUrlState } from "@/lib/url-state";
@@ -25,11 +24,12 @@ import type { LandPanel } from "@/components/map/deck/land/land-overlay";
 
 
 
+import DataNotice from "../_shared/DataNotice";
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout";
 import MapLegend from "../_shared/MapLegend";
 import { useStartCamera } from "../_shared/useStartCamera";
 import PinList from "../_shared/PinList";
-import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins";
+import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins";
 import { placeRegions } from "../_shared/regionPlaces";
 import TimeDock from "../_shared/TimeDock";
 import { useMonthClock } from "../_shared/useMonthClock";
@@ -196,28 +196,11 @@ export default function BloomExplorer({
 
   const hasData = (cell: Cell) =>
     !!grid && !!median && median[cellIndex(grid, cell)] !== NO_DATA
-  const { pins, add, move, remove } = usePins(grid, hasData)
-  const [hover, setHover] = useState<{
-    lat: number
-    lng: number
-    cell: Cell | null
-  } | null>(null)
-  const cellAt = (at: { lat: number; lng: number }) =>
-    grid
-      ? nearestDataCell(grid, at.lat, at.lng, hasData, LAND_FILL_CELLS)
-      : null
-
-  // Pins in the link are placed once the grid can snap them to water; from
-  // then on the link follows the pins.
-  const pinsRestored = useRef(false)
-  useEffect(() => {
-    if (pinsRestored.current || !ready || !grid || !median) return
-    pinsRestored.current = true
-    for (const [lat, lng] of url.pins) add(lat, lng)
-  }, [ready, grid, median, url.pins, add])
-  useEffect(() => {
-    if (pinsRestored.current) record({ pins: pins.map((p) => [p.lat, p.lng]) })
-  }, [pins, record])
+  const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData, {
+    isReady: ready && !!grid && !!median,
+    pins: url.pins,
+    record,
+  })
 
   const shownBytes = files[shownIndex]
   const hoverIndex = hover?.cell && grid ? cellIndex(grid, hover.cell) : null
@@ -523,28 +506,14 @@ export default function BloomExplorer({
     },
   ]
 
-  const mapPins = useMemo(
-    () =>
-      pins.map((p) => ({
-        id: p.id,
-        lat: p.lat,
-        lng: p.lng,
-        label: String(p.slot + 1),
-        color: PIN_COLORS[isDark ? "dark" : "light"][p.slot],
-      })),
-    [pins, isDark]
-  )
+  const mapPins = useMemo(() => toMapPins(pins, isDark), [pins, isDark])
 
   const camera = useStartCamera(ready, url.camera, NARROW_CAMERA)
 
   return (
     <>
       {(missing || failed > 0) && (
-        <p
-          role="alert"
-          data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 md:mx-2 md:mt-2 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
-        >
+        <DataNotice>
           {missing ? (
             <>
               <strong>The bloom-timing data isn&rsquo;t available.</strong>{" "}
@@ -559,7 +528,7 @@ export default function BloomExplorer({
               years show no dates on the map.
             </>
           )}
-        </p>
+        </DataNotice>
       )}
       <ExplorerLayout
         about={about}
@@ -581,13 +550,8 @@ export default function BloomExplorer({
               pins={mapPins}
               onMovePin={move}
               regionBox={null}
-              onHover={(at) =>
-                setHover(at && grid ? { ...at, cell: cellAt(at) } : null)
-              }
-              onClick={(at) => {
-                add(at.lat, at.lng)
-                if (grid) setHover({ ...at, cell: cellAt(at) })
-              }}
+              onHover={onHover}
+              onClick={pinAt}
               onCameraChange={(at) => record({ camera: camera.toLink(at) })}
               regions={mapRegions}
               legend={legend}
