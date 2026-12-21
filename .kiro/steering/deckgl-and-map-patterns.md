@@ -55,7 +55,7 @@ Bottom to top:
 4. **Place names** — `place-labels-water` / `place-labels-land` text layers (see below)
 5. **Overlay** — the feature map's `overlayLayers` (reticule, outlines): not clipped, above everything
 
-`DrifterMap` returns (bottom → top): background tracks (only with `showAllLines`), highlighted tracks, `track-starts` rings, then `drifters`; its reticule goes in `overlayLayers`. `PathwaysMap` returns `pathways` (TripsLayer) then `pathway-heads`.
+`DrifterMap` returns (bottom → top): background tracks (only with `showAllLines`), `drifter-tails`, the highlighted tracks (dashed way ahead, solid way travelled), `track-starts` dots, then `drifters`; its reticule goes in `overlayLayers`. `PathwaysMap` returns `pathways`, `pathway-starts` and `pathway-heads`, and nothing until the reader points at the map.
 
 The ocean explorers: `FieldMap` (`field-map.tsx`; heatwaves, surface, hypoxia, bloom) gives the gridded field as data and the region outline as overlay. `CurrentsMap` (`currents-map.tsx`) gives the speed field, the particles (`ParticleLayer`) and the reduce-motion arrows as data. Both pass `bathymetry="off"` and `placeLabels={false}`. `SectionMap` (`app/interactive/ocean/sections/`) has no field: its section lines cross land, so they are overlay, and it keeps the sea floor and the place names. None of them makes its own water mask: `DeckMap` clips whatever is in `layers`.
 
@@ -106,6 +106,13 @@ The ocean explorers: `FieldMap` (`field-map.tsx`; heatwaves, surface, hypoxia, b
 - The reticule (`components/map/deck/reticule.ts`) uses `ON_TOP = { depthCompare: "always", depthWriteEnabled: false }`: it is UI, not terrain-anchored data, so it draws over everything, including land.
 - `reticuleAt(viewport, x, y)` converts a screen point into a `ReticuleState`; its on-screen radius is `reticuleRadiusPx()` from `components/map/map-utils.ts` (20% of the map's shorter side, min 50 px) converted to a ground radius, so it stays correct when tilted. `reticuleLayers()` draws a circle, crosshair and ground-flat labels (`billboard: false`, sized in metres). `pointsInReticule()` returns the indices of points inside it.
 
+## How drifters look
+
+- **Colours and widths** are all in `drifter-style.ts` (no deck.gl, so pages can draw legends from it). Blue for every drifter; coral (light) or green (dark) for what the reader picked. Lines have no outline: it made them garish. `lineStyle(count)`: a few lines are 4 px and solid, many are thinner and see-through. `DRIFT_RAMP` (violet to amber) is time since the drift start; it is the same in both themes.
+- Drifters are flat circles with a rim in a darker shade of their own colour (`rimColor`), without shadows: spheres and shadows on the sea floor were tried and made the map too busy.
+- **Tails** (`tailData`) are the last 3 hours of every drifter, rebuilt for each frame.
+- **Pathways** are coloured per pixel by `driftPathLayer`, a `TripsLayer` that reuses the `trailLength` uniform for the drift's duration.
+
 ## Drifter Data Buffers (`drifter-map.tsx`)
 
 `useDrifterBuffers(tracks)` derives its typed arrays from the `TrackBuffer` **once**, memoized on `tracks`:
@@ -133,9 +140,9 @@ The effect depends only on `playbackSpeed` and cancels the rAF on cleanup. The P
 
 ## Animation
 
-- **Marching ants** (`components/map/deck/ants-layer.ts`): `AntsPathLayer` subclasses `TripsLayer` and injects a `fs:DECKGL_FILTER_COLOR` snippet that discards fragments to make a repeating dash. It feeds cumulative distance in metres as `getTimestamps` and reuses TripsLayer's uniforms: `currentTime` → dash offset, `trailLength` → dash period. Use the `antsLayer({ dashOffset, dashPeriod, ...pathProps })` factory. The period is `(ANTS_DASH_PX + ANTS_GAP_PX) * metersPerPixel(zoom, latitude)`, so dashes stay 4 px / 3 px on screen at any zoom.
-- `DrifterMap` shows ants instead of solid `PathLayer`s only when `!isPlaying && siteZoom > ANTS_MIN_ZOOM` (11). The offset is driven by `useAnimationSeconds(active)` (`components/map/deck/use-animation-seconds.ts`), a rAF hook that stops re-rendering while inactive.
-- **Pathways** (`pathways-map.tsx`): a plain `TripsLayer` with `fadeTrail: false` and timestamps in frames; `currentTime` is a `progress` state advanced by a rAF loop at `FRAMES_PER_SECOND` (150). Hovering (or tapping) picks up to `MAX_TRAILS` (200) drifters within `SEARCH_RADIUS_PX` (16) using the spatial helpers in `app/interactive/drifters/_pathways/trailIndex.ts`; progress is reported to the page through `onSelectionChange`, throttled to `REPORT_INTERVAL_MS`.
+- **Marching ants** (`components/map/deck/ants-layer.ts`): `AntsPathLayer` subclasses `TripsLayer` and injects a `fs:DECKGL_FILTER_COLOR` snippet that discards fragments to make a repeating dash. It feeds cumulative distance in metres as `getTimestamps` and reuses TripsLayer's uniforms: `currentTime` → dash offset, `trailLength` → dash period. Use the `antsLayer({ dashOffset, dashPeriod, ...pathProps })` factory. The period is `(ANTS_DASH_PX + ANTS_GAP_PX) * metersPerPixel(zoom, latitude)`, so dashes stay 6 px / 5 px on screen at any zoom.
+- `DrifterMap` draws the way ahead of a highlighted drifter with them. They march only when `!isPlaying && siteZoom > ANTS_MIN_ZOOM` (11), and then the background tracks are dashed too. The offset is driven by `useAnimationSeconds(active)` (`components/map/deck/use-animation-seconds.ts`), a rAF hook that stops re-rendering while inactive.
+- **Pathways** (`pathways-map.tsx`): `driftPathLayer` and timestamps in frames; `currentTime` is a `progress` state advanced by a rAF loop at `FRAMES_PER_SECOND` (150). Hovering (or tapping) picks up to `MAX_TRAILS` (200) drifters within the ring (`pathwaysRadiusPx`), and always at least the `MIN_TRAILS` (5) nearest, using the spatial helpers in `app/interactive/drifters/_pathways/trailIndex.ts`; progress is reported to the page through `onSelectionChange`, throttled to `REPORT_INTERVAL_MS`.
 - Always cancel rAF loops in effect cleanup. Keep per-frame work to changing props on existing layers — memoize layer **data** (`useMemo`), not the layer instances.
 
 ## 2D / 3D

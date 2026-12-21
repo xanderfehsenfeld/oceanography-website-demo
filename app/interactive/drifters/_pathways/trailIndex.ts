@@ -64,7 +64,8 @@ export interface DrifterHit {
 
 /**
  * Drifters within `radius` (layer units) of (x, y) at `frame`, nearest first,
- * capped at `maxHits`.
+ * capped at `maxHits`. When fewer than `minHits` are that close, the
+ * `minHits` nearest ones wherever they are.
  */
 export function queryDriftersAt(
   index: TrailIndex,
@@ -72,23 +73,27 @@ export function queryDriftersAt(
   x: number,
   y: number,
   radius: number,
-  maxHits = Infinity
+  maxHits = Infinity,
+  minHits = 0
 ): DrifterHit[] {
   const { xs, ys, frameCount, drifterCount } = index
   if (frame < 0 || frame >= frameCount) return []
 
-  const r2 = radius * radius
-  const hits: DrifterHit[] = []
-
-  for (let d = 0; d < drifterCount; d++) {
-    const i = d * frameCount + frame
-    const dx = xs[i] - x
-    const dy = ys[i] - y
-    const d2 = dx * dx + dy * dy
-    if (d2 <= r2) hits.push({ id: d, distance: Math.sqrt(d2) })
+  const within = (limit: number) => {
+    const limit2 = limit * limit
+    const hits: DrifterHit[] = []
+    for (let d = 0; d < drifterCount; d++) {
+      const i = d * frameCount + frame
+      const dx = xs[i] - x
+      const dy = ys[i] - y
+      const d2 = dx * dx + dy * dy
+      if (d2 <= limit2) hits.push({ id: d, distance: Math.sqrt(d2) })
+    }
+    return hits.sort((a, b) => a.distance - b.distance)
   }
 
-  hits.sort((a, b) => a.distance - b.distance)
+  const hits = within(radius)
+  if (hits.length < minHits) return within(Infinity).slice(0, minHits)
   return hits.length > maxHits ? hits.slice(0, maxHits) : hits
 }
 

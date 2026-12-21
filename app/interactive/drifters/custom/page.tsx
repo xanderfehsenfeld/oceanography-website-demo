@@ -32,18 +32,19 @@ export default async function Pages() {
           The map plot shows tracks from simulated drifter tracks over three
           days from the most recent LiveOcean daily forecast. At the start time
           you can see the initial drifter release locations as six clusters of
-          blue dots at locations in and near Willapa Bay. The magenta lines show
-          the tracks that the drifters take over the full three days, about six
-          tidal cycles.
+          blue dots at locations in and near Willapa Bay. The thin blue lines
+          show the tracks that the drifters take over the full three days, about
+          six tidal cycles.
         </p>
         <p>
           Using the "Time Slider" you can see where each particle goes in time.
-          If you click on the map with some drifters nearby they will turn
-          yellow. They will stay yellow when you use the Time Slider. By
-          selecting different groups of particles at different times you can
-          explore questions such as: Where do all the particles from a given
-          release site go? or Where did all the particles that ended up in some
-          place come from?
+          If you click on the map with some drifters nearby they will be
+          highlighted, along with their paths: solid for the way travelled so
+          far, dashed for the way still to go. They will stay highlighted when
+          you use the Time Slider. By selecting different groups of particles at
+          different times you can explore questions such as: Where do all the
+          particles from a given release site go? or Where did all the particles
+          that ended up in some place come from?
         </p>
         <p>
           The model used here is a high-resolution model of these two estuaries,

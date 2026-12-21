@@ -6,6 +6,7 @@ import dynamic from "next/dynamic"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Slider } from "@/components/ui/slider"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
+import { DRIFT_RAMP_CSS } from "@/components/map/deck/drifter-style"
 import type { PathwaysSelection } from "@/components/map/deck/pathways-map"
 import { MapPanel } from "@/components/map/map-panel"
 import ExplorerLayout, {
@@ -51,13 +52,18 @@ function PathwaysStatus({
     )
   }
 
-  const radius = `${selection.radiusMiles.toFixed(selection.radiusMiles < 1 ? 2 : 1)} mi`
+  const miles = (value: number) => `${value.toFixed(value < 1 ? 2 : 1)} mi`
+  const radius = miles(selection.radiusMiles)
+  const duration = selection.isComplete
+    ? `Showing ${formatDuration(durationHours)} of drift.`
+    : `Drifting for ${formatDuration(selection.elapsedFrames * hoursPerFrame)}…`
 
-  if (selection.count === 0) {
+  // Too few drifters round the pointer: the map took the nearest ones
+  if (selection.reachMiles > selection.radiusMiles) {
     return (
       <p>
-        No drifters within {radius} of this spot at the drift start. Try another
-        spot, zooming out, or a different start time.
+        The <strong>{selection.count}</strong> drifters nearest this spot at the
+        drift start, up to {miles(selection.reachMiles)} away. {duration}
       </p>
     )
   }
@@ -76,11 +82,24 @@ function PathwaysStatus({
           {selection.count === 1 ? "drifter" : "drifters"}
         </>
       )}{" "}
-      within {radius} at the drift start.{" "}
-      {selection.isComplete
-        ? `Showing ${formatDuration(durationHours)} of drift.`
-        : `Drifting for ${formatDuration(selection.elapsedFrames * hoursPerFrame)}…`}
+      within {radius} at the drift start. {duration}
     </p>
+  )
+}
+
+/** What the colours along the paths mean */
+function DriftLegend({ durationHours }: { durationHours: number }) {
+  return (
+    <div className="mt-2" data-testid="drift-legend">
+      <div
+        className="h-1.5 rounded-full"
+        style={{ backgroundImage: DRIFT_RAMP_CSS }}
+      />
+      <div className="mt-0.5 flex justify-between gap-2">
+        <span>Drift start</span>
+        <span>{formatDuration(durationHours)} later</span>
+      </div>
+    </div>
   )
 }
 
@@ -207,6 +226,7 @@ export default function DrifterPathways({
                       durationHours={durationHours}
                     />
                   )}
+                  {!isLoading && <DriftLegend durationHours={durationHours} />}
                 </div>
               ),
             },
