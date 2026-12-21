@@ -74,9 +74,18 @@ No global state library. Use:
 | `useState` | UI state: playback speed, slider value, loading flags, tooltip position |
 | `useRef` | DOM nodes and values that must not trigger a re-render (map container element, latest hover origin, throttle timestamps) |
 | `useSWR` | Server data fetching — always wrap in a custom hook (`useFetchData`) |
-| `useMemo` | Typed-array buffers and layer data derived from the `TrackBuffer` — never rebuild these per frame |
+| `useMemo` | Derived data: arrays, scales, decoded fields, layer data (see below) |
+| `useCallback` | Only for a function that a `useMemo` or `useEffect` depends on |
 | `useTheme()` | Dark/light mode from `next-themes`; read `resolvedTheme`, not `theme` |
 | Context | Minimal — only `ThemeProvider`, `MetadataProvider`, `SWRConfig` |
+
+### React Compiler memoizes callbacks and JSX
+`reactCompiler` is on in `next.config.mjs`. Write callbacks and panels plainly.
+
+- **Keep `useMemo` on derived data.** The compiler gives up, without a warning, on a value that might be changed later (for example one passed to a plain function such as `hold()`) when a hook runs in between. On pages that render every frame it can also put most of the page in one block that depends on the frame. `useMemo` tells it the value is final. Dropping it from the bloom page took script time from 6 to 41 ms a frame.
+- **Never suppress a `react-hooks` dependency rule**: the compiler then skips the whole component. To read a current value without re-running an effect, use `useEffectEvent`.
+- Avoid `++`/`--` on variables captured by a nested function, and reading or writing refs during render: the compiler skips those components too.
+- Vitest and Storybook run the code without the compiler, so code must be correct (not only fast) without it.
 
 ### deck.gl layers are declarative
 Layers are cheap descriptor objects recreated on every render inside the `layers` function passed to `DeckMap`; deck.gl diffs them by `id`. Do not store layer instances in refs or state. Map state (camera `viewState`, hover, selection, animation progress) lives in `useState`.

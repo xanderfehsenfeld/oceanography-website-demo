@@ -1,6 +1,6 @@
 "use client"
 
-import { ReactNode, useMemo, useState } from "react"
+import { ReactNode, useState } from "react"
 import type { PickingInfo, Viewport } from "@deck.gl/core"
 import { PathStyleExtension } from "@deck.gl/extensions"
 import { PathLayer } from "@deck.gl/layers"
@@ -11,12 +11,9 @@ import type { Held } from "@/lib/ocean/held"
 import type { Box } from "@/lib/ocean/types"
 
 import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
+import { fieldLayer, type FieldContour, type FieldNoValue } from "./field-layer"
 import type { LandPanel } from "./land/land-overlay"
-import {
-  fieldLayer,
-  type FieldContour,
-  type FieldNoValue,
-} from "./field-layer"
+import RegionLabels, { type MapRegion } from "./region-labels"
 
 export interface MapPin {
   id: number
@@ -64,6 +61,8 @@ export interface FieldMapProps {
   regionBox: Box | null
   /** [lng, lat] corners of a region that isn't a box; drawn instead of `regionBox` */
   regionOutline?: [number, number][] | null
+  /** Areas named on the map with a value each, the most important first */
+  regions?: MapRegion[]
   onHover: (position: MapPosition | null) => void
   onClick: (position: MapPosition) => void
   /** Called with the visible area after every move. */
@@ -140,6 +139,7 @@ function FieldMap({
   onMovePin,
   regionBox,
   regionOutline,
+  regions,
   onHover,
   onClick,
   onViewChange,
@@ -152,21 +152,17 @@ function FieldMap({
   surface = "sea-level",
 }: FieldMapProps) {
   const onFloor = surface === "sea-floor"
-  const field = useMemo(
-    () =>
-      grid
-        ? {
-            grid,
-            values: values?.array ?? null,
-            valuesNext: valuesNext?.array ?? null,
-            scale,
-            blend,
-            contour,
-            noValue,
-          }
-        : null,
-    [grid, values, scale, valuesNext, blend, contour, noValue]
-  )
+  const field = grid
+    ? {
+        grid,
+        values: values?.array ?? null,
+        valuesNext: valuesNext?.array ?? null,
+        scale,
+        blend,
+        contour,
+        noValue,
+      }
+    : null
   const [drag, setDrag] = useState<Drag | null>(null)
 
   const renderPins = (viewport: Viewport) =>
@@ -279,6 +275,22 @@ function FieldMap({
             // hills in front of the water hide it
             parameters: SEA_LEVEL_OVERLAY,
           } as never),
+        // Among the data, so drawn on the water only
+        regions &&
+          new PathLayer<MapRegion>({
+            id: "region-boxes",
+            data: regions.filter((r) => r.box),
+            getPath: (r: MapRegion) =>
+              r.polygon ? [...r.polygon, r.polygon[0]] : boxPath(r.box!),
+            // The field's colours are the same in both themes
+            getColor: [25, 25, 25, 130],
+            getWidth: 1.25,
+            widthUnits: "pixels",
+            getDashArray: [5, 4],
+            dashJustified: true,
+            extensions: dashed,
+            parameters: SEA_LEVEL_OVERLAY,
+          } as never),
       ]}
       overlayLayers={({ isDark }) => [
         (regionOutline || regionBox) &&
@@ -301,6 +313,7 @@ function FieldMap({
       ]}
       overlay={({ viewport }) => (
         <>
+          {regions && <RegionLabels regions={regions} viewport={viewport} />}
           {renderPins(viewport)}
           {readout && !drag && (
             <MapReadout viewport={viewport} at={readout}>
@@ -311,7 +324,9 @@ function FieldMap({
       )}
       controls={controls}
       landPanels={[
-        ...(legend ? [{ id: "legend", content: legend, narrow: 184 }] : []),
+        ...(legend
+          ? [{ id: "legend", priority: 1, content: legend, narrow: 184 }]
+          : []),
         ...(landPanels ?? []),
       ]}
       heightClassName={heightClassName}
@@ -339,7 +354,7 @@ export function MapReadout({
     <div
       role="status"
       data-testid="readout"
-      className="map-surface pointer-events-none absolute z-10 max-w-60 rounded border px-2 py-1 text-xs leading-snug tabular-nums shadow"
+      className="map-surface pointer-events-none absolute z-10 w-max max-w-60 rounded border px-2 py-1 text-xs leading-snug tabular-nums shadow"
       style={{
         left: x,
         top: y,

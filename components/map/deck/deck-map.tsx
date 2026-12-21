@@ -3,7 +3,7 @@
 import {
   ComponentProps,
   ReactNode,
-  useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useMemo,
@@ -51,7 +51,8 @@ import {
   WATER_TINT,
 } from "./bathymetry"
 import { fieldLayer, type FieldSpec } from "./field-layer"
-import LandOverlay, { type LandPanel } from "./land/land-overlay"
+import LandOverlay, { CARD_WIDTH, type LandPanel } from "./land/land-overlay"
+import { MapFrameContext, useWideWindow } from "./land/map-frame"
 import { effectiveZoom, placeLabelLayers } from "./place-labels"
 import {
   ELEVATION_SOURCE,
@@ -273,8 +274,8 @@ export interface DeckMapProps {
    * Legend, switches, charts: things that go with the map but are not its
    * main controls. Each is drawn on the land, where it covers no data, when
    * the view has a free place for it, and at its home otherwise
-   * (see land/land-overlay.tsx). In order of importance: the first has the
-   * pick of the land.
+   * (see land/land-overlay.tsx). The land goes to the most important first
+   * (`priority`, then the order given).
    */
   landPanels?: LandPanel[]
 }
@@ -356,8 +357,17 @@ function DeckMap({
   controls,
   heightClassName = "max-h-[80vh] min-h-[80vh]",
   overlay,
-  landPanels,
+  landPanels: givenPanels,
 }: DeckMapProps) {
+  // On a page whose map fills the window, the map is as large as the frame
+  // the page puts round it; on a phone it is a block like any other
+  const frame = useContext(MapFrameContext)
+  const isWide = useWideWindow()
+  const fillsWindow = frame !== null && isWide
+  const landPanels = fillsWindow
+    ? [...(givenPanels ?? []), ...frame.panels]
+    : givenPanels
+
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
 
@@ -399,14 +409,22 @@ function DeckMap({
 
   useEffect(() => {
     const onChange = () =>
-      setIsFullscreen(document.fullscreenElement === mapContainerRef.current)
+      setIsFullscreen(
+        // the map's own element, or the frame it fills
+        !!document.fullscreenElement?.contains(mapContainerRef.current)
+      )
     document.addEventListener("fullscreenchange", onChange)
     return () => document.removeEventListener("fullscreenchange", onChange)
   }, [])
 
   const toggleFullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen()
-    else mapContainerRef.current?.requestFullscreen()
+    else {
+      const map = mapContainerRef.current
+      // The frame also holds the page's text, which comes along
+      const whole = fillsWindow && map?.closest("[data-map-frame]")
+      ;(whole || map)?.requestFullscreen()
+    }
   }
 
   // ── size (for the scale axes) ──────────────────────────────────────────────
@@ -432,7 +450,7 @@ function DeckMap({
     horizontal: { insetStart: number; insetEnd: number }
     vertical: { insetStart: number; insetEnd: number }
   } | null>(null)
-  const showFullscreenScale = isFullscreen && fullscreenScale
+  const showFullscreenScale = (isFullscreen || fillsWindow) && fullscreenScale
 
   useEffect(() => {
     const container = mapContainerRef.current
@@ -445,7 +463,11 @@ function DeckMap({
       setScaleInsets({
         horizontal: {
           insetStart: (topLeft ? topLeft.right - map.left : 0) + SCALE_CLEARANCE,
-          insetEnd: (topRight ? map.right - topRight.left : 0) + SCALE_CLEARANCE,
+          insetEnd: Math.max(
+            (topRight ? map.right - topRight.left : 0) + SCALE_CLEARANCE,
+            // the column of land panels
+            fillsWindow ? CARD_WIDTH + 2 * SCALE_CLEARANCE : 0
+          ),
         },
         vertical: {
           insetStart: (topLeft ? topLeft.bottom - map.top : 0) + SCALE_CLEARANCE,
@@ -465,12 +487,9 @@ function DeckMap({
       if (el) observer.observe(el)
     measure()
     return () => observer.disconnect()
-  }, [showFullscreenScale])
+  }, [showFullscreenScale, fillsWindow])
 
-  const axisBounds = useMemo(
-    () => getAxisBounds(viewState, size),
-    [viewState, size]
-  )
+  const axisBounds = getAxisBounds(viewState, size)
 
   const reportViewport = useEffectEvent(() => {
     if (size.width && size.height)
@@ -493,6 +512,20 @@ function DeckMap({
   // ── panels on the land ────────────────────────────────────────────────────
   const [wantsLandPanels, toggleLandPanels] = useLandPanelsChoice()
   const hasLandPanels = Boolean(landPanels?.length)
+
+  // Where the chips go, and the height of what is docked under the map's
+  // open part: a card opened from a chip stays above it
+  const [chipSlot, setChipSlot] = useState<HTMLElement | null>(null)
+  const [bottomHeight, setBottomHeight] = useState(0)
+  useEffect(() => {
+    const bottom = bottomRef.current
+    if (!fillsWindow || !bottom) return
+    const observer = new ResizeObserver(() =>
+      setBottomHeight(bottom.offsetHeight)
+    )
+    observer.observe(bottom)
+    return () => observer.disconnect()
+  }, [fillsWindow])
 
   // ── layers ────────────────────────────────────────────────────────────────
   const floorValues = heldFloorField?.values
@@ -545,16 +578,17 @@ function DeckMap({
   // draped fill, the data unclipped.
   const [hasWaterMasks, setHasWaterMasks] = useState(false)
   // Made once: a new mask layer instance makes deck.gl render the mask again
-  const masks = useMemo(() => {
-    let loaded = 0
+  const [masks] = useState(() => {
+    const loaded = { count: 0 }
     const onReady = () => {
-      if (++loaded === 2) setHasWaterMasks(true)
+      loaded.count += 1
+      if (loaded.count === 2) setHasWaterMasks(true)
     }
     return [
       waterMaskLayer(SEA_MASK_ID, "sea", onReady),
       waterMaskLayer(WATER_MASK_ID, "all", onReady),
     ]
-  }, [])
+  })
 
   // The sea: one flat surface under the terrain, seen wherever the terrain
   // is cut away. In the colour the draped, lit water fill had.
@@ -705,13 +739,10 @@ function DeckMap({
   const isInteracting = useRef(false)
   const refreshTimer = useRef<number | undefined>(undefined)
 
-  const handleHover = useCallback(
-    (info: PickingInfo) => {
-      pointer.current = info.x >= 0 ? { x: info.x, y: info.y } : null
-      onHover?.(info)
-    },
-    [onHover]
-  )
+  const handleHover = (info: PickingInfo) => {
+    pointer.current = info.x >= 0 ? { x: info.x, y: info.y } : null
+    onHover?.(info)
+  }
 
   const refreshHover = useEffectEvent(() => {
     refreshTimer.current = undefined
@@ -727,32 +758,35 @@ function DeckMap({
   }, [hoverRefreshKey])
   useEffect(() => () => window.clearTimeout(refreshTimer.current), [])
 
-  const handleInteractionStateChange = useCallback(
-    (state: {
-      isDragging?: boolean
-      isPanning?: boolean
-      isRotating?: boolean
-      isZooming?: boolean
-    }) => {
-      const interacting = Boolean(
-        state.isDragging ||
-          state.isPanning ||
-          state.isRotating ||
-          state.isZooming
-      )
-      isInteracting.current = interacting
-      onInteractingChange?.(interacting)
-    },
-    [onInteractingChange]
-  )
+  const handleInteractionStateChange = (state: {
+    isDragging?: boolean
+    isPanning?: boolean
+    isRotating?: boolean
+    isZooming?: boolean
+  }) => {
+    const interacting = Boolean(
+      state.isDragging ||
+        state.isPanning ||
+        state.isRotating ||
+        state.isZooming
+    )
+    isInteracting.current = interacting
+    onInteractingChange?.(interacting)
+  }
 
   return (
     <div
-      className={`md:h-inherit relative flex-1 md:pl-5 ${heightClassName}`}
+      className={
+        fillsWindow
+          ? "relative h-full w-full"
+          : `md:h-inherit relative flex-1 md:pl-5 ${heightClassName}`
+      }
     >
       {/* Scales sit outside the map normally and are drawn inside it, between
           the controls, in fullscreen */}
-      {!isFullscreen && <MapScale isHorizontal bounds={axisBounds} />}
+      {!isFullscreen && !fillsWindow && (
+        <MapScale isHorizontal bounds={axisBounds} />
+      )}
 
       <div
         ref={mapContainerRef}
@@ -765,7 +799,7 @@ function DeckMap({
           pointer.current = null
           onPointerLeave?.()
         }}
-        className={`not-prose relative z-10 h-full w-full overflow-hidden ${heightClassName} ${
+        className={`not-prose relative z-10 h-full w-full overflow-hidden ${fillsWindow ? "" : heightClassName} ${
           isDark
             ? "bg-gradient-to-b from-[#0b0f17] to-[#1b1f27]"
             : "bg-gradient-to-b from-[#bcd3e6] to-[#e8eef3]"
@@ -885,6 +919,9 @@ function DeckMap({
             size={size}
             active={wantsLandPanels && size.width >= LAND_PANELS_MIN_WIDTH}
             container={mapContainerRef}
+            chips={
+              fillsWindow ? { slot: chipSlot, bottom: bottomHeight } : null
+            }
           />
         )}
 
@@ -898,13 +935,30 @@ function DeckMap({
         <div
           ref={bottomRef}
           data-land-avoid
-          className="absolute right-0 bottom-0 left-0 z-20"
+          className={cn(
+            "absolute right-0 bottom-0 left-0 z-20",
+            fillsWindow && "pointer-events-none *:pointer-events-auto"
+          )}
         >
-          <Attribution
-            sources={terrain.manifest?.attribution}
-            placeNames={placeLabels}
-          />
-          {controls}
+          {fillsWindow ? (
+            // One row for the chips and the credits, as tall without chips:
+            // the land free for panels must not depend on how many are out
+            <div className="pointer-events-none! flex min-h-9 items-end justify-between gap-3">
+              <div ref={setChipSlot} className="mb-1 ml-2.5 max-w-1/2 shrink-0" />
+              <div className="pointer-events-auto min-w-0">
+                <Attribution
+                  sources={terrain.manifest?.attribution}
+                  placeNames={placeLabels}
+                />
+              </div>
+            </div>
+          ) : (
+            <Attribution
+              sources={terrain.manifest?.attribution}
+              placeNames={placeLabels}
+            />
+          )}
+          <div>{controls}</div>
         </div>
 
         {showFullscreenScale && scaleInsets && (
@@ -923,7 +977,7 @@ function DeckMap({
         )}
       </div>
 
-      {!isFullscreen && (
+      {!isFullscreen && !fillsWindow && (
         <MapScale isHorizontal={false} bounds={axisBounds} />
       )}
     </div>

@@ -6,8 +6,7 @@ import { useTheme } from "next-themes";
 
 
 import { makeColorScale, sequential } from "@/lib/ocean/colormap";
-import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture";
-import { cellIndex, cellsInBox, formatLatLng, nearestDataCell, type Cell, type OceanGrid } from "@/lib/ocean/grid";
+import { cellIndex, cellsInBox, formatLatLng, type Cell, type OceanGrid } from "@/lib/ocean/grid";
 import { hold } from "@/lib/ocean/held";
 import type { Box, SurfaceManifest } from "@/lib/ocean/types";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -20,10 +19,12 @@ import type { LandPanel } from "@/components/map/deck/land/land-overlay";
 
 
 
-import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout";
+import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout";
 import MapLegend from "../_shared/MapLegend";
 import PinList from "../_shared/PinList";
-import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins";
+import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins";
+import { placeRegions } from "../_shared/regionPlaces";
+import { useStartCamera } from "../_shared/useStartCamera";
 import TimeDock from "../_shared/TimeDock";
 import { useOcean } from "../_shared/useOcean";
 import { useReducedMotion } from "../_shared/useReducedMotion";
@@ -36,6 +37,8 @@ const DAY_MS = 864e5
 const INITIAL_DATE = "2015-08-15"
 /** The region whose average is the line in the time strip */
 const STRIP_REGION = "pugetsound"
+/** Where the map opens on a phone */
+const NARROW_CAMERA = [47.4, -123.6, 7]
 
 type Window = "all" | "year" | "season"
 
@@ -77,7 +80,13 @@ function percentileRange(
   return hi > lo ? [lo, hi] : null
 }
 
-export default function SurfaceExplorer({ children }: { children: ReactNode }) {
+export default function SurfaceExplorer({
+  children,
+  about,
+}: {
+  children: ReactNode
+  about: PageAbout
+}) {
   const { resolvedTheme } = useTheme()
   const mapIsDark = resolvedTheme === "dark"
 
@@ -104,11 +113,6 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
   // The visible area, for "fit colours to view". A ref: it changes on every
   // frame of a pan and nothing is drawn from it.
   const viewRef = useRef<Box | null>(null)
-  const [hover, setHover] = useState<{
-    lat: number
-    lng: number
-    cell: Cell | null
-  } | null>(null)
 
   // Paused: the full-resolution day. Playing: two fields and how far the
   // map is between them; `day` follows the playhead.
@@ -145,12 +149,7 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
       values[cellIndex(grid, cell)] === values[cellIndex(grid, cell)],
     [grid, values]
   )
-  const { pins, add, move, remove } = usePins(grid, hasData)
-  /** The water cell under (or right beside) a point on the map */
-  const cellAt = (at: { lat: number; lng: number }) =>
-    grid
-      ? nearestDataCell(grid, at.lat, at.lng, hasData, LAND_FILL_CELLS)
-      : null
+  const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData)
 
   const cellsKey = pins.map((p) => `${p.row},${p.col}`).join(";")
   const { data: pinValues, isLoading: pinsLoading } = useOcean<Float32Array[]>(
@@ -234,13 +233,18 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
         marker={hoverValue}
       />
       <ToggleGroup
-        className="mt-1.5"
+        className="mt-1.5 w-full min-w-0 auto-cols-auto"
         aria-label="Variable"
         value={variableId}
         onValueChange={setVariableId}
       >
         {SURFACE_VARIABLES.map((v) => (
-          <ToggleGroupItem key={v.id} value={v.id} title={v.label}>
+          <ToggleGroupItem
+            key={v.id}
+            value={v.id}
+            title={v.label}
+            className="px-1"
+          >
             {v.short}
           </ToggleGroupItem>
         ))}
@@ -328,8 +332,9 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
   // panel beside the map when it has not
   const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
   const pinChart = pins.length > 0 && (
-    <div>
-      <div className="mb-1 flex flex-wrap items-center gap-2 text-sm">
+    <div className="space-y-2">
+      <PinList pins={pins} onRemove={remove} />
+      <div className="mb-1 flex flex-wrap items-center gap-2 text-sm in-data-[land-panel]:text-xs">
         <span className="font-medium">
           Daily {variable.label.toLowerCase()} ({variable.units})
           {pinsLoading && " · loading pins…"}
@@ -362,7 +367,7 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
           csvName={`surface-${variableId}-daily`}
         />
       </Skeleton>
-      <p className="mt-1 text-xs text-[#666666] in-data-[placement=land]:hidden dark:text-[#9c9c9c]">
+      <p className="mt-1 text-xs text-[#666666] in-data-[land-panel]:hidden dark:text-[#9c9c9c]">
         Dashed: the {region?.label ?? "area"} average, also the line in the
         strip on the map. Pin values are averages over the block of 8 × 8 model
         cells around the pin (about 4 km across in Puget Sound, larger
@@ -374,16 +379,28 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
   const panel = (
     <section className="not-prose space-y-3" aria-label="Investigate">
       <h3 className="text-lg font-semibold">Compare places</h3>
-      <PinList pins={pins} onRemove={remove} />
+      {pins.length === 0 && <PinList pins={[]} onRemove={remove} />}
       <div ref={setChartHome} />
     </section>
   )
+
+  // (This page does not keep its camera in the link)
+  const camera = useStartCamera(true, null, NARROW_CAMERA)!
+
+  const regionValue = (id: string) => {
+    const value = regionSeries?.[id]?.[shownDay]
+    return value === undefined || value !== value
+      ? null
+      : { value: `${value.toFixed(variable.digits)} ${variable.units}` }
+  }
 
   const landPanels: LandPanel[] = [
     ...(pinChart
       ? [
           {
             id: "pinChart",
+            title: "Pins",
+            priority: 2,
             content: pinChart,
             home: chartHome,
             size: { width: 300, height: 360 },
@@ -395,38 +412,29 @@ export default function SurfaceExplorer({ children }: { children: ReactNode }) {
 
   return (
     <ExplorerLayout
+      about={about}
       className={PIN_COLOR_VARS}
       panel={panel}
       map={
         <ClientFieldMap
-          initialLat={47.4}
-          initialLong={-123.6}
-          zoom={7}
+          initialLat={camera.initial[0]}
+          initialLong={camera.initial[1]}
+          zoom={camera.initial[2]}
           heightClassName={EXPLORER_MAP_HEIGHT}
           grid={grid}
           values={hold(values)}
           valuesNext={hold(valuesNext)}
           blend={blend}
           scale={scale}
-          pins={pins.map((p) => ({
-            id: p.id,
-            lat: p.lat,
-            lng: p.lng,
-            label: String(p.slot + 1),
-            color: PIN_COLORS[mapIsDark ? "dark" : "light"][p.slot],
-          }))}
+          pins={toMapPins(pins, mapIsDark)}
           onMovePin={move}
           regionBox={null}
-          onHover={(at) =>
-            setHover(at && grid ? { ...at, cell: cellAt(at) } : null)
-          }
-          onClick={(at) => {
-            add(at.lat, at.lng)
-            if (grid) setHover({ ...at, cell: cellAt(at) })
-          }}
+          onHover={onHover}
+          onClick={pinAt}
           onViewChange={(view) => {
             viewRef.current = view
           }}
+          regions={placeRegions(grid?.regions, regionValue)}
           legend={legend}
           landPanels={landPanels}
           readout={

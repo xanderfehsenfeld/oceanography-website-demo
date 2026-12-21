@@ -23,8 +23,8 @@ export default function MapLegend({
     <div
       className={
         inCard
-          ? `${wide ? "w-max min-w-56" : "w-56"} max-w-full`
-          : `${wide ? "w-max min-w-64" : "w-64"} max-w-full map-surface rounded border px-2.5 py-1.5 shadow`
+          ? `${wide ? "w-max min-w-56" : "w-56"} max-w-full in-data-filling:in-data-[placement=land]:w-full`
+          : `${wide ? "w-max min-w-64" : "w-64"} map-surface max-w-full rounded border px-2.5 py-1.5 shadow`
       }
       data-testid="map-legend"
     >

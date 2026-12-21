@@ -8,7 +8,7 @@ This is an oceanography visualization website built at the University of Washing
 - **React 19**
 - **TypeScript 5.9** — `strict: true`, `moduleResolution: "bundler"`
 - **deck.gl 9.4** (`@deck.gl/react`, `core`, `layers`, `geo-layers`, `extensions`) — all map rendering; see `deckgl-and-map-patterns.md`
-- **loaders.gl 4** (`@loaders.gl/terrain`) — meshes the elevation tiles for the terrain layer
+- **loaders.gl 4** (`@loaders.gl/mvt`) — reads the vector tiles for the water masks
 - **Tailwind CSS v4** — `@import "tailwindcss"` syntax, no `tailwind.config.js`; config is in `styles/globals.css` via `@theme inline`
 - **shadcn/ui-style components on Radix primitives** — source files in `components/ui/` over `@radix-ui/react-*` (slider, toggle-group, select, dialog, tabs, ...), styled with the tokens; see `styling-patterns.md`. `@radix-ui/themes` has been removed; do not add it back.
 - **SWR 2** — all client-side data fetching; global config in `providers/swr/index.tsx`
@@ -43,4 +43,4 @@ Dataset filenames (hardcoded in feature components): `PS_tracks.json`/`PS_times.
 - `lib/ocean/` reads it in the browser; daily fields are fetched and decoded in a Web Worker (`surface-worker.ts`)
 - The Daily Ocean Surface Explorer plays through time with `useSurfacePlayback` (`app/interactive/ocean/surface/`): a `requestAnimationFrame` playhead in fractional days, blending two fields on the GPU (`FieldMap`'s `valuesNext` / `blend`). The fields are the pipeline's half-resolution month files (`surface/frames/`, read by `lib/ocean/surface-frames*.ts`) where they exist, whole days otherwise; paused, the page shows the full-resolution day (`useSurfaceDay`)
 - `components/map/deck/field-layer.ts` colours a field on the GPU; `water-mask.ts` keeps it off the land (masked by the basemap's water polygons); `field-map.tsx` adds pins, hover and a region outline
-- `components/charts/` holds the d3 charts (`TimeSeriesChart`, `TimelineStrip`, `MonthMatrix`, `ColorLegend`)
+- `components/charts/` holds the d3 charts (`TimeSeriesChart`, `TimelineStrip`, `MonthMatrix`, `CastChart`, `ColorLegend`)

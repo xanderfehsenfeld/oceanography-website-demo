@@ -1,6 +1,6 @@
 "use client"
 
-import { ReactNode, useCallback, useEffect, useMemo, useState } from "react"
+import { ReactNode, useEffect, useMemo, useState } from "react"
 import dynamic from "next/dynamic"
 
 import {
@@ -22,15 +22,24 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
-import SectionPlot, { type SectionHover } from "@/components/charts/section-plot"
+import SectionPlot, {
+  type SectionHover,
+} from "@/components/charts/section-plot"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 
-import ExplorerLayout from "../_shared/ExplorerLayout"
+import DataNotice from "../_shared/DataNotice"
+import ExplorerLayout, { type PageAbout } from "../_shared/ExplorerLayout"
 import TimeDock from "../_shared/TimeDock"
 import { useMonthClock } from "../_shared/useMonthClock"
-import { monthLabel, signed, useOcean } from "../_shared/useOcean"
+import {
+  formatMonthTime,
+  monthLabel,
+  signed,
+  useOcean,
+} from "../_shared/useOcean"
 import { useReducedMotion } from "../_shared/useReducedMotion"
+import { useStartCamera } from "../_shared/useStartCamera"
 import BiasNote from "../hypoxia/BiasNote"
 import { monthIndex, monthKey } from "../hypoxia/months"
 
@@ -93,10 +102,38 @@ const MONTH_NAMES = Array.from({ length: 12 }, (_, m) =>
  * the map's credits and the time controls at its bottom. (7 is as far out
  * as the map zooms.)
  */
-const defaultCamera = (): number[] =>
-  window.innerWidth < 640 ? [47.05, -123.68, 7] : [47, -123.4, 7]
+const NARROW_CAMERA = [47.05, -123.68, 7]
+// Further north in a low window, where the map has less height than the lines:
+// the ends of the longest, in the north, are then what stays in view
+const wideCamera = () => [window.innerHeight < 800 ? 47.3 : 47, -123.4, 7]
 
-export default function SectionsExplorer({ children }: { children: ReactNode }) {
+function frameCache(size: number, monthCount: number, hasClimatology: boolean) {
+  const caches = new WeakMap<Float32Array, Map<string, Float32Array>>()
+  return (all: Float32Array | null, m: number, as: Mode) => {
+    if (!all || (as !== "month" && !hasClimatology)) return null
+    let cache = caches.get(all)
+    if (!cache) caches.set(all, (cache = new Map()))
+    const key = `${as}/${m}`
+    let out = cache.get(key)
+    if (!out) {
+      const of = (f: number) => all.subarray(f * size, (f + 1) * size)
+      const normal = of(monthCount + (m % 12))
+      if (as === "month") out = of(m)
+      else if (as === "average") out = normal
+      else out = of(m).map((v, i) => v - normal[i])
+      cache.set(key, out)
+    }
+    return out
+  }
+}
+
+export default function SectionsExplorer({
+  children,
+  about,
+}: {
+  children: ReactNode
+  about: PageAbout
+}) {
   const { values: url, set, record, ready } = useUrlState(URL_STATE)
   const reducedMotion = useReducedMotion()
 
@@ -118,7 +155,9 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
     section ? ["ocean", "section-values", section.id, variable] : null
   )
   const { data: flowValues } = useOcean<Float32Array>(
-    section && showFlow ? ["ocean", "section-values", section.id, "along"] : null
+    section && showFlow
+      ? ["ocean", "section-values", section.id, "along"]
+      : null
   )
 
   // Once the first picture is up, fetch the section's other variables too,
@@ -140,10 +179,7 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
     monthIndex(url.month, startYear, monthCount) ??
     monthIndex(DEFAULT_MONTH, startYear, monthCount) ??
     0
-  const onMonth = useCallback(
-    (m: number) => set({ month: monthKey(startYear, m) }),
-    [set, startYear]
-  )
+  const onMonth = (m: number) => set({ month: monthKey(startYear, m) })
   const { playing, shownMonth, baseMonth, blend, goTo, toggle } = useMonthClock(
     {
       month,
@@ -172,25 +208,10 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
 
   // The same array is handed to the plot each time a month is shown, so it
   // knows what is already on the GPU.
-  const frames = useMemo(() => {
-    const caches = new WeakMap<Float32Array, Map<string, Float32Array>>()
-    return (all: Float32Array | null, m: number, as: Mode) => {
-      if (!all || (as !== "month" && !hasClimatology)) return null
-      let cache = caches.get(all)
-      if (!cache) caches.set(all, (cache = new Map()))
-      const key = `${as}/${m}`
-      let out = cache.get(key)
-      if (!out) {
-        const of = (f: number) => all.subarray(f * size, (f + 1) * size)
-        const normal = of(monthCount + (m % 12))
-        if (as === "month") out = of(m)
-        else if (as === "average") out = normal
-        else out = of(m).map((v, i) => v - normal[i])
-        cache.set(key, out)
-      }
-      return out
-    }
-  }, [size, monthCount, hasClimatology])
+  const frames = useMemo(
+    () => frameCache(size, monthCount, hasClimatology),
+    [size, monthCount, hasClimatology]
+  )
 
   const next = playing && baseMonth + 1 < monthCount ? baseMonth + 1 : null
   const field = frames(tracer, baseMonth, mode)
@@ -217,17 +238,12 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
             range?.[0] ?? 0,
             range?.[1] ?? 1,
           ]),
-    // the range's two numbers, not the array's identity
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mode, anomalyRange, config.ramp, range?.[0], range?.[1]]
+    [mode, anomalyRange, config.ramp, range]
   )
-  const format = useCallback(
-    (v: number) =>
-      mode === "anomaly"
-        ? `${signed(v, config.digits + 1)} ${units}`
-        : `${v.toFixed(config.digits + 1)} ${units}`,
-    [mode, config.digits, units]
-  )
+  const format = (v: number) =>
+    mode === "anomaly"
+      ? `${signed(v, config.digits + 1)} ${units}`
+      : `${v.toFixed(config.digits + 1)} ${units}`
 
   const stretch = !!section && Math.max(...section.seabed) > STRETCH_BELOW_M
 
@@ -240,7 +256,8 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
   )
   /** Average over the whole section, month by month, for the time strip */
   const series = useMemo(() => {
-    if (!tracer || !section || !depths || depths.length !== size) return undefined
+    if (!tracer || !section || !depths || depths.length !== size)
+      return undefined
     const means = frameMeans(tracer, monthCount + 12, section, depths, layers)
     return Float32Array.from({ length: monthCount }, (_, m) => {
       const normal = means[monthCount + (m % 12)]
@@ -259,29 +276,24 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
   const [hovered, setHovered] = useState<
     (SectionHover & { on: string; from: "plot" | "map" }) | null
   >(null)
-  const setHover = useCallback(
-    (h: SectionHover | null) =>
-      setHovered(h && sectionId ? { ...h, on: sectionId, from: "plot" } : null),
-    [sectionId]
-  )
-  const onHoverStation = useCallback(
-    (station: number | null) =>
-      setHovered((now) =>
-        station !== null && sectionId
-          ? { station, layer: null, on: sectionId, from: "map" }
-          : // The map reports "nothing here" a moment after the pointer has
-            // left it; that must not wipe out what the plot has since set
-            now?.from === "map"
-            ? null
-            : now
-      ),
-    [sectionId]
-  )
+  const setHover = (h: SectionHover | null) =>
+    setHovered(h && sectionId ? { ...h, on: sectionId, from: "plot" } : null)
+  const onHoverStation = (station: number | null) =>
+    setHovered((now) =>
+      station !== null && sectionId
+        ? { station, layer: null, on: sectionId, from: "map" }
+        : // The map reports "nothing here" a moment after the pointer has
+          // left it; that must not wipe out what the plot has since set
+          now?.from === "map"
+          ? null
+          : now
+    )
   const hover = hovered && hovered.on === sectionId ? hovered : null
 
   const shown = frames(tracer, shownMonth, mode)
   const shownFlow = frames(along, shownMonth, flowMode)
-  const at = hover && section && hover.station < section.stationCount ? hover : null
+  const at =
+    hover && section && hover.station < section.stationCount ? hover : null
   const cell = at && at.layer !== null ? at.station * layers + at.layer : null
   const hoverValue = cell !== null && shown ? shown[cell] : null
   const hoverFlow = cell !== null && shownFlow ? shownFlow[cell] : null
@@ -305,32 +317,29 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
 
   // Which line: on the map, where the lines are. The map draws the card
   // (it is a land panel: see SectionMap)
-  const chooser = useMemo(
-    () => (
-      // As wide as the longest line's name, so not the fixed-width MapLegend
-      <div className="max-w-full" data-testid="section-chooser">
-        <div className="mb-1 text-xs font-semibold">Section line</div>
-        <div className="flex">
-          <Select
-            value={section?.id ?? ""}
-            onValueChange={(id) => set({ section: id })}
-          >
-            <SelectTrigger
-              aria-label="Section line"
-              className="max-w-full min-w-0 [&>span]:truncate"
-            />
-            <SelectContent>
-              {manifest?.sections.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+  const chooser = (
+    // As wide as the longest line's name, so not the fixed-width MapLegend
+    <div className="max-w-full" data-testid="section-chooser">
+      <div className="mb-1 text-xs font-semibold">Section line</div>
+      <div className="flex">
+        <Select
+          value={section?.id ?? ""}
+          onValueChange={(id) => set({ section: id })}
+        >
+          <SelectTrigger
+            aria-label="Section line"
+            className="max-w-full min-w-0 [&>span]:truncate"
+          />
+          <SelectContent>
+            {manifest?.sections.map((s) => (
+              <SelectItem key={s.id} value={s.id}>
+                {s.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
-    ),
-    [section?.id, manifest, set]
+    </div>
   )
 
   // The one row of time controls, at the bottom of the map as on the other
@@ -364,10 +373,7 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
         baseline={mode === "anomaly" ? 0 : undefined}
         label={`Month, with the average ${info?.label.toLowerCase() ?? "value"} of the whole section`}
         formatValue={format}
-        formatTime={(t) => {
-          const d = new Date(t)
-          return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-        }}
+        formatTime={formatMonthTime}
       />
     </TimeDock>
   )
@@ -377,7 +383,7 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
   // longitude axis above the map, the map's own height does not.)
   const options = (
     <div
-      className="not-prose mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs"
+      className="not-prose mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs md:mt-2"
       data-testid="section-options"
     >
       <ToggleGroup
@@ -540,22 +546,12 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
     </div>
   )
 
-  // The camera in the link is only read when the map is created
-  const cameras = useMemo(() => {
-    if (!ready) return null
-    const home = defaultCamera()
-    return { home, initial: url.camera ?? home }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready])
+  const camera = useStartCamera(ready, url.camera, NARROW_CAMERA, wideCamera)
 
   return (
     <>
       {(missing || valuesError) && (
-        <p
-          role="alert"
-          data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
-        >
+        <DataNotice>
           {missing ? (
             <>
               <strong>The section data isn&rsquo;t available.</strong> The files
@@ -569,36 +565,35 @@ export default function SectionsExplorer({ children }: { children: ReactNode }) 
               loaded. The other variables and lines may still work.
             </>
           )}
-        </p>
+        </DataNotice>
       )}
       <ExplorerLayout
-        // the section plot needs the full width
-        stacked
+        about={about}
         map={
-          <>
-            {cameras ? (
-              <SectionMap
-                initialCamera={cameras.initial}
-                sections={manifest?.sections ?? []}
-                selectedId={section?.id ?? null}
-                onSelect={(id) => set({ section: id })}
-                station={at?.station ?? null}
-                onHoverStation={onHoverStation}
-                onCameraChange={({ lat, lng, zoom }) => {
-                  const moved = [lat, lng, zoom].some(
-                    (v, i) => Math.abs(v - cameras.home[i]) > 1e-3
-                  )
-                  record({ camera: moved ? [lat, lng, zoom] : null })
-                }}
-                legend={chooser}
-                controls={dock}
-              />
-            ) : (
-              <ClientMapViewLoadingSkeleton />
-            )}
-            {options}
-            {plot}
-          </>
+          // The map takes what the section and its options leave of the window
+          <div className="flex h-full flex-col">
+            <div className="min-h-0 flex-1">
+              {camera ? (
+                <SectionMap
+                  initialCamera={camera.initial}
+                  sections={manifest?.sections ?? []}
+                  selectedId={section?.id ?? null}
+                  onSelect={(id) => set({ section: id })}
+                  station={at?.station ?? null}
+                  onHoverStation={onHoverStation}
+                  onCameraChange={(at) => record({ camera: camera.toLink(at) })}
+                  legend={chooser}
+                  controls={dock}
+                />
+              ) : (
+                <ClientMapViewLoadingSkeleton />
+              )}
+            </div>
+            <div className="md:px-3 md:pb-1">
+              {options}
+              {plot}
+            </div>
+          </div>
         }
       >
         {children}

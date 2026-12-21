@@ -116,4 +116,4 @@ Add a component with the shadcn CLI (`pnpm dlx shadcn@latest add <name>`; `compo
 
 ## Animation
 
-`tailwindcss-animate` and `tw-animate-css` are both available. Use their utility classes for enter/exit animations. `tw-animate-css` is imported globally in `globals.css`.
+Use the utility classes of `tw-animate-css` for enter/exit animations. It is imported globally in `globals.css`.

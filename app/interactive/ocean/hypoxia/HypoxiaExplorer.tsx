@@ -3,22 +3,19 @@
 import {
   ReactNode,
   useCallback,
-  useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react"
 import { hold } from "@/lib/ocean/held"
+import { memoLast } from "@/lib/ocean/memo-last"
 import { useTheme } from "next-themes"
 
 import { makeColorScale, reversed, sequential } from "@/lib/ocean/colormap"
 import { decodeTable, NO_DATA } from "@/lib/ocean/encoding"
 import { fetchHypoxiaYear } from "@/lib/ocean/fetchers"
-import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture"
 import {
   cellIndex,
   formatLatLng,
-  nearestDataCell,
   type Cell,
   type OceanGrid,
 } from "@/lib/ocean/grid"
@@ -33,13 +30,16 @@ import ClientFieldMap from "@/components/map/client-field-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 
-import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout"
+import DataNotice from "../_shared/DataNotice"
+import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
+import { useStartCamera } from "../_shared/useStartCamera"
 import PinList from "../_shared/PinList"
-import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins"
+import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins"
+import { placeRegions } from "../_shared/regionPlaces"
 import TimeDock from "../_shared/TimeDock"
 import { useMonthClock } from "../_shared/useMonthClock"
-import { monthLabel, useOcean } from "../_shared/useOcean"
+import { formatMonthTime, monthLabel, useOcean } from "../_shared/useOcean"
 import { useReducedMotion } from "../_shared/useReducedMotion"
 import { useYearFiles } from "../_shared/useYearFiles"
 import BiasNote from "./BiasNote"
@@ -60,8 +60,8 @@ const URL_STATE = {
 // August 2021: the summer of the heat dome, and the widest low-oxygen area
 // in Hood Canal in this record
 const DEFAULT_MONTH = "2021-08"
-// The shelf and the Salish Sea across a wide map
-const DEFAULT_CAMERA = [47.6, -124.9, 7]
+/** Where the map opens on a phone */
+const NARROW_CAMERA = [47.6, -124.9, 7]
 const OXYGEN_RANGE: [number, number] = [0, 10]
 /** Playback: how long each month takes. Frames in between are blends. */
 const MONTH_MS = 600
@@ -74,7 +74,13 @@ const STRIP_REGION_NAME = "Washington and Oregon shelf"
 
 const fmtOxygen = (v: number) => `${v.toFixed(2)} mg/L`
 
-export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
+export default function HypoxiaExplorer({
+  children,
+  about,
+}: {
+  children: ReactNode
+  about: PageAbout
+}) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
 
@@ -114,10 +120,7 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
 
   // While playing, the clock's playhead (a fractional month) is the time;
   // paused, the month in the URL is.
-  const onMonth = useCallback(
-    (m: number) => set({ month: monthKey(startYear, m) }),
-    [set, startYear]
-  )
+  const onMonth = (m: number) => set({ month: monthKey(startYear, m) })
   const clock = useMonthClock({
     month,
     monthCount,
@@ -151,22 +154,22 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
 
   // Decoded months, so the same array is handed to the map each time a month
   // is shown: the field layer then knows it is already on the GPU.
-  const fieldCache = useRef(new Map<number, Float32Array>())
-  useEffect(() => fieldCache.current.clear(), [table, cells])
+  const decode = useMemo(
+    () =>
+      table &&
+      memoLast(FIELD_CACHE, (_month: number, bytes: Uint8Array) => {
+        const out = new Float32Array(bytes.length)
+        for (let i = 0; i < bytes.length; i++) out[i] = table[bytes[i]]
+        return out
+      }),
+    [table]
+  )
   const fieldFor = useCallback(
-    (m: number): Float32Array | null => {
-      const cache = fieldCache.current
-      const cached = cache.get(m)
-      if (cached) return cached
+    (m: number) => {
       const bytes = bytesFor(m)
-      if (!bytes || !table) return null
-      const out = new Float32Array(bytes.length)
-      for (let i = 0; i < bytes.length; i++) out[i] = table[bytes[i]]
-      if (cache.size >= FIELD_CACHE) cache.delete(cache.keys().next().value!)
-      cache.set(m, out)
-      return out
+      return bytes && decode ? decode(m, bytes) : null
     },
-    [bytesFor, table]
+    [bytesFor, decode]
   )
 
   const field = useMemo(() => fieldFor(baseMonth), [fieldFor, baseMonth])
@@ -189,33 +192,13 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
 
   // ------------------------------------------------------- hover and pins
 
-  const hasData = useCallback(
-    (cell: Cell) =>
-      !!grid && !!depth && depth[cellIndex(grid, cell)] !== NO_DATA,
-    [grid, depth]
-  )
-  const { pins, add, move, remove } = usePins(grid, hasData)
-  const [hover, setHover] = useState<{
-    lat: number
-    lng: number
-    cell: Cell | null
-  } | null>(null)
-  const cellAt = (at: { lat: number; lng: number }) =>
-    grid
-      ? nearestDataCell(grid, at.lat, at.lng, hasData, LAND_FILL_CELLS)
-      : null
-
-  // Pins in the link are placed once the grid can snap them to water; from
-  // then on the link follows the pins.
-  const pinsRestored = useRef(false)
-  useEffect(() => {
-    if (pinsRestored.current || !ready || !grid || !depth) return
-    pinsRestored.current = true
-    for (const [lat, lng] of url.pins) add(lat, lng)
-  }, [ready, grid, depth, url.pins, add])
-  useEffect(() => {
-    if (pinsRestored.current) record({ pins: pins.map((p) => [p.lat, p.lng]) })
-  }, [pins, record])
+  const hasData = (cell: Cell) =>
+    !!grid && !!depth && depth[cellIndex(grid, cell)] !== NO_DATA
+  const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData, {
+    isReady: ready && !!grid && !!depth,
+    pins: url.pins,
+    record,
+  })
 
   const hoverIndex = hover?.cell && grid ? cellIndex(grid, hover.cell) : null
   const shownBytes = bytesFor(shownMonth)
@@ -259,312 +242,181 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
   const missing = manifestError || areasError || gridError
   const isLoading = !grid || !field
 
-  // The panels below are built with useMemo so that playback, which
-  // re-renders this component on every frame to move the blend, doesn't
-  // re-render them until the month (or something they show) changes.
-
-  const legend = useMemo(
-    () => (
-      <MapLegend title="Oxygen at the sea floor">
-        <ColorLegend
-          scale={scale}
-          units="mg/L"
-          format={(v) => v.toFixed(0)}
-          marker={hoverValue}
-          marks={[thresholdValue]}
-        />
-        <div
-          className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]"
-          data-testid="threshold-key"
-        >
-          <span
-            aria-hidden
-            className="inline-block h-3 w-5 rounded-[2px] border-[1.5px] border-white outline outline-1 outline-black"
-            style={{
-              background: `repeating-linear-gradient(135deg, ${scale.interpolate(0.12)} 0 3px, #fff 3px 4px)`,
-            }}
-          />
-          <span id="threshold-label">Low: below</span>
-          <ToggleGroup
-            value={threshold}
-            aria-labelledby="threshold-label"
-            onValueChange={(v) => set({ threshold: v as Threshold })}
-          >
-            {THRESHOLDS.map((t) => (
-              <ToggleGroupItem key={t} value={t} aria-label={`${t} mg/L`}>
-                {t}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          mg/L
-        </div>
-      </MapLegend>
-    ),
-    [scale, hoverValue, thresholdValue, threshold, set]
-  )
-
-  const controls = useMemo(
-    () => (
-      <TimeDock
-        label={
-          <Skeleton loading={isLoading && !missing}>
-            {monthLabel(startYear, shownMonth)}
-          </Skeleton>
-        }
-        status={
-          allLoaded || missing
-            ? null
-            : `Loading ${loadedYears} of ${years.length || "?"} years`
-        }
-        playing={playing}
-        onTogglePlay={togglePlay}
-        onStep={(d) => goTo(shownMonth + d)}
-        unit="month"
+  const legend = (
+    <MapLegend title="Oxygen at the sea floor">
+      <ColorLegend
+        scale={scale}
+        units="mg/L"
+        format={(v) => v.toFixed(0)}
+        marker={hoverValue}
+        marks={[thresholdValue]}
+      />
+      <div
+        className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]"
+        data-testid="threshold-key"
       >
-        <TimelineStrip
-          times={times}
-          values={stripSeries}
-          selectedIndex={shownMonth}
-          onSelectIndex={goTo}
-          label={`Month, with the area of the ${STRIP_REGION_NAME} below ${threshold} mg/L`}
-          formatValue={formatKm2}
-          formatTime={(t) => {
-            const d = new Date(t)
-            return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
+        <span
+          aria-hidden
+          className="inline-block h-3 w-5 rounded-[2px] border-[1.5px] border-white outline outline-1 outline-black"
+          style={{
+            background: `repeating-linear-gradient(135deg, ${scale.interpolate(0.12)} 0 3px, #fff 3px 4px)`,
           }}
         />
-      </TimeDock>
-    ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- togglePlay changes only with what is listed
-    [
-      threshold,
-      shownMonth,
-      playing,
-      isLoading,
-      missing,
-      allLoaded,
-      loadedYears,
-      years.length,
-      times,
-      stripSeries,
-      startYear,
-      goTo,
-    ]
+        <span id="threshold-label">Low: below</span>
+        <ToggleGroup
+          value={threshold}
+          aria-labelledby="threshold-label"
+          onValueChange={(v) => set({ threshold: v as Threshold })}
+        >
+          {THRESHOLDS.map((t) => (
+            <ToggleGroupItem key={t} value={t} aria-label={`${t} mg/L`}>
+              {t}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        mg/L
+      </div>
+      <BiasNote short />
+    </MapLegend>
   )
 
-  const readout = useMemo(() => {
-    // Nothing over land: a card there would only be in the way
-    if (!hover || hoverValue === null || hoverValue !== hoverValue) return null
-    return {
-      lat: hover.lat,
-      lng: hover.lng,
-      content: (
-        <>
-          <strong>{fmtOxygen(hoverValue)}</strong> (
-          {hoverValue < thresholdValue ? "below" : "not below"} {threshold}{" "}
-          mg/L)
-          <br />
+  const controls = (
+    <TimeDock
+      label={
+        <Skeleton loading={isLoading && !missing}>
           {monthLabel(startYear, shownMonth)}
-          {hoverDepth !== null && hoverDepth === hoverDepth && (
-            <>, sea floor {Math.round(hoverDepth)} m down</>
-          )}
-          <br />
-          <span className="opacity-75">
-            {formatLatLng(hover.lat, hover.lng)}
-          </span>
-        </>
-      ),
-    }
-  }, [
-    hover,
-    hoverValue,
-    hoverDepth,
-    thresholdValue,
-    threshold,
-    startYear,
-    shownMonth,
-  ])
+        </Skeleton>
+      }
+      status={
+        allLoaded || missing
+          ? null
+          : `Loading ${loadedYears} of ${years.length || "?"} years`
+      }
+      playing={playing}
+      onTogglePlay={togglePlay}
+      onStep={(d) => goTo(shownMonth + d)}
+      unit="month"
+    >
+      <TimelineStrip
+        times={times}
+        values={stripSeries}
+        selectedIndex={shownMonth}
+        onSelectIndex={goTo}
+        label={`Month, with the area of the ${STRIP_REGION_NAME} below ${threshold} mg/L`}
+        formatValue={formatKm2}
+        formatTime={formatMonthTime}
+      />
+    </TimeDock>
+  )
 
-  // The table and the chart are land panels: on the map's land when it has
-  // room for them, in the panel under the map (at these two elements) when
-  // it has not
-  const [areasHome, setAreasHome] = useState<HTMLElement | null>(null)
+  // Nothing over land: a card there would only be in the way
+  const readout = hover && hoverValue !== null && !Number.isNaN(hoverValue) ? {
+    lat: hover.lat,
+    lng: hover.lng,
+    content: (
+      <>
+        <strong>{fmtOxygen(hoverValue)}</strong> (
+        {hoverValue < thresholdValue ? "below" : "not below"} {threshold}{" "}
+        mg/L)
+        <br />
+        {monthLabel(startYear, shownMonth)}
+        {hoverDepth !== null && hoverDepth === hoverDepth && (
+          <>, sea floor {Math.round(hoverDepth)} m down</>
+        )}
+        <br />
+        <span className="opacity-75">
+          {formatLatLng(hover.lat, hover.lng)}
+        </span>
+      </>
+    ),
+  } : null
+
+  const mapRegions = useMemo(
+    () =>
+      placeRegions(regions, (id) => {
+        const region = areas?.regions[id]
+        const low = region?.below[threshold]?.[shownMonth]
+        if (!region || low === undefined) return null
+        return {
+          value: `${Math.round((100 * low) / region.totalKm2)}% low`,
+          note: formatKm2(low),
+        }
+      }),
+    [regions, areas, threshold, shownMonth]
+  )
+
+  // On the map, or on a phone in the panel under it
   const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
 
-  const areaSummary = useMemo(
-    () => (
-      <div>
-        <h3 className="text-lg font-semibold in-data-[placement=land]:text-xs">
-          Sea floor below {threshold} mg/L in{" "}
-          {monthLabel(startYear, shownMonth)}
-        </h3>
-        {areas && regions ? (
-          <table
-            className="mt-2 w-full text-sm in-data-[placement=land]:mt-1 in-data-[placement=land]:text-xs"
-            data-testid="area-summary"
-          >
-            <tbody>
-              {regions
-                .filter((r) => r.id !== "all")
-                .map((r) => {
-                  const region = areas.regions[r.id]
-                  const now = region?.below[threshold]?.[shownMonth]
-                  if (!region || now === undefined) return null
-                  const share = now / region.totalKm2
-                  return (
-                    <tr key={r.id} className="border-b last:border-0">
-                      <th scope="row" className="py-1 pr-2 text-left font-normal">
-                        {r.label}
-                      </th>
-                      <td className="py-1 pr-2 text-right tabular-nums">
-                        {formatKm2(now)}
-                      </td>
-                      <td className="w-1/3 py-1">
-                        <div
-                          className="flex items-center gap-1.5"
-                          title={`${Math.round(100 * share)}% of its ${formatKm2(region.totalKm2)}`}
-                        >
-                          <div className="h-2 flex-1 rounded-sm bg-foreground/10">
-                            <div
-                              className="h-2 rounded-sm bg-[var(--pin-1)]"
-                              style={{ width: `${100 * share}%` }}
-                            />
-                          </div>
-                          <span className="w-9 text-right text-xs tabular-nums">
-                            {Math.round(100 * share)}%
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-            </tbody>
-          </table>
-        ) : (
-          <p className="mt-2 text-sm">
-            {missing ? "No area data." : "Loading areas…"}
-          </p>
-        )}
-        <p className="mt-1 text-xs text-[#666666] in-data-[placement=land]:hidden dark:text-[#9c9c9c]">
-          Area, and the share of each region&rsquo;s sea floor. The line in
-          the time strip on the map is the {STRIP_REGION_NAME}.
-        </p>
-      </div>
-    ),
-    [areas, regions, startYear, threshold, shownMonth, missing]
+  const pinChart = pins.length > 0 && (
+  <div className="space-y-2">
+    <PinList pins={pins} onRemove={remove} />
+    <p className="mb-1 text-sm font-medium in-data-[land-panel]:text-xs">
+      Bottom oxygen at the pins, mg/L
+      {!allLoaded && " (loading…)"}
+    </p>
+    <TimeSeriesChart
+      times={times}
+      series={[
+        // a second entry makes the chart show its legend for one pin
+        {
+          id: "threshold",
+          label: `${threshold} mg/L`,
+          color: "var(--area-line)",
+          values: new Float32Array(monthCount).fill(thresholdValue),
+          dashed: true,
+          width: 1.25,
+        },
+        ...pinSeries.map((s) => ({
+          id: `pin-${s.pin.id}`,
+          label: `Pin ${s.pin.slot + 1}`,
+          color: `var(--pin-${s.pin.slot})`,
+          values: s.values,
+        })),
+      ]}
+      selectedIndex={shownMonth}
+      onSelectIndex={goTo}
+      formatValue={(v) => v.toFixed(2)}
+      formatTime={formatMonthTime}
+      baseline={0}
+      label="Bottom oxygen at the pinned points by month, mg/L"
+      csvName="bottom-oxygen-at-pins"
+    />
+  </div>
   )
 
-  const pinChart = useMemo(
-    () =>
-      pins.length > 0 && (
-      <div>
-        <p className="mb-1 text-sm font-medium in-data-[placement=land]:text-xs">
-          Bottom oxygen at the pins, mg/L
-          {!allLoaded && " (loading…)"}
-        </p>
-        <TimeSeriesChart
-          times={times}
-          series={[
-            // a second entry makes the chart show its legend for one pin
-            {
-              id: "threshold",
-              label: `${threshold} mg/L`,
-              color: "var(--area-line)",
-              values: new Float32Array(monthCount).fill(thresholdValue),
-              dashed: true,
-              width: 1.25,
-            },
-            ...pinSeries.map((s) => ({
-              id: `pin-${s.pin.id}`,
-              label: `Pin ${s.pin.slot + 1}`,
-              color: `var(--pin-${s.pin.slot})`,
-              values: s.values,
-            })),
-          ]}
-          selectedIndex={shownMonth}
-          onSelectIndex={goTo}
-          formatValue={(v) => v.toFixed(2)}
-          formatTime={(t) => {
-            const d = new Date(t)
-            return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-          }}
-          baseline={0}
-          label="Bottom oxygen at the pinned points by month, mg/L"
-          csvName="bottom-oxygen-at-pins"
-        />
-      </div>
-      ),
-    [
-      threshold,
-      thresholdValue,
-      shownMonth,
-      monthCount,
-      times,
-      pins,
-      pinSeries,
-      allLoaded,
-      goTo,
-    ]
+  const hasPins = pins.length > 0
+  const panel = (
+    <section className="not-prose space-y-4" aria-label="Investigate">
+      {!hasPins && <PinList pins={[]} onRemove={remove} />}
+      <div ref={setChartHome} />
+    </section>
   )
 
-  const panel = useMemo(
-    () => (
-      <section className="not-prose space-y-4" aria-label="Investigate">
-        <div ref={setAreasHome} />
-        <BiasNote />
-        <PinList pins={pins} onRemove={remove} />
-        <div ref={setChartHome} />
-      </section>
-    ),
-    [pins, remove]
-  )
+  const landPanels: LandPanel[] = [
+    ...(pinChart
+      ? [
+          {
+            id: "pinChart",
+            title: "Pins",
+            priority: 2,
+            content: pinChart,
+            home: chartHome,
+            size: { width: 300, height: 320 },
+            narrow: 246,
+          },
+        ]
+      : []),
+  ]
 
-  const landPanels = useMemo<LandPanel[]>(
-    () => [
-      {
-        id: "areas",
-        content: areaSummary,
-        home: areasHome,
-        size: { width: 246, height: 215 },
-        narrow: 204,
-      },
-      ...(pinChart
-        ? [
-            {
-              id: "pin-chart",
-              content: pinChart,
-              home: chartHome,
-              size: { width: 300, height: 290 },
-              narrow: 246,
-            },
-          ]
-        : []),
-    ],
-    [areaSummary, pinChart, areasHome, chartHome]
-  )
+  const mapPins = useMemo(() => toMapPins(pins, isDark), [pins, isDark])
 
-  const mapPins = useMemo(
-    () =>
-      pins.map((p) => ({
-        id: p.id,
-        lat: p.lat,
-        lng: p.lng,
-        label: String(p.slot + 1),
-        color: PIN_COLORS[isDark ? "dark" : "light"][p.slot],
-      })),
-    [pins, isDark]
-  )
-
-  const camera = url.camera ?? DEFAULT_CAMERA
+  const camera = useStartCamera(ready, url.camera, NARROW_CAMERA)
 
   return (
     <>
       {(missing || failed > 0) && (
-        <p
-          role="alert"
-          data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
-        >
+        <DataNotice>
           {missing ? (
             <>
               <strong>The bottom-oxygen data isn&rsquo;t available.</strong>{" "}
@@ -579,18 +431,18 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
               loaded; those months show no oxygen on the map.
             </>
           )}
-        </p>
+        </DataNotice>
       )}
       <ExplorerLayout
+        about={about}
         className={PIN_COLOR_VARS}
         panel={panel}
         map={
-          // The camera in the link is only read when the map is created
-          ready ? (
+          camera ? (
             <ClientFieldMap
-              initialLat={camera[0]}
-              initialLong={camera[1]}
-              zoom={camera[2]}
+              initialLat={camera.initial[0]}
+              initialLong={camera.initial[1]}
+              zoom={camera.initial[2]}
               heightClassName={EXPLORER_MAP_HEIGHT}
               grid={grid}
               values={hold(field)}
@@ -603,19 +455,10 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
               pins={mapPins}
               onMovePin={move}
               regionBox={null}
-              onHover={(at) =>
-                setHover(at && grid ? { ...at, cell: cellAt(at) } : null)
-              }
-              onClick={(at) => {
-                add(at.lat, at.lng)
-                if (grid) setHover({ ...at, cell: cellAt(at) })
-              }}
-              onCameraChange={({ lat, lng, zoom }) => {
-                const moved = [lat, lng, zoom].some(
-                  (v, i) => Math.abs(v - DEFAULT_CAMERA[i]) > 1e-3
-                )
-                record({ camera: moved ? [lat, lng, zoom] : null })
-              }}
+              onHover={onHover}
+              onClick={pinAt}
+              onCameraChange={(at) => record({ camera: camera.toLink(at) })}
+              regions={mapRegions}
               legend={legend}
               landPanels={landPanels}
               readout={readout}
@@ -627,6 +470,8 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
         }
       >
         {children}
+        <h4>A caution</h4>
+        <BiasNote />
       </ExplorerLayout>
     </>
   )

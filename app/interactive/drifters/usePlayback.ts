@@ -1,4 +1,10 @@
-import { Dispatch, SetStateAction, useEffect, useState } from "react"
+import {
+  Dispatch,
+  SetStateAction,
+  useEffect,
+  useEffectEvent,
+  useState,
+} from "react"
 
 const BASE_FRAME_MS = 50
 
@@ -8,13 +14,14 @@ export const usePlayback = (
   speedMultiplier = 1
 ) => {
   const [sliderValue, setSliderValue] = useState(0)
+  const readSlider = useEffectEvent(() => sliderValue)
 
   useEffect(() => {
     if (playbackSpeed === 0) return
 
     const start = Date.now()
     const frameLength = BASE_FRAME_MS / (playbackSpeed * speedMultiplier)
-    const initialFrame = sliderValue
+    const initialFrame = readSlider()
     let raf = 0
 
     const setNextFrame = () => {
@@ -26,8 +33,7 @@ export const usePlayback = (
     raf = requestAnimationFrame(setNextFrame)
 
     return () => cancelAnimationFrame(raf)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playbackSpeed])
+  }, [playbackSpeed, speedMultiplier, maxSliderValue])
 
   return [sliderValue, setSliderValue] as [
     number,

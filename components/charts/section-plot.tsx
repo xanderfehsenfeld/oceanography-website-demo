@@ -330,16 +330,6 @@ export default function SectionPlot({
   // Vertex-order copies of the values, kept per source array so that a
   // month drawn before is recognised and not uploaded again.
   const expanded = useRef(new WeakMap<Float32Array, Float32Array>())
-  const forMesh = (source: Float32Array | null | undefined) => {
-    if (!source) return null
-    let out = expanded.current.get(source)
-    if (!out) {
-      out = meshValues(source, stations, layers)
-      expanded.current.set(source, out)
-    }
-    return out
-  }
-
   useEffect(() => {
     const r = renderer.current
     const el = canvas.current
@@ -355,6 +345,15 @@ export default function SectionPlot({
     gl.viewport(0, 0, w, h)
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
+    const forMesh = (source: Float32Array | null | undefined) => {
+      if (!source) return null
+      let out = expanded.current.get(source)
+      if (!out) {
+        out = meshValues(source, stations, layers)
+        expanded.current.set(source, out)
+      }
+      return out
+    }
     const v0 = forMesh(values)
     if (!mesh || !v0) return
     const v1 = forMesh(valuesNext) ?? v0
@@ -418,10 +417,10 @@ export default function SectionPlot({
     gl.uniform1f(uniform("u_flowThreshold"), flowThreshold)
     gl.uniform1f(uniform("u_pixel"), dpr)
     gl.drawElements(gl.TRIANGLES, mesh.indices.length, gl.UNSIGNED_INT, 0)
-    // forMesh only reads refs and the props listed
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     mesh,
+    stations,
+    layers,
     values,
     valuesNext,
     blend,
