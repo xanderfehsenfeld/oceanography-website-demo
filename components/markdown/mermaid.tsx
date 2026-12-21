@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useCallback, useEffect, useMemo, useRef } from "react"
+import { useEffect, useRef } from "react"
 import clsx from "clsx"
 import mermaid from "mermaid"
 
@@ -16,7 +16,7 @@ mermaid.initialize({
 const Mermaid = ({ chart, className }: MermaidProps) => {
   const ref = useRef<HTMLDivElement | null>(null)
 
-  const renderMermaid = useCallback(() => {
+  useEffect(() => {
     if (!ref.current) return
 
     ref.current.innerHTML = chart
@@ -28,17 +28,7 @@ const Mermaid = ({ chart, className }: MermaidProps) => {
     }
   }, [chart])
 
-  const memoizedClassName = useMemo(
-    () => clsx("mermaid", className),
-    [className]
-  )
-
-  useEffect(() => {
-    renderMermaid()
-  }, [renderMermaid])
-
-  return <div className={memoizedClassName} ref={ref} />
+  return <div className={clsx("mermaid", className)} ref={ref} />
 }
 
-const MermaidMemo = React.memo(Mermaid)
-export default MermaidMemo
+export default Mermaid

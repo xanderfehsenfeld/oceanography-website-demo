@@ -1,6 +1,6 @@
 "use client"
 
-import { ReactNode, useCallback, useEffect, useMemo, useState } from "react"
+import { ReactNode, useEffect, useMemo, useState } from "react"
 import dynamic from "next/dynamic"
 
 import {
@@ -28,10 +28,16 @@ import SectionPlot, {
 import TimelineStrip from "@/components/charts/timeline-strip"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 
+import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, { type PageAbout } from "../_shared/ExplorerLayout"
 import TimeDock from "../_shared/TimeDock"
 import { useMonthClock } from "../_shared/useMonthClock"
-import { monthLabel, signed, useOcean } from "../_shared/useOcean"
+import {
+  formatMonthTime,
+  monthLabel,
+  signed,
+  useOcean,
+} from "../_shared/useOcean"
 import { useReducedMotion } from "../_shared/useReducedMotion"
 import { useStartCamera } from "../_shared/useStartCamera"
 import BiasNote from "../hypoxia/BiasNote"
@@ -101,6 +107,26 @@ const NARROW_CAMERA = [47.05, -123.68, 7]
 // the ends of the longest, in the north, are then what stays in view
 const wideCamera = () => [window.innerHeight < 800 ? 47.3 : 47, -123.4, 7]
 
+function frameCache(size: number, monthCount: number, hasClimatology: boolean) {
+  const caches = new WeakMap<Float32Array, Map<string, Float32Array>>()
+  return (all: Float32Array | null, m: number, as: Mode) => {
+    if (!all || (as !== "month" && !hasClimatology)) return null
+    let cache = caches.get(all)
+    if (!cache) caches.set(all, (cache = new Map()))
+    const key = `${as}/${m}`
+    let out = cache.get(key)
+    if (!out) {
+      const of = (f: number) => all.subarray(f * size, (f + 1) * size)
+      const normal = of(monthCount + (m % 12))
+      if (as === "month") out = of(m)
+      else if (as === "average") out = normal
+      else out = of(m).map((v, i) => v - normal[i])
+      cache.set(key, out)
+    }
+    return out
+  }
+}
+
 export default function SectionsExplorer({
   children,
   about,
@@ -153,10 +179,7 @@ export default function SectionsExplorer({
     monthIndex(url.month, startYear, monthCount) ??
     monthIndex(DEFAULT_MONTH, startYear, monthCount) ??
     0
-  const onMonth = useCallback(
-    (m: number) => set({ month: monthKey(startYear, m) }),
-    [set, startYear]
-  )
+  const onMonth = (m: number) => set({ month: monthKey(startYear, m) })
   const { playing, shownMonth, baseMonth, blend, goTo, toggle } = useMonthClock(
     {
       month,
@@ -185,25 +208,10 @@ export default function SectionsExplorer({
 
   // The same array is handed to the plot each time a month is shown, so it
   // knows what is already on the GPU.
-  const frames = useMemo(() => {
-    const caches = new WeakMap<Float32Array, Map<string, Float32Array>>()
-    return (all: Float32Array | null, m: number, as: Mode) => {
-      if (!all || (as !== "month" && !hasClimatology)) return null
-      let cache = caches.get(all)
-      if (!cache) caches.set(all, (cache = new Map()))
-      const key = `${as}/${m}`
-      let out = cache.get(key)
-      if (!out) {
-        const of = (f: number) => all.subarray(f * size, (f + 1) * size)
-        const normal = of(monthCount + (m % 12))
-        if (as === "month") out = of(m)
-        else if (as === "average") out = normal
-        else out = of(m).map((v, i) => v - normal[i])
-        cache.set(key, out)
-      }
-      return out
-    }
-  }, [size, monthCount, hasClimatology])
+  const frames = useMemo(
+    () => frameCache(size, monthCount, hasClimatology),
+    [size, monthCount, hasClimatology]
+  )
 
   const next = playing && baseMonth + 1 < monthCount ? baseMonth + 1 : null
   const field = frames(tracer, baseMonth, mode)
@@ -230,17 +238,12 @@ export default function SectionsExplorer({
             range?.[0] ?? 0,
             range?.[1] ?? 1,
           ]),
-    // the range's two numbers, not the array's identity
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mode, anomalyRange, config.ramp, range?.[0], range?.[1]]
+    [mode, anomalyRange, config.ramp, range]
   )
-  const format = useCallback(
-    (v: number) =>
-      mode === "anomaly"
-        ? `${signed(v, config.digits + 1)} ${units}`
-        : `${v.toFixed(config.digits + 1)} ${units}`,
-    [mode, config.digits, units]
-  )
+  const format = (v: number) =>
+    mode === "anomaly"
+      ? `${signed(v, config.digits + 1)} ${units}`
+      : `${v.toFixed(config.digits + 1)} ${units}`
 
   const stretch = !!section && Math.max(...section.seabed) > STRETCH_BELOW_M
 
@@ -273,24 +276,18 @@ export default function SectionsExplorer({
   const [hovered, setHovered] = useState<
     (SectionHover & { on: string; from: "plot" | "map" }) | null
   >(null)
-  const setHover = useCallback(
-    (h: SectionHover | null) =>
-      setHovered(h && sectionId ? { ...h, on: sectionId, from: "plot" } : null),
-    [sectionId]
-  )
-  const onHoverStation = useCallback(
-    (station: number | null) =>
-      setHovered((now) =>
-        station !== null && sectionId
-          ? { station, layer: null, on: sectionId, from: "map" }
-          : // The map reports "nothing here" a moment after the pointer has
-            // left it; that must not wipe out what the plot has since set
-            now?.from === "map"
-            ? null
-            : now
-      ),
-    [sectionId]
-  )
+  const setHover = (h: SectionHover | null) =>
+    setHovered(h && sectionId ? { ...h, on: sectionId, from: "plot" } : null)
+  const onHoverStation = (station: number | null) =>
+    setHovered((now) =>
+      station !== null && sectionId
+        ? { station, layer: null, on: sectionId, from: "map" }
+        : // The map reports "nothing here" a moment after the pointer has
+          // left it; that must not wipe out what the plot has since set
+          now?.from === "map"
+          ? null
+          : now
+    )
   const hover = hovered && hovered.on === sectionId ? hovered : null
 
   const shown = frames(tracer, shownMonth, mode)
@@ -320,32 +317,29 @@ export default function SectionsExplorer({
 
   // Which line: on the map, where the lines are. The map draws the card
   // (it is a land panel: see SectionMap)
-  const chooser = useMemo(
-    () => (
-      // As wide as the longest line's name, so not the fixed-width MapLegend
-      <div className="max-w-full" data-testid="section-chooser">
-        <div className="mb-1 text-xs font-semibold">Section line</div>
-        <div className="flex">
-          <Select
-            value={section?.id ?? ""}
-            onValueChange={(id) => set({ section: id })}
-          >
-            <SelectTrigger
-              aria-label="Section line"
-              className="max-w-full min-w-0 [&>span]:truncate"
-            />
-            <SelectContent>
-              {manifest?.sections.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+  const chooser = (
+    // As wide as the longest line's name, so not the fixed-width MapLegend
+    <div className="max-w-full" data-testid="section-chooser">
+      <div className="mb-1 text-xs font-semibold">Section line</div>
+      <div className="flex">
+        <Select
+          value={section?.id ?? ""}
+          onValueChange={(id) => set({ section: id })}
+        >
+          <SelectTrigger
+            aria-label="Section line"
+            className="max-w-full min-w-0 [&>span]:truncate"
+          />
+          <SelectContent>
+            {manifest?.sections.map((s) => (
+              <SelectItem key={s.id} value={s.id}>
+                {s.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
-    ),
-    [section?.id, manifest, set]
+    </div>
   )
 
   // The one row of time controls, at the bottom of the map as on the other
@@ -379,10 +373,7 @@ export default function SectionsExplorer({
         baseline={mode === "anomaly" ? 0 : undefined}
         label={`Month, with the average ${info?.label.toLowerCase() ?? "value"} of the whole section`}
         formatValue={format}
-        formatTime={(t) => {
-          const d = new Date(t)
-          return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-        }}
+        formatTime={formatMonthTime}
       />
     </TimeDock>
   )
@@ -560,11 +551,7 @@ export default function SectionsExplorer({
   return (
     <>
       {(missing || valuesError) && (
-        <p
-          role="alert"
-          data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] md:mx-2 md:mt-2 dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
-        >
+        <DataNotice>
           {missing ? (
             <>
               <strong>The section data isn&rsquo;t available.</strong> The files
@@ -578,7 +565,7 @@ export default function SectionsExplorer({
               loaded. The other variables and lines may still work.
             </>
           )}
-        </p>
+        </DataNotice>
       )}
       <ExplorerLayout
         about={about}

@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useState } from "react"
 
 import {
   fillingCamera,
@@ -20,8 +20,7 @@ export function useStartCamera(
   narrow: Camera,
   wide: () => Camera = fillingCamera
 ) {
-  return useMemo(() => {
-    if (!ready) return null
+  const open = () => {
     const home = isWideWindow() ? wide() : narrow
     return {
       initial: linked ?? home,
@@ -31,6 +30,8 @@ export function useStartCamera(
         return now.some((v, i) => Math.abs(v - home[i]) > 1e-3) ? now : null
       },
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready])
+  }
+  const [start, setStart] = useState(() => (ready ? open() : null))
+  if (ready && !start) setStart(open())
+  return start
 }

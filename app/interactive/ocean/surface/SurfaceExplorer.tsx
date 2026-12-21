@@ -6,8 +6,7 @@ import { useTheme } from "next-themes";
 
 
 import { makeColorScale, sequential } from "@/lib/ocean/colormap";
-import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture";
-import { cellIndex, cellsInBox, formatLatLng, nearestDataCell, type Cell, type OceanGrid } from "@/lib/ocean/grid";
+import { cellIndex, cellsInBox, formatLatLng, type Cell, type OceanGrid } from "@/lib/ocean/grid";
 import { hold } from "@/lib/ocean/held";
 import type { Box, SurfaceManifest } from "@/lib/ocean/types";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,7 +22,7 @@ import type { LandPanel } from "@/components/map/deck/land/land-overlay";
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout";
 import MapLegend from "../_shared/MapLegend";
 import PinList from "../_shared/PinList";
-import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins";
+import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins";
 import { placeRegions } from "../_shared/regionPlaces";
 import { useStartCamera } from "../_shared/useStartCamera";
 import TimeDock from "../_shared/TimeDock";
@@ -114,11 +113,6 @@ export default function SurfaceExplorer({
   // The visible area, for "fit colours to view". A ref: it changes on every
   // frame of a pan and nothing is drawn from it.
   const viewRef = useRef<Box | null>(null)
-  const [hover, setHover] = useState<{
-    lat: number
-    lng: number
-    cell: Cell | null
-  } | null>(null)
 
   // Paused: the full-resolution day. Playing: two fields and how far the
   // map is between them; `day` follows the playhead.
@@ -155,12 +149,7 @@ export default function SurfaceExplorer({
       values[cellIndex(grid, cell)] === values[cellIndex(grid, cell)],
     [grid, values]
   )
-  const { pins, add, move, remove } = usePins(grid, hasData)
-  /** The water cell under (or right beside) a point on the map */
-  const cellAt = (at: { lat: number; lng: number }) =>
-    grid
-      ? nearestDataCell(grid, at.lat, at.lng, hasData, LAND_FILL_CELLS)
-      : null
+  const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData)
 
   const cellsKey = pins.map((p) => `${p.row},${p.col}`).join(";")
   const { data: pinValues, isLoading: pinsLoading } = useOcean<Float32Array[]>(
@@ -437,22 +426,11 @@ export default function SurfaceExplorer({
           valuesNext={hold(valuesNext)}
           blend={blend}
           scale={scale}
-          pins={pins.map((p) => ({
-            id: p.id,
-            lat: p.lat,
-            lng: p.lng,
-            label: String(p.slot + 1),
-            color: PIN_COLORS[mapIsDark ? "dark" : "light"][p.slot],
-          }))}
+          pins={toMapPins(pins, mapIsDark)}
           onMovePin={move}
           regionBox={null}
-          onHover={(at) =>
-            setHover(at && grid ? { ...at, cell: cellAt(at) } : null)
-          }
-          onClick={(at) => {
-            add(at.lat, at.lng)
-            if (grid) setHover({ ...at, cell: cellAt(at) })
-          }}
+          onHover={onHover}
+          onClick={pinAt}
           onViewChange={(view) => {
             viewRef.current = view
           }}

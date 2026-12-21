@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ReactNode, useCallback, useMemo, useState } from "react";
 import { useTheme } from "next-themes";
 
 
@@ -8,9 +8,9 @@ import { useTheme } from "next-themes";
 import { colorFor, divergingBlueRed, makeColorScale, sequential } from "@/lib/ocean/colormap";
 import { decodeTable } from "@/lib/ocean/encoding";
 import { fetchSstAnomalyYear } from "@/lib/ocean/fetchers";
-import { LAND_FILL_CELLS } from "@/lib/ocean/field-texture";
-import { cellIndex, formatLatLng, nearestDataCell, type Cell, type OceanGrid } from "@/lib/ocean/grid";
+import { cellIndex, formatLatLng, type Cell, type OceanGrid } from "@/lib/ocean/grid";
 import { hold } from "@/lib/ocean/held";
+import { memoLast } from "@/lib/ocean/memo-last";
 import type { SstAnomalyManifest } from "@/lib/ocean/types";
 import { mapCamera, numberLists, oneOf, text, useUrlState } from "@/lib/url-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,14 +25,15 @@ import type { LandPanel } from "@/components/map/deck/land/land-overlay";
 
 
 
+import DataNotice from "../_shared/DataNotice";
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout";
 import MapLegend from "../_shared/MapLegend";
 import PinList from "../_shared/PinList";
-import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins";
+import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins";
 import { placeRegions } from "../_shared/regionPlaces";
 import TimeDock from "../_shared/TimeDock";
 import { useMonthClock } from "../_shared/useMonthClock";
-import { monthLabel, signed, useOcean } from "../_shared/useOcean";
+import { formatMonthTime, monthLabel, signed, useOcean } from "../_shared/useOcean";
 import { useReducedMotion } from "../_shared/useReducedMotion";
 import { useStartCamera } from "../_shared/useStartCamera";
 import { useYearFiles } from "../_shared/useYearFiles";
@@ -69,10 +70,6 @@ const STRIP_REGION_NAME = "whole map"
 
 const fmtAnomaly = (v: number) => `${signed(v)} °C`
 const fmtTemp = (v: number) => `${v.toFixed(1)} °C`
-const formatMonthTime = (t: number) => {
-  const d = new Date(t)
-  return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-}
 
 export default function HeatwaveExplorer({
   children,
@@ -140,33 +137,28 @@ export default function HeatwaveExplorer({
 
   // Decoded months, so the same array is handed to the map each time a month
   // is shown: the field layer then knows it is already on the GPU.
-  const fieldCache = useRef(new Map<number, Float32Array>())
-  useEffect(
-    () => fieldCache.current.clear(),
+  const decode = useMemo(
+    () =>
+      tables && climatology && cells
+        ? memoLast(FIELD_CACHE, (m: number, file: Uint8Array) => {
+            const from = (m % 12) * cells
+            const out = new Float32Array(cells)
+            for (let i = 0; i < cells; i++) {
+              out[i] = tables.anomaly[file[from + i]]
+              if (view === "temperature")
+                out[i] += tables.temperature[climatology[from + i]]
+            }
+            return out
+          })
+        : null,
     [tables, climatology, cells, view]
   )
   const fieldFor = useCallback(
-    (m: number): Float32Array | null => {
-      const cache = fieldCache.current
-      const cached = cache.get(m)
-      if (cached) return cached
+    (m: number) => {
       const file = years[Math.floor(m / 12)]
-      if (!file || !tables || !climatology || !cells) return null
-      const from = (m % 12) * cells
-      const out = new Float32Array(cells)
-      if (view === "anomaly") {
-        for (let i = 0; i < cells; i++) out[i] = tables.anomaly[file[from + i]]
-      } else {
-        for (let i = 0; i < cells; i++)
-          out[i] =
-            tables.anomaly[file[from + i]] +
-            tables.temperature[climatology[from + i]]
-      }
-      if (cache.size >= FIELD_CACHE) cache.delete(cache.keys().next().value!)
-      cache.set(m, out)
-      return out
+      return file && decode ? decode(m, file) : null
     },
-    [years, tables, climatology, cells, view]
+    [years, decode]
   )
 
   const dataReady = !!(
@@ -178,10 +170,7 @@ export default function HeatwaveExplorer({
 
   // While playing, the clock's playhead (a fractional month) is the time;
   // paused, the month in the URL is.
-  const onMonth = useCallback(
-    (m: number) => set({ month: monthKey(startYear, m) }),
-    [set, startYear]
-  )
+  const onMonth = (m: number) => set({ month: monthKey(startYear, m) })
   const clock = useMonthClock({
     month,
     monthCount,
@@ -215,39 +204,21 @@ export default function HeatwaveExplorer({
 
   // ------------------------------------------------------- hover and pins
 
-  const hasData = useCallback(
-    (cell: Cell) =>
-      !!grid && !!climatology && climatology[cellIndex(grid, cell)] !== 255,
-    [grid, climatology]
+  const hasData = (cell: Cell) =>
+    !!grid && !!climatology && climatology[cellIndex(grid, cell)] !== 255
+  const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData, {
+    isReady: ready && !!grid && !!climatology,
+    pins: url.pins,
+    record,
+  })
+
+  const hoverValues = useMemo(
+    () =>
+      hover?.cell && grid
+        ? valuesAt(shownMonth, cellIndex(grid, hover.cell))
+        : null,
+    [hover, grid, valuesAt, shownMonth]
   )
-  const { pins, add, move, remove } = usePins(grid, hasData)
-  const [hover, setHover] = useState<{
-    lat: number
-    lng: number
-    cell: Cell | null
-  } | null>(null)
-  /** The water cell under (or right beside) a point on the map */
-  const cellAt = (at: { lat: number; lng: number }) =>
-    grid
-      ? nearestDataCell(grid, at.lat, at.lng, hasData, LAND_FILL_CELLS)
-      : null
-
-  // Pins in the link are placed once the grid can snap them to water; from
-  // then on the link follows the pins.
-  const pinsRestored = useRef(false)
-  useEffect(() => {
-    if (pinsRestored.current || !ready || !grid || !climatology) return
-    pinsRestored.current = true
-    for (const [lat, lng] of url.pins) add(lat, lng)
-  }, [ready, grid, climatology, url.pins, add])
-  useEffect(() => {
-    if (pinsRestored.current) record({ pins: pins.map((p) => [p.lat, p.lng]) })
-  }, [pins, record])
-
-  const hoverValues =
-    hover?.cell && grid
-      ? valuesAt(shownMonth, cellIndex(grid, hover.cell))
-      : null
   const hoverAnomaly = hoverValues?.anomaly ?? null
   const hoverTemperature = hoverValues?.temperature ?? null
   const hoverNormal = hoverValues?.normal ?? null
@@ -290,39 +261,32 @@ export default function HeatwaveExplorer({
   const missing = manifestError || gridError || climatologyError
   const isLoading = !grid || !field
 
-  // The panels below are built with useMemo so that playback, which
-  // re-renders this component on every frame to move the blend, doesn't
-  // re-render them until the month (or something they show) changes.
-
-  const legend = useMemo(
-    () => (
-      <MapLegend
-        title={
-          view === "anomaly"
-            ? "Sea surface temperature, compared with usual"
-            : "Sea surface temperature"
+  const legend = (
+    <MapLegend
+      title={
+        view === "anomaly"
+          ? "Sea surface temperature, compared with usual"
+          : "Sea surface temperature"
+      }
+    >
+      <ColorLegend
+        scale={mapScale}
+        units="°C"
+        format={
+          view === "anomaly" ? (v) => signed(v, 0) : (v) => v.toFixed(0)
         }
+        marker={view === "anomaly" ? hoverAnomaly : hoverTemperature}
+      />
+      <ToggleGroup
+        value={view}
+        aria-label="What the map shows"
+        className="mt-1.5"
+        onValueChange={(v) => set({ view: v as View })}
       >
-        <ColorLegend
-          scale={mapScale}
-          units="°C"
-          format={
-            view === "anomaly" ? (v) => signed(v, 0) : (v) => v.toFixed(0)
-          }
-          marker={view === "anomaly" ? hoverAnomaly : hoverTemperature}
-        />
-        <ToggleGroup
-          value={view}
-          aria-label="What the map shows"
-          className="mt-1.5"
-          onValueChange={(v) => set({ view: v as View })}
-        >
-          <ToggleGroupItem value="anomaly">Anomaly</ToggleGroupItem>
-          <ToggleGroupItem value="temperature">Temperature</ToggleGroupItem>
-        </ToggleGroup>
-      </MapLegend>
-    ),
-    [view, mapScale, hoverAnomaly, hoverTemperature, set]
+        <ToggleGroupItem value="anomaly">Anomaly</ToggleGroupItem>
+        <ToggleGroupItem value="temperature">Temperature</ToggleGroupItem>
+      </ToggleGroup>
+    </MapLegend>
   )
 
   const average = stripSeries?.[view][shownMonth] ?? null
@@ -333,262 +297,192 @@ export default function HeatwaveExplorer({
         ? fmtAnomaly(average)
         : fmtTemp(average)
 
-  const controls = useMemo(
-    () => (
-      <TimeDock
-        label={
-          <Skeleton loading={isLoading && !missing}>
-            {monthLabel(startYear, shownMonth)}
-          </Skeleton>
-        }
-        status={
-          missing
-            ? null
-            : allLoaded
-              ? wholeMap && `Whole map ${wholeMap}`
-            : `Loading ${loadedYears} of ${years.length || "?"} years`
-        }
-        playing={playing}
-        onTogglePlay={togglePlay}
-        onStep={(d) => goTo(shownMonth + d)}
-        unit="month"
-      >
-        <TimelineStrip
-          times={times}
-          values={stripSeries?.anomaly}
-          selectedIndex={shownMonth}
-          onSelectIndex={goTo}
-          baseline={0}
-          label={`Month, with the ${STRIP_REGION_NAME} average temperature anomaly`}
-          formatValue={fmtAnomaly}
-          formatTime={formatMonthTime}
-        />
-      </TimeDock>
-    ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- togglePlay changes only with what is listed
-    [
-      shownMonth,
-      playing,
-      isLoading,
-      missing,
-      allLoaded,
-      loadedYears,
-      years.length,
-      times,
-      stripSeries,
-      wholeMap,
-      startYear,
-      goTo,
-    ]
+  const controls = (
+    <TimeDock
+      label={
+        <Skeleton loading={isLoading && !missing}>
+          {monthLabel(startYear, shownMonth)}
+        </Skeleton>
+      }
+      status={
+        missing
+          ? null
+          : allLoaded
+            ? wholeMap && `Whole map ${wholeMap}`
+          : `Loading ${loadedYears} of ${years.length || "?"} years`
+      }
+      playing={playing}
+      onTogglePlay={togglePlay}
+      onStep={(d) => goTo(shownMonth + d)}
+      unit="month"
+    >
+      <TimelineStrip
+        times={times}
+        values={stripSeries?.anomaly}
+        selectedIndex={shownMonth}
+        onSelectIndex={goTo}
+        baseline={0}
+        label={`Month, with the ${STRIP_REGION_NAME} average temperature anomaly`}
+        formatValue={fmtAnomaly}
+        formatTime={formatMonthTime}
+      />
+    </TimeDock>
   )
 
-  const readout = useMemo(() => {
-    if (!hover) return null
-    const known = hoverAnomaly !== null && hoverAnomaly === hoverAnomaly
-    return {
-      lat: hover.lat,
-      lng: hover.lng,
-      content: known ? (
-        <>
-          <strong>{fmtAnomaly(hoverAnomaly)}</strong> compared with usual
-          <br />
-          <strong>{fmtTemp(hoverTemperature!)}</strong>, usually{" "}
-          {fmtTemp(hoverNormal!)} in{" "}
-          {monthLabel(startYear, shownMonth).split(" ")[0]}
-          <br />
-          {monthLabel(startYear, shownMonth)}
-          <br />
-          <span className="opacity-75">
-            {formatLatLng(hover.lat, hover.lng)}
-          </span>
-        </>
-      ) : (
-        <>No ocean data here</>
-      ),
-    }
-  }, [
-    hover,
-    hoverAnomaly,
-    hoverTemperature,
-    hoverNormal,
-    startYear,
-    shownMonth,
-  ])
+  const readout = hover ? {
+    lat: hover.lat,
+    lng: hover.lng,
+    content: hoverAnomaly !== null && !Number.isNaN(hoverAnomaly) ? (
+      <>
+        <strong>{fmtAnomaly(hoverAnomaly)}</strong> compared with usual
+        <br />
+        <strong>{fmtTemp(hoverTemperature!)}</strong>, usually{" "}
+        {fmtTemp(hoverNormal!)} in{" "}
+        {monthLabel(startYear, shownMonth).split(" ")[0]}
+        <br />
+        {monthLabel(startYear, shownMonth)}
+        <br />
+        <span className="opacity-75">
+          {formatLatLng(hover.lat, hover.lng)}
+        </span>
+      </>
+    ) : (
+      <>No ocean data here</>
+    ),
+  } : null
 
   // On the map's land when it has room for them, at these places in the
   // panel beside the map when it has not
   const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
-  const pinChart = useMemo(
-    () =>
-      pins.length > 0 && (
-        <div className="space-y-2">
-          <PinList pins={pins} onRemove={remove} />
-          <p className="mb-1 text-sm font-medium in-data-[land-panel]:text-xs">
-            {view === "anomaly"
-              ? "Temperature anomaly at the pins, °C"
-              : "Surface temperature at the pins, °C"}
-            {!allLoaded && " (loading…)"}
-          </p>
-          <TimeSeriesChart
-            times={times}
-            series={[
-              ...(stripSeries
-                ? [
-                    {
-                      id: "area",
-                      label: "Whole map average",
-                      color: "var(--area-line)",
-                      values: stripSeries[view],
-                      dashed: true,
-                      width: 1.25,
-                    },
-                  ]
-                : []),
-              ...pinSeries.map((s) => ({
-                id: `pin-${s.pin.id}`,
-                label: `Pin ${s.pin.slot + 1}`,
-                color: `var(--pin-${s.pin.slot})`,
-                values: s[view],
-              })),
-            ]}
-            selectedIndex={shownMonth}
-            onSelectIndex={goTo}
-            formatValue={
-              view === "anomaly" ? (v) => signed(v) : (v) => v.toFixed(1)
-            }
-            formatTime={formatMonthTime}
-            baseline={view === "anomaly" ? 0 : undefined}
-            label={`${view === "anomaly" ? "Temperature anomaly" : "Temperature"} at the pinned points by month, °C`}
-            csvName={`sst-${view}-at-pins`}
-          />
-        </div>
-      ),
-    // the panel's own list: what any part of it shows
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      regionSeries,
-      stripSeries,
-      grid,
-      anomalyScale,
-      startYear,
-      shownMonth,
-      missing,
-      manifest,
-      view,
-      times,
-      pins,
-      pinSeries,
-      focusedPin,
-      allLoaded,
-      remove,
-      goTo,
-    ]
+  const pinChart = pins.length > 0 && (
+    <div className="space-y-2">
+      <PinList pins={pins} onRemove={remove} />
+      <p className="mb-1 text-sm font-medium in-data-[land-panel]:text-xs">
+        {view === "anomaly"
+          ? "Temperature anomaly at the pins, °C"
+          : "Surface temperature at the pins, °C"}
+        {!allLoaded && " (loading…)"}
+      </p>
+      <TimeSeriesChart
+        times={times}
+        series={[
+          ...(stripSeries
+            ? [
+                {
+                  id: "area",
+                  label: "Whole map average",
+                  color: "var(--area-line)",
+                  values: stripSeries[view],
+                  dashed: true,
+                  width: 1.25,
+                },
+              ]
+            : []),
+          ...pinSeries.map((s) => ({
+            id: `pin-${s.pin.id}`,
+            label: `Pin ${s.pin.slot + 1}`,
+            color: `var(--pin-${s.pin.slot})`,
+            values: s[view],
+          })),
+        ]}
+        selectedIndex={shownMonth}
+        onSelectIndex={goTo}
+        formatValue={
+          view === "anomaly" ? (v) => signed(v) : (v) => v.toFixed(1)
+        }
+        formatTime={formatMonthTime}
+        baseline={view === "anomaly" ? 0 : undefined}
+        label={`${view === "anomaly" ? "Temperature anomaly" : "Temperature"} at the pinned points by month, °C`}
+        csvName={`sst-${view}-at-pins`}
+      />
+    </div>
   )
 
   const [matrixHome, setMatrixHome] = useState<HTMLElement | null>(null)
-  const matrix = useMemo(
-    () => (
-        <div>
-          <div className="mb-1 flex flex-wrap items-center gap-2 text-sm in-data-[land-panel]:text-xs">
-            <span className="font-medium" id="matrix-label">
-              Every month, by year:
-            </span>
-            {pins.length > 0 ? (
-              <ToggleGroup
-                value={focusedPin ? String(focusedPin.pin.id) : "area"}
-                aria-labelledby="matrix-label"
-                // As wide as the card, each part as wide as its text: four
-                // equal parts do not fit
-                className="w-full min-w-0 auto-cols-auto"
-                onValueChange={(v) =>
-                  setFocus(v === "area" ? "area" : Number(v))
-                }
-              >
-                <ToggleGroupItem value="area" className="px-1.5">
-                  Whole map
-                </ToggleGroupItem>
-                {pins.map((p) => (
-                  <ToggleGroupItem
-                    key={p.id}
-                    value={String(p.id)}
-                    className="px-1.5"
-                  >
-                    Pin {p.slot + 1}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            ) : (
-              <span>{STRIP_REGION_NAME} average anomaly</span>
-            )}
-          </div>
-          <Skeleton loading={!manifest && !missing}>
-            <MonthMatrix
-              startYear={startYear}
-              values={
-                focusedPin ? focusedPin.anomaly : (stripSeries?.anomaly ?? [])
+  const matrix = (
+      <div>
+        <div className="mb-1 flex flex-wrap items-center gap-2 text-sm in-data-[land-panel]:text-xs">
+          <span className="font-medium" id="matrix-label">
+            Every month, by year:
+          </span>
+          {pins.length > 0 ? (
+            <ToggleGroup
+              value={focusedPin ? String(focusedPin.pin.id) : "area"}
+              aria-labelledby="matrix-label"
+              // As wide as the card, each part as wide as its text: four
+              // equal parts do not fit
+              className="w-full min-w-0 auto-cols-auto"
+              onValueChange={(v) =>
+                setFocus(v === "area" ? "area" : Number(v))
               }
-              colorFor={(v) => colorFor(anomalyScale, v)}
-              formatValue={fmtAnomaly}
-              selectedIndex={shownMonth}
-              onSelect={goTo}
-              label={`Monthly temperature anomaly, ${focusedPin ? `pin ${focusedPin.pin.slot + 1}` : `${STRIP_REGION_NAME} average`}`}
-            />
-          </Skeleton>
+            >
+              <ToggleGroupItem value="area" className="px-1.5">
+                Whole map
+              </ToggleGroupItem>
+              {pins.map((p) => (
+                <ToggleGroupItem
+                  key={p.id}
+                  value={String(p.id)}
+                  className="px-1.5"
+                >
+                  Pin {p.slot + 1}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          ) : (
+            <span>{STRIP_REGION_NAME} average anomaly</span>
+          )}
         </div>
-    ),
-    [
-      stripSeries,
-      anomalyScale,
-      startYear,
-      shownMonth,
-      missing,
-      manifest,
-      pins,
-      focusedPin,
-      goTo,
-    ]
+        <Skeleton loading={!manifest && !missing}>
+          <MonthMatrix
+            startYear={startYear}
+            values={
+              focusedPin ? focusedPin.anomaly : (stripSeries?.anomaly ?? [])
+            }
+            colorFor={(v) => colorFor(anomalyScale, v)}
+            formatValue={fmtAnomaly}
+            selectedIndex={shownMonth}
+            onSelect={goTo}
+            label={`Monthly temperature anomaly, ${focusedPin ? `pin ${focusedPin.pin.slot + 1}` : `${STRIP_REGION_NAME} average`}`}
+          />
+        </Skeleton>
+      </div>
   )
 
   // Under the map, on a phone; elsewhere everything is on the map
   const hasPins = pins.length > 0
-  const panel = useMemo(
-    () => (
-      <section className="not-prose space-y-4" aria-label="Investigate">
-        <div ref={setMatrixHome} />
-        {!hasPins && <PinList pins={[]} onRemove={remove} />}
-        <div ref={setChartHome} />
-      </section>
-    ),
-    [hasPins, remove]
+  const panel = (
+    <section className="not-prose space-y-4" aria-label="Investigate">
+      <div ref={setMatrixHome} />
+      {!hasPins && <PinList pins={[]} onRemove={remove} />}
+      <div ref={setChartHome} />
+    </section>
   )
 
-  const landPanels = useMemo<LandPanel[]>(
-    () => [
-      ...(pinChart
-        ? [
-            {
-              id: "pinChart",
-              title: "Pins",
-              priority: 2,
-              content: pinChart,
-              home: chartHome,
-              size: { width: 300, height: 320 },
-              narrow: 246,
-            },
-          ]
-        : []),
-      {
-        id: "matrix",
-        title: "Every month",
-        priority: 5,
-        content: matrix,
-        home: matrixHome,
-        size: { width: 300, height: 335 },
-        narrow: 240,
-      },
-    ],
-    [pinChart, chartHome, matrix, matrixHome]
-  )
+  const landPanels: LandPanel[] = [
+    ...(pinChart
+      ? [
+          {
+            id: "pinChart",
+            title: "Pins",
+            priority: 2,
+            content: pinChart,
+            home: chartHome,
+            size: { width: 300, height: 320 },
+            narrow: 246,
+          },
+        ]
+      : []),
+    {
+      id: "matrix",
+      title: "Every month",
+      priority: 5,
+      content: matrix,
+      home: matrixHome,
+      size: { width: 300, height: 335 },
+      narrow: 240,
+    },
+  ]
 
   const mapRegions = useMemo(
     () =>
@@ -602,28 +496,14 @@ export default function HeatwaveExplorer({
     [regionSeries, grid, view, shownMonth]
   )
 
-  const mapPins = useMemo(
-    () =>
-      pins.map((p) => ({
-        id: p.id,
-        lat: p.lat,
-        lng: p.lng,
-        label: String(p.slot + 1),
-        color: PIN_COLORS[isDark ? "dark" : "light"][p.slot],
-      })),
-    [pins, isDark]
-  )
+  const mapPins = useMemo(() => toMapPins(pins, isDark), [pins, isDark])
 
   const camera = useStartCamera(ready, url.camera, NARROW_CAMERA)
 
   return (
     <>
       {(missing || failed > 0) && (
-        <p
-          role="alert"
-          data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 md:mx-2 md:mt-2 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
-        >
+        <DataNotice>
           {missing ? (
             <>
               <strong>The temperature data isn&rsquo;t available.</strong> The
@@ -636,7 +516,7 @@ export default function HeatwaveExplorer({
               loaded; those months show no temperature on the map.
             </>
           )}
-        </p>
+        </DataNotice>
       )}
       <ExplorerLayout
         className={PIN_COLOR_VARS}
@@ -657,13 +537,10 @@ export default function HeatwaveExplorer({
               pins={mapPins}
               onMovePin={move}
               regionBox={null}
-              onHover={(at) =>
-                setHover(at && grid ? { ...at, cell: cellAt(at) } : null)
-              }
+              onHover={onHover}
               onClick={(at) => {
-                const pin = add(at.lat, at.lng)
+                const pin = pinAt(at)
                 if (pin) setFocus(pin.id)
-                if (grid) setHover({ ...at, cell: cellAt(at) })
               }}
               onCameraChange={(at) => record({ camera: camera.toLink(at) })}
               regions={mapRegions}

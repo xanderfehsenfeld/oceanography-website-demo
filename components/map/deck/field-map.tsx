@@ -1,6 +1,6 @@
 "use client"
 
-import { ReactNode, useMemo, useState } from "react"
+import { ReactNode, useState } from "react"
 import type { PickingInfo, Viewport } from "@deck.gl/core"
 import { PathStyleExtension } from "@deck.gl/extensions"
 import { PathLayer } from "@deck.gl/layers"
@@ -152,21 +152,17 @@ function FieldMap({
   surface = "sea-level",
 }: FieldMapProps) {
   const onFloor = surface === "sea-floor"
-  const field = useMemo(
-    () =>
-      grid
-        ? {
-            grid,
-            values: values?.array ?? null,
-            valuesNext: valuesNext?.array ?? null,
-            scale,
-            blend,
-            contour,
-            noValue,
-          }
-        : null,
-    [grid, values, scale, valuesNext, blend, contour, noValue]
-  )
+  const field = grid
+    ? {
+        grid,
+        values: values?.array ?? null,
+        valuesNext: valuesNext?.array ?? null,
+        scale,
+        blend,
+        contour,
+        noValue,
+      }
+    : null
   const [drag, setDrag] = useState<Drag | null>(null)
 
   const renderPins = (viewport: Viewport) =>

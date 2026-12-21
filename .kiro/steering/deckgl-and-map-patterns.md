@@ -2,7 +2,7 @@
 
 ## Versions
 
-`@deck.gl/*` **^9.4.2** (`core`, `react`, `layers`, `geo-layers`, `extensions`, `mesh-layers`) with `@loaders.gl/core` / `@loaders.gl/images` ^4.5.5 and `@loaders.gl/terrain` ^4.4.3. There is no PIXI, Leaflet or MapLibre in the project any more — do not reintroduce them. All map code lives in `components/map/` and `components/map/deck/`.
+`@deck.gl/*` **^9.4.2** (`core`, `react`, `layers`, `geo-layers`, `extensions`, `mesh-layers`) with `@loaders.gl/core` / `@loaders.gl/mvt` 4.5.5. There is no PIXI, Leaflet or MapLibre in the project any more — do not reintroduce them. All map code lives in `components/map/` and `components/map/deck/`.
 
 ## Component Stack
 

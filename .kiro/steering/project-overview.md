@@ -8,7 +8,7 @@ This is an oceanography visualization website built at the University of Washing
 - **React 19**
 - **TypeScript 5.9** — `strict: true`, `moduleResolution: "bundler"`
 - **deck.gl 9.4** (`@deck.gl/react`, `core`, `layers`, `geo-layers`, `extensions`) — all map rendering; see `deckgl-and-map-patterns.md`
-- **loaders.gl 4** (`@loaders.gl/terrain`) — meshes the elevation tiles for the terrain layer
+- **loaders.gl 4** (`@loaders.gl/mvt`) — reads the vector tiles for the water masks
 - **Tailwind CSS v4** — `@import "tailwindcss"` syntax, no `tailwind.config.js`; config is in `styles/globals.css` via `@theme inline`
 - **shadcn/ui-style components on Radix primitives** — source files in `components/ui/` over `@radix-ui/react-*` (slider, toggle-group, select, dialog, tabs, ...), styled with the tokens; see `styling-patterns.md`. `@radix-ui/themes` has been removed; do not add it back.
 - **SWR 2** — all client-side data fetching; global config in `providers/swr/index.tsx`

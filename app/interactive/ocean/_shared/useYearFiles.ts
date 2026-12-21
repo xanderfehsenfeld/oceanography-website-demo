@@ -18,7 +18,7 @@ export function useYearFiles(
     let cancelled = false
     setYears(new Array(count).fill(undefined))
     setFailed(0)
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < count; i += 1) {
       fetchYear(i).then(
         (bytes) => {
           if (cancelled) return

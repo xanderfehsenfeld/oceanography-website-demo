@@ -1,6 +1,6 @@
 "use client"
 
-import { ReactNode, useMemo, useState } from "react"
+import { ReactNode, useState } from "react"
 import type { PickingInfo } from "@deck.gl/core"
 import { PathLayer, ScatterplotLayer } from "@deck.gl/layers"
 
@@ -71,14 +71,10 @@ export default function SectionMap({
   // The line under the pointer, for the cursor
   const [near, setNear] = useState<string | null>(null)
 
-  const lines = useMemo<Line[]>(
-    () =>
-      sections.map((s) => ({
-        id: s.id,
-        path: s.lon.map((lon, i) => [lon, s.lat[i]] as [number, number]),
-      })),
-    [sections]
-  )
+  const lines: Line[] = sections.map((s) => ({
+    id: s.id,
+    path: s.lon.map((lon, i) => [lon, s.lat[i]] as [number, number]),
+  }))
   const selected = sections.find((s) => s.id === selectedId) ?? null
 
   /** The nearest station of a section if the pointer is on its line. */

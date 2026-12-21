@@ -40,6 +40,10 @@ const BACKEND_URL = (
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Memoizes callbacks and JSX. Derived data still needs useMemo: see
+  // .kiro/steering/typescript-and-component-patterns.md
+  reactCompiler: true,
+
   async rewrites() {
     return [
       {

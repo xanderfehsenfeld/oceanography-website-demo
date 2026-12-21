@@ -2,8 +2,8 @@
 
 import {
   ReactNode,
-  useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -134,14 +134,12 @@ export default function PathwaysMap({
   const endFrame = pathEndFrame(index, startFrame, durationFrames)
   const totalFrames = Math.max(endFrame - startFrame, 0)
 
+  const reportLoaded = useEffectEvent(() => onLoadData?.())
   useEffect(() => {
-    if (index.frameCount > 0) onLoadData?.()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (index.frameCount > 0) reportLoaded()
   }, [index])
 
   const [origin, setOrigin] = useState<Origin | null>(null)
-  const originRef = useRef<Origin | null>(null)
-  originRef.current = origin
   // The ring follows the pointer on every move; `origin` (which restarts the
   // trails) only follows once the pointer has moved MOVE_THRESHOLD_PX.
   const [reticule, setReticule] = useState<ReticuleState | null>(null)
@@ -242,36 +240,31 @@ export default function PathwaysMap({
   ])
 
   // ── pointer input ─────────────────────────────────────────────────────────
-  const pickAt = useCallback(
-    (viewport: Viewport, x: number, y: number, restart: boolean) => {
-      const next = pathwaysOriginAt(viewport, x, y)
-      // setReticule(next)
-      if (next && restart) setOrigin(next)
-    },
-    []
-  )
+  const pickAt = (
+    viewport: Viewport,
+    x: number,
+    y: number,
+    restart: boolean
+  ) => {
+    const next = pathwaysOriginAt(viewport, x, y)
+    // setReticule(next)
+    if (next && restart) setOrigin(next)
+  }
 
-  const onHover = useCallback(
-    (info: PickingInfo) => {
-      if (isInteractingRef.current || !info.viewport || info.x < 0) return
-      const prev = originRef.current
-      const moved =
-        !prev ||
-        Math.hypot(info.x - prev.x, info.y - prev.y) >= MOVE_THRESHOLD_PX
-      pickAt(info.viewport, info.x, info.y, moved)
-    },
-    [pickAt]
-  )
+  const onHover = (info: PickingInfo) => {
+    if (isInteractingRef.current || !info.viewport || info.x < 0) return
+    const moved =
+      !origin ||
+      Math.hypot(info.x - origin.x, info.y - origin.y) >= MOVE_THRESHOLD_PX
+    pickAt(info.viewport, info.x, info.y, moved)
+  }
 
   // Tap support for touch devices, where there is no hover: the ring and the
   // selection stay where they were tapped until the next tap
-  const onClick = useCallback(
-    (info: PickingInfo) => {
-      if (info.viewport && info.x >= 0)
-        pickAt(info.viewport, info.x, info.y, true)
-    },
-    [pickAt]
-  )
+  const onClick = (info: PickingInfo) => {
+    if (info.viewport && info.x >= 0)
+      pickAt(info.viewport, info.x, info.y, true)
+  }
 
   // ── layers ────────────────────────────────────────────────────────────────
   const headFrame = startFrame + elapsedFrames

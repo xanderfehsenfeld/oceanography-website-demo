@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 
 import {
   MapFrameContext,
@@ -49,34 +49,31 @@ function MapFrame({
   const isWide = useWideWindow()
   const [isOpen, setIsOpen] = useState(false)
   const { title, summary } = about
-  const frame = useMemo(
-    () => ({
-      panels: [
-        {
-          id: "about",
-          title: "About",
-          priority: 4,
-          onChip: () => setIsOpen(true),
-          size: { width: 300, height: 150 },
-          narrow: 230,
-          content: (
-            <div data-testid="about-card">
-              <p className="mb-1 font-semibold">{title}</p>
-              <p className="leading-snug">{summary}</p>
-              <button
-                type="button"
-                className="mt-1 cursor-pointer font-medium underline underline-offset-2"
-                onClick={() => setIsOpen(true)}
-              >
-                Read more
-              </button>
-            </div>
-          ),
-        },
-      ],
-    }),
-    [title, summary]
-  )
+  const frame = {
+    panels: [
+      {
+        id: "about",
+        title: "About",
+        priority: 4,
+        onChip: () => setIsOpen(true),
+        size: { width: 300, height: 150 },
+        narrow: 230,
+        content: (
+          <div data-testid="about-card">
+            <p className="mb-1 font-semibold">{title}</p>
+            <p className="leading-snug">{summary}</p>
+            <button
+              type="button"
+              className="mt-1 cursor-pointer font-medium underline underline-offset-2"
+              onClick={() => setIsOpen(true)}
+            >
+              Read more
+            </button>
+          </div>
+        ),
+      },
+    ],
+  }
 
   return (
     <MapFrameContext value={frame}>

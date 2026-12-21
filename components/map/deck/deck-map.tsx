@@ -3,7 +3,6 @@
 import {
   ComponentProps,
   ReactNode,
-  useCallback,
   useContext,
   useEffect,
   useEffectEvent,
@@ -490,10 +489,7 @@ function DeckMap({
     return () => observer.disconnect()
   }, [showFullscreenScale, fillsWindow])
 
-  const axisBounds = useMemo(
-    () => getAxisBounds(viewState, size),
-    [viewState, size]
-  )
+  const axisBounds = getAxisBounds(viewState, size)
 
   const reportViewport = useEffectEvent(() => {
     if (size.width && size.height)
@@ -582,16 +578,17 @@ function DeckMap({
   // draped fill, the data unclipped.
   const [hasWaterMasks, setHasWaterMasks] = useState(false)
   // Made once: a new mask layer instance makes deck.gl render the mask again
-  const masks = useMemo(() => {
-    let loaded = 0
+  const [masks] = useState(() => {
+    const loaded = { count: 0 }
     const onReady = () => {
-      if (++loaded === 2) setHasWaterMasks(true)
+      loaded.count += 1
+      if (loaded.count === 2) setHasWaterMasks(true)
     }
     return [
       waterMaskLayer(SEA_MASK_ID, "sea", onReady),
       waterMaskLayer(WATER_MASK_ID, "all", onReady),
     ]
-  }, [])
+  })
 
   // The sea: one flat surface under the terrain, seen wherever the terrain
   // is cut away. In the colour the draped, lit water fill had.
@@ -742,13 +739,10 @@ function DeckMap({
   const isInteracting = useRef(false)
   const refreshTimer = useRef<number | undefined>(undefined)
 
-  const handleHover = useCallback(
-    (info: PickingInfo) => {
-      pointer.current = info.x >= 0 ? { x: info.x, y: info.y } : null
-      onHover?.(info)
-    },
-    [onHover]
-  )
+  const handleHover = (info: PickingInfo) => {
+    pointer.current = info.x >= 0 ? { x: info.x, y: info.y } : null
+    onHover?.(info)
+  }
 
   const refreshHover = useEffectEvent(() => {
     refreshTimer.current = undefined
@@ -764,24 +758,21 @@ function DeckMap({
   }, [hoverRefreshKey])
   useEffect(() => () => window.clearTimeout(refreshTimer.current), [])
 
-  const handleInteractionStateChange = useCallback(
-    (state: {
-      isDragging?: boolean
-      isPanning?: boolean
-      isRotating?: boolean
-      isZooming?: boolean
-    }) => {
-      const interacting = Boolean(
-        state.isDragging ||
-          state.isPanning ||
-          state.isRotating ||
-          state.isZooming
-      )
-      isInteracting.current = interacting
-      onInteractingChange?.(interacting)
-    },
-    [onInteractingChange]
-  )
+  const handleInteractionStateChange = (state: {
+    isDragging?: boolean
+    isPanning?: boolean
+    isRotating?: boolean
+    isZooming?: boolean
+  }) => {
+    const interacting = Boolean(
+      state.isDragging ||
+        state.isPanning ||
+        state.isRotating ||
+        state.isZooming
+    )
+    isInteracting.current = interacting
+    onInteractingChange?.(interacting)
+  }
 
   return (
     <div

@@ -1,6 +1,6 @@
 "use client"
 
-import { ReactNode, useEffect, useMemo, useState } from "react"
+import { ReactNode, useEffect, useState } from "react"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import ClientMapView from "@/components/map/client-map-view"
@@ -58,12 +58,8 @@ export default function DrifterTracks({
 
   const isLoading = isLoadingTracks || isLoadingRender
 
-  const timeDeltaMS = useMemo(() => {
-    const start = new Date(times[0])
-    const end = new Date(times[1])
-
-    return end.getTime() - start.getTime()
-  }, [times])
+  const timeDeltaMS =
+    new Date(times[1]).getTime() - new Date(times[0]).getTime()
 
   // Start playing once the data is drawn
   useEffect(() => {

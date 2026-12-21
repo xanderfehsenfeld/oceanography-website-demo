@@ -21,6 +21,7 @@ import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientCastsMap from "@/components/map/client-casts-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 
+import DataNotice from "../ocean/_shared/DataNotice"
 import ExplorerLayout, {
   EXPLORER_MAP_HEIGHT,
 } from "../ocean/_shared/ExplorerLayout"
@@ -29,7 +30,7 @@ import PanelButton from "../ocean/_shared/PanelButton"
 import { PIN_COLOR_VARS } from "../ocean/_shared/pins"
 import TimeDock from "../ocean/_shared/TimeDock"
 import { useMonthClock } from "../ocean/_shared/useMonthClock"
-import { monthLabel, signed } from "../ocean/_shared/useOcean"
+import { formatMonthTime, monthLabel, signed } from "../ocean/_shared/useOcean"
 import { useReducedMotion } from "../ocean/_shared/useReducedMotion"
 import { monthIndex, monthKey } from "../ocean/hypoxia/months"
 import {
@@ -128,10 +129,7 @@ export default function ObservationsExplorer({
   // The data of the month being shown decides whether playback may start,
   // so the first year is loaded before there is a clock
   const [canPlay, setCanPlay] = useState(false)
-  const onMonth = useCallback(
-    (m: number) => set({ month: monthKey(START_YEAR, m) }),
-    [set]
-  )
+  const onMonth = (m: number) => set({ month: monthKey(START_YEAR, m) })
   const { playing, shownMonth, goTo, toggle } = useMonthClock({
     month,
     monthCount: MONTH_COUNT,
@@ -194,14 +192,11 @@ export default function ObservationsExplorer({
   const highlight =
     castsById.get(hovered ?? "") ?? castsById.get(selected ?? "") ?? null
 
-  const select = useCallback(
-    (id: string | null) => {
-      setSelected(id)
-      const cast = id && castsById.get(id)
-      if (cast) goTo(cast.month)
-    },
-    [castsById, goTo]
-  )
+  const select = (id: string | null) => {
+    setSelected(id)
+    const cast = id && castsById.get(id)
+    if (cast) goTo(cast.month)
+  }
 
   // -------------------------------------------------------------- charts
 
@@ -287,26 +282,23 @@ export default function ObservationsExplorer({
   )
   const highlightProfiles = highlight && bottles?.get(highlight.id)?.profiles
 
-  const describe = useCallback(
-    (id: string) => {
-      const cast = castsById.get(id)
-      const source = bottles?.get(id)?.source
-      if (!cast) return null
-      return (
-        <>
-          {castDate.format(cast.time)}
-          {cast.station && <>, station {cast.station}</>}
-          {source && (
-            <>
-              <br />
-              {sourceName(source)}
-            </>
-          )}
-        </>
-      )
-    },
-    [castsById, bottles]
-  )
+  const describe = (id: string) => {
+    const cast = castsById.get(id)
+    const source = bottles?.get(id)?.source
+    if (!cast) return null
+    return (
+      <>
+        {castDate.format(cast.time)}
+        {cast.station && <>, station {cast.station}</>}
+        {source && (
+          <>
+            <br />
+            {sourceName(source)}
+          </>
+        )}
+      </>
+    )
+  }
 
   const downloadCsv = () => {
     if (!bottles) return
@@ -322,84 +314,72 @@ export default function ObservationsExplorer({
 
   // ------------------------------------------------------------ on the map
 
-  const legend = useMemo(
-    () => (
-      <MapLegend title={`Bottle casts in ${year}`}>
-        <ul className="space-y-0.5 text-[11px]" data-testid="cast-key">
-          <LegendRow color="var(--pin-1)" size={12}>
-            {box ? "In the area" : "On the map"} in{" "}
-            {monthLabel(START_YEAR, shownMonth).split(" ")[0]}
+  const legend = (
+    <MapLegend title={`Bottle casts in ${year}`}>
+      <ul className="space-y-0.5 text-[11px]" data-testid="cast-key">
+        <LegendRow color="var(--pin-1)" size={12}>
+          {box ? "In the area" : "On the map"} in{" "}
+          {monthLabel(START_YEAR, shownMonth).split(" ")[0]}
+        </LegendRow>
+        <LegendRow color="var(--pin-0)" size={8}>
+          {box ? "In the area" : "On the map"}, other months
+        </LegendRow>
+        {box && (
+          <LegendRow color="var(--area-line)" size={6}>
+            Outside the area
           </LegendRow>
-          <LegendRow color="var(--pin-0)" size={8}>
-            {box ? "In the area" : "On the map"}, other months
-          </LegendRow>
-          {box && (
-            <LegendRow color="var(--area-line)" size={6}>
-              Outside the area
-            </LegendRow>
-          )}
-        </ul>
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          <PanelButton
-            aria-pressed={drawing}
-            onClick={() => setDrawing((d) => !d)}
-          >
-            {drawing ? "Cancel" : "Draw an area"}
-          </PanelButton>
-          {box && !drawing && (
-            <PanelButton onClick={() => set({ area: [] })}>
-              Whole map
-            </PanelButton>
-          )}
-        </div>
-        {drawing && (
-          <p className="mt-1 text-[11px]" role="status">
-            Drag a rectangle on the map.
-          </p>
         )}
-      </MapLegend>
-    ),
-    [year, box, shownMonth, drawing, set]
+      </ul>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <PanelButton
+          aria-pressed={drawing}
+          onClick={() => setDrawing((d) => !d)}
+        >
+          {drawing ? "Cancel" : "Draw an area"}
+        </PanelButton>
+        {box && !drawing && (
+          <PanelButton onClick={() => set({ area: [] })}>Whole map</PanelButton>
+        )}
+      </div>
+      {drawing && (
+        <p className="mt-1 text-[11px]" role="status">
+          Drag a rectangle on the map.
+        </p>
+      )}
+    </MapLegend>
   )
 
   const loading = !casts || !bottles
   const failed = Boolean(castsError || bottlesError)
-  const controls = useMemo(
-    () => (
-      <TimeDock
-        label={
-          <Skeleton loading={!ready}>
-            {monthLabel(START_YEAR, shownMonth)}
-          </Skeleton>
-        }
-        status={
-          failed
-            ? "Not available"
-            : loading
-              ? "Loading…"
-              : `${castCount(inMonth.length)}${box ? " in the area" : ""}`
-        }
-        playing={playing}
-        onTogglePlay={toggle}
-        onStep={(d) => goTo(shownMonth + d)}
-        unit="month"
-      >
-        <TimelineStrip
-          times={TIMES}
-          values={perMonth}
-          selectedIndex={shownMonth}
-          onSelectIndex={goTo}
-          label={`Month, with the number of casts ${box ? "in the area" : "on the map"}`}
-          formatValue={castCount}
-          formatTime={(t) => {
-            const d = new Date(t)
-            return monthLabel(d.getUTCFullYear(), d.getUTCMonth())
-          }}
-        />
-      </TimeDock>
-    ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- toggle changes only with what is listed
-    [ready, shownMonth, failed, loading, inMonth, box, playing, goTo, perMonth]
+  const controls = (
+    <TimeDock
+      label={
+        <Skeleton loading={!ready}>
+          {monthLabel(START_YEAR, shownMonth)}
+        </Skeleton>
+      }
+      status={
+        failed
+          ? "Not available"
+          : loading
+            ? "Loading…"
+            : `${castCount(inMonth.length)}${box ? " in the area" : ""}`
+      }
+      playing={playing}
+      onTogglePlay={toggle}
+      onStep={(d) => goTo(shownMonth + d)}
+      unit="month"
+    >
+      <TimelineStrip
+        times={TIMES}
+        values={perMonth}
+        selectedIndex={shownMonth}
+        onSelectIndex={goTo}
+        label={`Month, with the number of casts ${box ? "in the area" : "on the map"}`}
+        formatValue={castCount}
+        formatTime={formatMonthTime}
+      />
+    </TimeDock>
   )
 
   const readout = highlight && (
@@ -426,147 +406,121 @@ export default function ObservationsExplorer({
     () => yearAgreement.every((a) => !a) && inArea.length > 0,
     [yearAgreement, inArea]
   )
-  const panel = useMemo(
-    () => (
-      <section className="not-prose" aria-label="Profiles">
-        <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <h3 className="mr-auto text-lg font-semibold">
-            {byModel ? "Model against measured" : "Measured against depth"}
-          </h3>
-          <ToggleGroup
-            value={url.view}
-            aria-label="What the charts show"
-            onValueChange={(v) => set({ view: v as (typeof VIEWS)[number] })}
-          >
-            <ToggleGroupItem value="depth">By depth</ToggleGroupItem>
-            <ToggleGroupItem value="model">Compare with model</ToggleGroupItem>
-          </ToggleGroup>
-          {!byModel && (
-            <span className="flex items-center gap-1.5 text-xs">
-              <span id="depth-label">Down to</span>
-              <ToggleGroup
-                value={url.depth}
-                aria-labelledby="depth-label"
-                onValueChange={(v) =>
-                  set({ depth: v as (typeof DEPTHS)[number] })
-                }
-              >
-                <ToggleGroupItem value="50">50 m</ToggleGroupItem>
-                <ToggleGroupItem value="200">200 m</ToggleGroupItem>
-                <ToggleGroupItem value="all">Deepest</ToggleGroupItem>
-              </ToggleGroup>
-            </span>
-          )}
-        </div>
-        <p className="mb-2 text-xs text-muted-foreground">
-          {byModel
-            ? "One dot per bottle: the measured value across, and the model\u2019s value for the same place, depth and time up. On the line they agree; above it the model is too high."
-            : "One line per cast. Point at one to see the model\u2019s values for it, dashed."}
-        </p>
-        <div className="grid grid-cols-2 gap-x-3 gap-y-4 xl:grid-cols-3">
-          {FIELDS.map((field, i) => (
-            <CastChart
-              key={field.key}
-              title={field.label}
-              units={field.units}
-              {...(byModel
-                ? {
-                    xRange: MODEL_RANGES[i],
-                    yRange: MODEL_RANGES[i],
-                    yLabel: "the model\u2019s value",
-                    equalLine: true,
-                    formatPoint: FORMATS[i].model,
-                    footer: (
-                      <AgreementTable
-                        rows={[
-                          {
-                            label: MONTH_NAMES[shownMonth % 12],
-                            color: "var(--pin-1)",
-                            of: monthAgreement[i],
-                          },
-                          {
-                            label: `All ${year}`,
-                            color: "var(--pin-0)",
-                            of: yearAgreement[i],
-                          },
-                        ]}
-                      />
-                    ),
-                  }
-                : {
-                    xRange: field.range,
-                    yRange: depthRange,
-                    yUnit: " m",
-                    yLabel: `depth down to ${maxDepth} m`,
-                    formatPoint: (cast, at) =>
-                      FORMATS[i].depth(
-                        cast,
-                        at,
-                        highlightProfiles?.[field.key]?.model?.[at]
-                      ),
-                    compareWith: modelLine(
-                      highlightId,
-                      highlightProfiles?.[field.key]
-                    ),
-                  })}
-              groups={groups[i]}
-              highlight={highlightId}
-              highlightColor="var(--foreground)"
-              onHover={setHovered}
-              onSelect={select}
-              describe={describe}
-              emptyNote={
-                failed
-                  ? "Not available"
-                  : loading
-                    ? "Loading…"
-                    : noModel && byModel
-                      ? "No model values"
-                      : "None here this year"
+  const panel = (
+    <section className="not-prose" aria-label="Profiles">
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <h3 className="mr-auto text-lg font-semibold">
+          {byModel ? "Model against measured" : "Measured against depth"}
+        </h3>
+        <ToggleGroup
+          value={url.view}
+          aria-label="What the charts show"
+          onValueChange={(v) => set({ view: v as (typeof VIEWS)[number] })}
+        >
+          <ToggleGroupItem value="depth">By depth</ToggleGroupItem>
+          <ToggleGroupItem value="model">Compare with model</ToggleGroupItem>
+        </ToggleGroup>
+        {!byModel && (
+          <span className="flex items-center gap-1.5 text-xs">
+            <span id="depth-label">Down to</span>
+            <ToggleGroup
+              value={url.depth}
+              aria-labelledby="depth-label"
+              onValueChange={(v) =>
+                set({ depth: v as (typeof DEPTHS)[number] })
               }
-            />
-          ))}
-        </div>
-        <p className="mt-2 flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
-          <span>
-            {inArea.length.toLocaleString("en-US")} of the{" "}
-            {castCount(yearCasts.length)} in {year}, coloured as on the map.
+            >
+              <ToggleGroupItem value="50">50 m</ToggleGroupItem>
+              <ToggleGroupItem value="200">200 m</ToggleGroupItem>
+              <ToggleGroupItem value="all">Deepest</ToggleGroupItem>
+            </ToggleGroup>
           </span>
-          <button
-            type="button"
-            disabled={loading || inArea.length === 0}
-            onClick={downloadCsv}
-            className="cursor-pointer underline decoration-dotted hover:text-foreground disabled:cursor-default disabled:opacity-50"
-          >
-            Download {year} as CSV
-          </button>
-        </p>
-      </section>
-    ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- downloadCsv changes only with what is listed
-    [
-      url.depth,
-      url.view,
-      byModel,
-      set,
-      maxDepth,
-      depthRange,
-      groups,
-      highlightId,
-      highlightProfiles,
-      monthAgreement,
-      yearAgreement,
-      noModel,
-      shownMonth,
-      select,
-      describe,
-      failed,
-      loading,
-      inArea,
-      yearCasts,
-      year,
-      bottles,
-    ]
+        )}
+      </div>
+      <p className="mb-2 text-xs text-muted-foreground">
+        {byModel
+          ? "One dot per bottle: the measured value across, and the model\u2019s value for the same place, depth and time up. On the line they agree; above it the model is too high."
+          : "One line per cast. Point at one to see the model\u2019s values for it, dashed."}
+      </p>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-4 xl:grid-cols-3">
+        {FIELDS.map((field, i) => (
+          <CastChart
+            key={field.key}
+            title={field.label}
+            units={field.units}
+            {...(byModel
+              ? {
+                  xRange: MODEL_RANGES[i],
+                  yRange: MODEL_RANGES[i],
+                  yLabel: "the model\u2019s value",
+                  equalLine: true,
+                  formatPoint: FORMATS[i].model,
+                  footer: (
+                    <AgreementTable
+                      rows={[
+                        {
+                          label: MONTH_NAMES[shownMonth % 12],
+                          color: "var(--pin-1)",
+                          of: monthAgreement[i],
+                        },
+                        {
+                          label: `All ${year}`,
+                          color: "var(--pin-0)",
+                          of: yearAgreement[i],
+                        },
+                      ]}
+                    />
+                  ),
+                }
+              : {
+                  xRange: field.range,
+                  yRange: depthRange,
+                  yUnit: " m",
+                  yLabel: `depth down to ${maxDepth} m`,
+                  formatPoint: (cast, at) =>
+                    FORMATS[i].depth(
+                      cast,
+                      at,
+                      highlightProfiles?.[field.key]?.model?.[at]
+                    ),
+                  compareWith: modelLine(
+                    highlightId,
+                    highlightProfiles?.[field.key]
+                  ),
+                })}
+            groups={groups[i]}
+            highlight={highlightId}
+            highlightColor="var(--foreground)"
+            onHover={setHovered}
+            onSelect={select}
+            describe={describe}
+            emptyNote={
+              failed
+                ? "Not available"
+                : loading
+                  ? "Loading…"
+                  : noModel && byModel
+                    ? "No model values"
+                    : "None here this year"
+            }
+          />
+        ))}
+      </div>
+      <p className="mt-2 flex flex-wrap justify-between gap-x-3 text-xs text-muted-foreground">
+        <span>
+          {inArea.length.toLocaleString("en-US")} of the{" "}
+          {castCount(yearCasts.length)} in {year}, coloured as on the map.
+        </span>
+        <button
+          type="button"
+          disabled={loading || inArea.length === 0}
+          onClick={downloadCsv}
+          className="cursor-pointer underline decoration-dotted hover:text-foreground disabled:cursor-default disabled:opacity-50"
+        >
+          Download {year} as CSV
+        </button>
+      </p>
+    </section>
   )
 
   const camera = url.camera ?? DEFAULT_CAMERA
@@ -574,15 +528,11 @@ export default function ObservationsExplorer({
   return (
     <>
       {failed && (
-        <p
-          role="alert"
-          data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
-        >
+        <DataNotice className="md:mx-0 md:mt-0">
           {castsError
             ? "The list of casts could not be loaded, so the map shows none."
             : `The bottle data for ${year} could not be loaded. Other years may still work.`}
-        </p>
+        </DataNotice>
       )}
       <ExplorerLayout
         className={PIN_COLOR_VARS}
