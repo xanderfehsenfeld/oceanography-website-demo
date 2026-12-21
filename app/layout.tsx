@@ -50,7 +50,7 @@ export default async function RootLayout({
       <body className={`${inter.variable} font-regular`}>
         <Providers>
           <Navbar />
-          <main className="h-auto px-5 sm:px-8">{children}</main>
+          <main className="h-auto px-5 sm:px-8 md:has-[[data-map-frame]]:px-0">{children}</main>
           <Footer />
         </Providers>
       </body>

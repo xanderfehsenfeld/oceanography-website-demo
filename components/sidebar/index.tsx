@@ -18,7 +18,7 @@ import { PageMenu } from "@/components/sidebar/pagemenu"
 export function Sidebar() {
   return (
     <aside
-      className="sticky top-16 hidden h-screen min-w-[230px] flex-1 flex-col overflow-y-auto md:flex"
+      className="sticky top-16 hidden h-screen min-w-[230px] flex-1 flex-col overflow-y-auto md:flex md:group-has-[[data-map-frame]]/page:h-[calc(100vh-4rem)] md:group-has-[[data-map-frame]]/page:max-w-[254px] md:group-has-[[data-map-frame]]/page:flex-none md:group-has-[[data-map-frame]]/page:pt-5 md:group-has-[[data-map-frame]]/page:pr-2 md:group-has-[[data-map-frame]]/page:pl-6"
       aria-label="Page navigation"
     >
       <ScrollArea>

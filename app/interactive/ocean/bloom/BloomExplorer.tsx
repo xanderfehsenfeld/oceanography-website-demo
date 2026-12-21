@@ -25,10 +25,12 @@ import type { LandPanel } from "@/components/map/deck/land/land-overlay";
 
 
 
-import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout";
+import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout";
 import MapLegend from "../_shared/MapLegend";
+import { useStartCamera } from "../_shared/useStartCamera";
 import PinList from "../_shared/PinList";
 import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins";
+import { placeRegions } from "../_shared/regionPlaces";
 import TimeDock from "../_shared/TimeDock";
 import { useMonthClock } from "../_shared/useMonthClock";
 import { useOcean } from "../_shared/useOcean";
@@ -54,8 +56,8 @@ const URL_STATE = {
 // 2019: an early year inside the Salish Sea and a late one on the inner
 // shelf, so the first map shows that the dates differ from place to place
 const DEFAULT_YEAR = 2019
-// The shelf and the Salish Sea across a wide map
-const DEFAULT_CAMERA = [47.7, -124.1, 7]
+/** Where the map opens on a phone */
+const NARROW_CAMERA = [47.7, -124.1, 7]
 /**
  * The region whose median start is the line in the time strip and the chart
  * under the map: inside the Salish Sea, where the rule for a start is
@@ -91,7 +93,13 @@ function shortTrend(t: BloomTrend): string {
 
 const daysWord = (n: number) => `${n} day${n === 1 ? "" : "s"}`
 
-export default function BloomExplorer({ children }: { children: ReactNode }) {
+export default function BloomExplorer({
+  children,
+  about,
+}: {
+  children: ReactNode
+  about: PageAbout
+}) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
 
@@ -400,51 +408,47 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
     }
   }, [hover, shownBytes, hoverStart, hoverDiff, hoverUsual, shownYear])
 
-  // On the map's land when it has room for them, at these places in the
-  // panel beside the map when it has not
-  const [regionsHome, setRegionsHome] = useState<HTMLElement | null>(null)
-  const regionSummary = useMemo(
+  const mapRegions = useMemo(
+    () =>
+      placeRegions(regions, (id) => {
+        const day = stats?.regions[id]?.median[shownIndex]
+        if (day === undefined) return null
+        return {
+          value:
+            day === null ? "no start" : formatDayOfYear(day, shownYear, true),
+        }
+      }),
+    [regions, stats, shownIndex, shownYear]
+  )
+
+  // On the map, or on a phone in the panel under it
+  const [trendsHome, setTrendsHome] = useState<HTMLElement | null>(null)
+  const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
+  // The trends are through all the years, so nothing here changes with the
+  // year shown: that is in the labels on the map
+  const trends = useMemo(
     () => (
       <div>
-        <h3 className="text-lg font-semibold in-data-[placement=land]:text-xs">
-          When the bloom started in {shownYear}
+        <h3 className="text-lg font-semibold in-data-[land-panel]:text-xs">
+          Is the bloom getting earlier?
         </h3>
         {stats && regions ? (
           <table
-            className="mt-2 w-full text-sm in-data-[placement=land]:mt-1 in-data-[placement=land]:text-xs"
-            data-testid="region-summary"
+            className="mt-2 w-full text-sm in-data-[land-panel]:mt-1 in-data-[land-panel]:text-xs"
+            data-testid="region-trends"
           >
-            <thead>
-              <tr className="border-b text-left text-xs text-[#666666] dark:text-[#9c9c9c]">
-                <th scope="col" className="py-1 pr-2 font-normal">
-                  Region
-                </th>
-                <th scope="col" className="py-1 pr-2 font-normal">
-                  {shownYear}
-                </th>
-                <th scope="col" className="py-1 font-normal">
-                  Trend per decade
-                </th>
-              </tr>
-            </thead>
             <tbody>
               {regions.map((r) => {
                 const s = stats.regions[r.id]
                 if (!s) return null
-                const day = s.median[shownIndex]
                 return (
                   <tr key={r.id} className="border-b last:border-0">
                     <th scope="row" className="py-1 pr-2 text-left font-normal">
                       {r.label}
                     </th>
-                    <td className="py-1 pr-2 whitespace-nowrap tabular-nums">
-                      {day !== null && day !== undefined ? (
-                        <strong>{formatDayOfYear(day, shownYear, true)}</strong>
-                      ) : (
-                        "no start"
-                      )}
+                    <td className="py-1 text-right tabular-nums">
+                      {shortTrend(s.trend)}
                     </td>
-                    <td className="py-1 tabular-nums">{shortTrend(s.trend)}</td>
                   </tr>
                 )
               })}
@@ -452,74 +456,25 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
           </table>
         ) : (
           <p className="mt-2 text-sm">
-            {missing ? "No regional data." : "Loading regional dates…"}
+            {missing ? "No regional data." : "Loading regional trends…"}
           </p>
         )}
-        <p className="mt-1 text-xs text-[#666666] in-data-[placement=land]:hidden dark:text-[#9c9c9c]">
-          The median start of each region&rsquo;s grid cells in the model, and
-          the straight-line trend through the years with its 95% confidence
-          interval. A trend smaller than its ± cannot be told apart from no
-          trend.
+        <p className="mt-1 text-xs opacity-80">
+          Change per decade, with its 95% uncertainty. One smaller than its ±
+          cannot be told apart from no change.
         </p>
       </div>
     ),
-    // the panel's own list: what any part of it shows
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      regionStats,
-      stats,
-      shownIndex,
-      shownYear,
-      region,
-      regions,
-      missing,
-      manifest,
-      pins,
-      hasPins,
-      pinValues,
-      pinsLoading,
-      pinError,
-      blocksError,
-      surfaceError,
-      blocks,
-      surface,
-      grid,
-      shownBytes,
-      noBloom,
-      units,
-      remove,
-    ]
+    [stats, regions, missing]
   )
 
-  const panel = useMemo(() => {
+  const pinCharts = useMemo(() => {
+    if (!hasPins || !manifest) return null
     const seriesStart = surface ? Date.parse(`${surface.start}T00:00:00Z`) : 0
-
     return (
-      <section className="not-prose space-y-4" aria-label="Investigate">
-        <div ref={setRegionsHome} />
-
-        {regionStats && (
-          <div>
-            <p className="mt-1 text-sm" data-testid="trend-summary">
-              <strong>Is it getting earlier in {region?.label}?</strong>{" "}
-              {describeTrend(regionStats.trend)}
-            </p>
-          </div>
-        )}
-
-        {manifest && (
-          <p className="text-sm" data-testid="definition">
-            <strong>What &ldquo;starts&rdquo; means here:</strong>{" "}
-            {describeDefinition(manifest.definition)}.
-          </p>
-        )}
-
-        <ModelNote />
-
-        <PinList pins={pins} onRemove={remove} />
-        {hasPins && manifest && (
           <div className="space-y-3">
-            <p className="text-sm font-medium">
+            <PinList pins={pins} onRemove={remove} />
+            <p className="text-sm font-medium in-data-[land-panel]:text-xs">
               Daily surface phytoplankton at the pins in {shownYear}, {units}
               {pinsLoading && " (loading…)"}
             </p>
@@ -557,7 +512,7 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
                     />
                   )
                 })}
-                <p className="text-xs text-[#666666] dark:text-[#9c9c9c]">
+                <p className="text-xs text-[#666666] in-data-[land-panel]:hidden dark:text-[#9c9c9c]">
                   Each curve is the average over a block of{" "}
                   {manifest.blocks.blockSize} × {manifest.blocks.blockSize}{" "}
                   model cells around the pin (about 4 km across in Puget Sound,
@@ -571,8 +526,6 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
               </>
             )}
           </div>
-        )}
-      </section>
     )
   }, [
     regionStats,
@@ -596,17 +549,43 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
     remove,
   ])
 
+  const panel = useMemo(
+    () => (
+      <section className="not-prose space-y-4" aria-label="Investigate">
+        <div ref={setTrendsHome} />
+        {!hasPins && <PinList pins={[]} onRemove={remove} />}
+        <div ref={setChartHome} />
+      </section>
+    ),
+    [hasPins, remove]
+  )
+
   const landPanels = useMemo<LandPanel[]>(
     () => [
+      ...(pinCharts
+        ? [
+            {
+              id: "pinChart",
+              title: "Pins",
+              priority: 2,
+              content: pinCharts,
+              home: chartHome,
+              size: { width: 300, height: 320 },
+              narrow: 246,
+            },
+          ]
+        : []),
       {
-        id: "regionSummary",
-        content: regionSummary,
-        home: regionsHome,
-        size: { width: 290, height: 200 },
-        narrow: 236,
+        id: "trends",
+        title: "Trends",
+        priority: 5,
+        content: trends,
+        home: trendsHome,
+        size: { width: 300, height: 220 },
+        narrow: 246,
       },
     ],
-    [regionSummary, regionsHome]
+    [pinCharts, chartHome, trends, trendsHome]
   )
 
   const mapPins = useMemo(
@@ -621,7 +600,7 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
     [pins, isDark]
   )
 
-  const camera = url.camera ?? DEFAULT_CAMERA
+  const camera = useStartCamera(ready, url.camera, NARROW_CAMERA)
 
   return (
     <>
@@ -629,7 +608,7 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
         <p
           role="alert"
           data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
+          className="not-prose mb-2 rounded border border-amber-600/50 md:mx-2 md:mt-2 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
         >
           {missing ? (
             <>
@@ -648,15 +627,15 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
         </p>
       )}
       <ExplorerLayout
+        about={about}
         className={PIN_COLOR_VARS}
         panel={panel}
         map={
-          // The camera in the link is only read when the map is created
-          ready ? (
+          camera ? (
             <ClientFieldMap
-              initialLat={camera[0]}
-              initialLong={camera[1]}
-              zoom={camera[2]}
+              initialLat={camera.initial[0]}
+              initialLong={camera.initial[1]}
+              zoom={camera.initial[2]}
               heightClassName={EXPLORER_MAP_HEIGHT}
               grid={grid}
               values={hold(field)}
@@ -674,12 +653,8 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
                 add(at.lat, at.lng)
                 if (grid) setHover({ ...at, cell: cellAt(at) })
               }}
-              onCameraChange={({ lat, lng, zoom }) => {
-                const moved = [lat, lng, zoom].some(
-                  (v, i) => Math.abs(v - DEFAULT_CAMERA[i]) > 1e-3
-                )
-                record({ camera: moved ? [lat, lng, zoom] : null })
-              }}
+              onCameraChange={(at) => record({ camera: camera.toLink(at) })}
+              regions={mapRegions}
               legend={legend}
               landPanels={landPanels}
               readout={readout}
@@ -691,6 +666,20 @@ export default function BloomExplorer({ children }: { children: ReactNode }) {
         }
       >
         {children}
+        <h4>In this model run</h4>
+        {regionStats && (
+          <p data-testid="trend-summary">
+            <strong>Is it getting earlier in {region?.label}?</strong>{" "}
+            {describeTrend(regionStats.trend)}
+          </p>
+        )}
+        {manifest && (
+          <p data-testid="definition">
+            <strong>What &ldquo;starts&rdquo; means here:</strong>{" "}
+            {describeDefinition(manifest.definition)}.
+          </p>
+        )}
+        <ModelNote />
       </ExplorerLayout>
     </>
   )

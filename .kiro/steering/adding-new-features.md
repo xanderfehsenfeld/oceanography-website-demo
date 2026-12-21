@@ -50,14 +50,18 @@ A feature of a new kind gets its own `"use client"` component. `_tracks/DrifterT
 
 #### The map comes first
 
-**On any page with a map, the map is the page.** It is as tall as the first screen allows and takes the left half of the content; everything else is there to serve it. Rules, decided 2026-12-20 after the first explorers shipped with more panel than map:
+**On any page with a map, the map is the page.** It fills the window under the top bar and beside the menu; everything else lies on it or slides over it. (The owner first tried a full-width map with the text under it, then the text to its right, and on 2026-12-20 chose this.) Rules:
 
-- Lay the page out with `ExplorerLayout` (`app/interactive/ocean/_shared/ExplorerLayout.tsx`): the map on the left, and to its right the charts and tables (`panel`) followed by the explanation (`children`); they stack under the map on narrow screens. (The owner tried the map across the full width with the text under it, and on 2026-12-21 chose the text to the right instead.) A page whose map comes with a wide plot of its own passes `stacked` (cross-sections). Give the map `heightClassName={EXPLORER_MAP_HEIGHT}` so it fills what is left of the window under the title.
+- The page is `ExplorerPage` (`app/interactive/ocean/_shared/ExplorerPage.tsx`: the header, seen on phones only) around the explorer, which lays itself out with `ExplorerLayout` and `about={{ title, summary }}` from the page: the summary is the About card on the map, `children` the text in the drawer. `panel` holds the panels' `home` elements, used under the map on a phone. Without `about` the layout is the older map-beside-text one; do not use it for new pages.
+- Charts and tables are `landPanels` with a `title`, a `priority` and a `size` 300 px wide (see "Land panels" in `deckgl-and-map-patterns.md`). Their size must not depend on the time shown.
+- A value for a region goes at the region, not in a table: `regions={placeRegions(...)}` (`_shared/regionPlaces.ts`).
+- The opening camera and the one kept in the link come from `useStartCamera` (`_shared/useStartCamera.ts`), which is closer where the map fills the window.
+- A plot too wide for a card (cross-sections) shares the frame with the map: a flex column in the `map` slot.
 - The panel docked to the bottom of the map is **one row**: `TimeDock` (`_shared/TimeDock.tsx`) for anything with time (step back, play/pause, step forward, the time, the strip to drag). No headings, sentences, status prose or hover read-outs in it.
 - What the map shows (variable, threshold, anomaly or value) is chosen in the legend card at the top left (`_shared/MapLegend.tsx`), as a compact `ToggleGroup` next to the colour bar it changes.
 - What is under the pointer is shown beside the pointer (`readout` on `FieldMap` / `CurrentsMap`, or `MapReadout`), and nothing is shown over land.
 - **One time graph per page that doubles as a time control**: the strip in the dock. Do not add a chart below that repeats the strip's series. A chart below the map must show something the strip cannot (a matrix of months by years, a series at the reader's pins).
-- Prefer a small table of all regions for the time on the map over a region selector plus a chart. Add a selector only when the page has no point without it.
+- Show every region's value at once, as labels on the map, rather than a region selector plus a chart. Add a selector only when the page has no point without it.
 - Anything with a play button **plays when the page opens**, unless the link names a time or the reader prefers reduced motion (`useMonthClock`'s `autoplay`, `_shared/useReducedMotion.ts`). Playback moves a fractional playhead every animation frame and blends between steps (`valuesNext` + `blend`); it never steps on a timer.
 - Values that belong to the sea floor (bottom oxygen) are drawn on it: `surface="sea-floor"` on `FieldMap`.
 - Pass a field's typed arrays between components held: `values={hold(field)}` (`lib/ocean/held.ts`). A bare typed array as a prop costs React's development build about 250 ms every time it changes.
@@ -65,10 +69,12 @@ A feature of a new kind gets its own `"use client"` component. `_tracks/DrifterT
 
 ```tsx
 <ExplorerLayout
-  panel={panel /* tables, pin charts */}
+  about={about /* title and summary, from page.tsx */}
+  panel={panel /* under the map on a phone */}
   map={
     <ClientFieldMap
       heightClassName={EXPLORER_MAP_HEIGHT}
+      landPanels={landPanels /* pin chart, extra charts */}
       legend={legend /* MapLegend: colour bar + the toggle that changes it */}
       readout={readout /* beside the pointer */}
       controls={
@@ -92,14 +98,19 @@ A feature of a new kind gets its own `"use client"` component. `_tracks/DrifterT
 
 ```tsx
 // page.tsx — no "use client"
+import ExplorerPage from "@/app/interactive/ocean/_shared/ExplorerPage"
+
 import FeatureName from "./FeatureName"
+import { searchMeta } from "./search-meta"
 
 export default function Page() {
   return (
-    <FeatureName>
-      <h3>About this visualization</h3>
-      <p>Description of the dataset and what it shows.</p>
-    </FeatureName>
+    <ExplorerPage paths={["ocean", "featurename"]} meta={searchMeta}>
+      <FeatureName about={{ title: "...", summary: "Two or three sentences." }}>
+        <h3>About this visualization</h3>
+        <p>Description of the dataset and what it shows.</p>
+      </FeatureName>
+    </ExplorerPage>
   )
 }
 ```
