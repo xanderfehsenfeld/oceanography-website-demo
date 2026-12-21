@@ -358,7 +358,7 @@ export function MapReadout({
     <div
       role="status"
       data-testid="readout"
-      className="map-surface pointer-events-none absolute z-10 max-w-60 rounded border px-2 py-1 text-xs leading-snug tabular-nums shadow"
+      className="map-surface pointer-events-none absolute z-10 w-max max-w-60 rounded border px-2 py-1 text-xs leading-snug tabular-nums shadow"
       style={{
         left: x,
         top: y,
