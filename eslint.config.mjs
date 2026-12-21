@@ -33,6 +33,11 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    // React Compiler skips a whole component that suppresses one of its rules
+    files: ["**/*.{ts,tsx,js,jsx}"],
+    rules: { "react-hooks/rule-suppression": "error" },
+  },
+  {
     ignores: [".next/", "next-env.d.ts"],
   },
   ...storybook.configs["flat/recommended"]

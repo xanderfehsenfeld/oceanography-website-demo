@@ -40,8 +40,8 @@ const BACKEND_URL = (
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Memoizes components and hooks, so the code needs no useMemo/useCallback
-  // for speed. It skips a component that suppresses a react-hooks lint rule.
+  // Memoizes callbacks and JSX. Derived data still needs useMemo: see
+  // .kiro/steering/typescript-and-component-patterns.md
   reactCompiler: true,
 
   async rewrites() {
