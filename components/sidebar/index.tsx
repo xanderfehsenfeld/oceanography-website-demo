@@ -17,12 +17,17 @@ import { PageMenu } from "@/components/sidebar/pagemenu"
 
 export function Sidebar() {
   return (
+    // The same place and width on every page, so that the menu stands still
+    // when the page beside it changes. Beside a map that fills the window it
+    // makes up for the margin (`px-8`) that the page then lacks.
     <aside
-      className="sticky top-16 hidden h-screen min-w-[230px] flex-1 flex-col overflow-y-auto md:flex md:group-has-[[data-map-frame]]/page:h-[calc(100vh-4rem)] md:group-has-[[data-map-frame]]/page:max-w-[254px] md:group-has-[[data-map-frame]]/page:flex-none md:group-has-[[data-map-frame]]/page:pt-5 md:group-has-[[data-map-frame]]/page:pr-2 md:group-has-[[data-map-frame]]/page:pl-6"
+      className="sticky top-16 hidden h-[calc(100vh-4rem)] w-[230px] flex-none flex-col md:flex md:group-has-[[data-map-frame]]/page:w-[262px] md:group-has-[[data-map-frame]]/page:pl-8"
       aria-label="Page navigation"
     >
-      <ScrollArea>
-        <PageMenu />
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="pt-5">
+          <PageMenu />
+        </div>
       </ScrollArea>
     </aside>
   )
