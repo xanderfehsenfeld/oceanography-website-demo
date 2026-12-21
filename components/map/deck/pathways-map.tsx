@@ -52,6 +52,8 @@ const MOVE_THRESHOLD_PX = 4
 const REPORT_INTERVAL_MS = 100
 
 export interface PathwaysSelection {
+  /** The drifters followed, nearest first; the same array until they change */
+  drifterIds: number[]
   /** Number of drifters near the cursor at the start time (after the MAX_TRAILS cap) */
   count: number
   /** Number of drifters inside the ring, before the cap */
@@ -230,6 +232,7 @@ export default function PathwaysMap({
     onSelectionChange?.(
       origin
         ? {
+            drifterIds: hitIds,
             count: trails.length,
             total: totalHits,
             radiusMiles: origin.radiusMeters / 1609.344,
@@ -241,6 +244,7 @@ export default function PathwaysMap({
     )
   }, [
     origin,
+    hitIds,
     trails.length,
     totalHits,
     reachMiles,

@@ -19,6 +19,7 @@ import {
   formatDuration,
   hoursPerFrame as getHoursPerFrame,
 } from "./forecastTime"
+import PathSummaryCard from "./PathSummaryCard"
 
 // deck.gl needs WebGL, so the map only renders in the browser
 const PathwaysMap = dynamic(
@@ -211,12 +212,10 @@ export default function DrifterPathways({
               // at, and the box must not move about the land with it
               content: (
                 <div
-                  className="min-h-28 w-44 text-[11px] leading-snug in-data-filling:in-data-[placement=land]:min-h-20 in-data-filling:in-data-[placement=land]:w-full"
+                  className="min-h-28 w-44 text-xs leading-snug in-data-filling:in-data-[placement=land]:min-h-20 in-data-filling:in-data-[placement=land]:w-full"
                   data-testid="pathways-status"
                 >
-                  <p className="mb-1 text-[12px] font-semibold">
-                    Drifter Pathways
-                  </p>
+                  <p className="mb-1 font-semibold">Drifter Pathways</p>
                   {isLoading ? (
                     <p>Loading drifter tracks…</p>
                   ) : (
@@ -228,6 +227,21 @@ export default function DrifterPathways({
                   )}
                   {!isLoading && <DriftLegend durationHours={durationHours} />}
                 </div>
+              ),
+            },
+            {
+              id: "path-summary",
+              title: "Path summary",
+              // About what is under the pointer, as the status is
+              priority: 1,
+              content: (
+                <PathSummaryCard
+                  tracks={tracks}
+                  drifterIds={selection?.drifterIds}
+                  startFrame={startFrame}
+                  endFrame={endFrame}
+                  hoursPerFrame={hoursPerFrame}
+                />
               ),
             },
           ]}

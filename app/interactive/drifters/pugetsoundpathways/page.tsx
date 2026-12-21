@@ -53,6 +53,16 @@ export default async function Pages() {
           far into the drift the animation has reached.
         </p>
 
+        <p>
+          The <strong>Where they go</strong> box puts the paths into words: the
+          named waters where the drifters begin, the ones most of them pass
+          through and about how long that takes, and where they end up, with how
+          many go to each place when they part ways. It closes with their
+          average speed over the whole drift. Waters that only a few drifters
+          reach are left out, and the edges between named waters are
+          approximate.
+        </p>
+
         <h4>Choosing the drift start and end</h4>
 
         <p>
