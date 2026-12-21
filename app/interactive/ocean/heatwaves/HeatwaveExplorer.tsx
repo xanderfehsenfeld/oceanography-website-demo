@@ -22,7 +22,6 @@ import TimelineStrip from "@/components/charts/timeline-strip";
 import ClientFieldMap from "@/components/map/client-field-map";
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view";
 import type { LandPanel } from "@/components/map/deck/land/land-overlay";
-import { fillingCamera, isWideWindow } from "@/components/map/deck/land/map-frame";
 
 
 
@@ -30,10 +29,12 @@ import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/
 import MapLegend from "../_shared/MapLegend";
 import PinList from "../_shared/PinList";
 import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins";
+import { placeRegions } from "../_shared/regionPlaces";
 import TimeDock from "../_shared/TimeDock";
 import { useMonthClock } from "../_shared/useMonthClock";
 import { monthLabel, signed, useOcean } from "../_shared/useOcean";
 import { useReducedMotion } from "../_shared/useReducedMotion";
+import { useStartCamera } from "../_shared/useStartCamera";
 import { useYearFiles } from "../_shared/useYearFiles";
 import { monthIndex, monthKey } from "../hypoxia/months";
 
@@ -53,8 +54,8 @@ const URL_STATE = {
 // February 2015: the Blob at its peak
 const DEFAULT_MONTH = "2015-02"
 // The open ocean, the shelf and the Salish Sea across a wide map
-const defaultCamera = () =>
-  isWideWindow() ? fillingCamera() : [47.6, -124.9, 7]
+/** Where the map opens on a phone */
+const NARROW_CAMERA = [47.6, -124.9, 7]
 const ANOMALY_RANGE: [number, number] = [-3, 3]
 const TEMPERATURE_RANGE: [number, number] = [4, 20]
 /** Playback: how long each month takes. Frames in between are blends. */
@@ -65,55 +66,6 @@ const FIELD_CACHE = 6
 /** The region whose average anomaly is the line in the time strip */
 const STRIP_REGION = "all"
 const STRIP_REGION_NAME = "whole map"
-
-/**
- * The other regions, as they are named on the map and where; where there is
- * no room for all of them, the first are kept. `outline` for those that are
- * all the water in their box: the open ocean and the shelf are only the part
- * of theirs that is deep or shallow enough, so the box would mislead.
- */
-const REGION_PLACES: {
-  id: string
-  label: string
-  lat: number
-  lng: number
-  align?: "right"
-  outline?: boolean
-}[] = [
-  { id: "offshore", label: "Open ocean", lat: 47.0, lng: -126.2 },
-  // The narrow waters are named on the land beside them: a label on the
-  // water would hide it
-  {
-    id: "pugetsound",
-    label: "Puget Sound",
-    lat: 47.55,
-    lng: -122.17,
-    align: "right",
-    outline: true,
-  },
-  {
-    id: "georgia",
-    label: "Strait of Georgia",
-    lat: 49.12,
-    lng: -124.44,
-    outline: true,
-  },
-  {
-    id: "juandefuca",
-    label: "Strait of Juan de Fuca",
-    lat: 47.93,
-    lng: -123.6,
-    outline: true,
-  },
-  { id: "shelf", label: "Shelf", lat: 47.2, lng: -124.72 },
-  {
-    id: "columbia",
-    label: "Columbia plume",
-    lat: 46.3,
-    lng: -124.3,
-    outline: true,
-  },
-]
 
 const fmtAnomaly = (v: number) => `${signed(v)} °C`
 const fmtTemp = (v: number) => `${v.toFixed(1)} °C`
@@ -640,15 +592,11 @@ export default function HeatwaveExplorer({
 
   const mapRegions = useMemo(
     () =>
-      REGION_PLACES.flatMap(({ outline, ...place }) => {
-        const value = regionSeries?.[place.id]?.[view][shownMonth]
-        if (value === undefined || value === null) return []
+      placeRegions(grid?.regions, (id) => {
+        const value = regionSeries?.[id]?.[view][shownMonth] ?? null
+        if (value === null) return null
         return {
-          ...place,
           value: view === "anomaly" ? fmtAnomaly(value) : fmtTemp(value),
-          box: outline
-            ? grid?.regions.find((r) => r.id === place.id)?.box
-            : null,
         }
       }),
     [regionSeries, grid, view, shownMonth]
@@ -666,13 +614,7 @@ export default function HeatwaveExplorer({
     [pins, isDark]
   )
 
-  // The camera in the link is only read when the map is created
-  const cameras = useMemo(() => {
-    if (!ready) return null
-    const home = defaultCamera()
-    return { home, initial: url.camera ?? home }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready])
+  const camera = useStartCamera(ready, url.camera, NARROW_CAMERA)
 
   return (
     <>
@@ -701,11 +643,11 @@ export default function HeatwaveExplorer({
         panel={panel}
         about={about}
         map={
-          cameras ? (
+          camera ? (
             <ClientFieldMap
-              initialLat={cameras.initial[0]}
-              initialLong={cameras.initial[1]}
-              zoom={cameras.initial[2]}
+              initialLat={camera.initial[0]}
+              initialLong={camera.initial[1]}
+              zoom={camera.initial[2]}
               heightClassName={EXPLORER_MAP_HEIGHT}
               grid={grid}
               values={hold(field)}
@@ -723,12 +665,7 @@ export default function HeatwaveExplorer({
                 if (pin) setFocus(pin.id)
                 if (grid) setHover({ ...at, cell: cellAt(at) })
               }}
-              onCameraChange={({ lat, lng, zoom }) => {
-                const moved = [lat, lng, zoom].some(
-                  (v, i) => Math.abs(v - cameras.home[i]) > 1e-3
-                )
-                record({ camera: moved ? [lat, lng, zoom] : null })
-              }}
+              onCameraChange={(at) => record({ camera: camera.toLink(at) })}
               regions={mapRegions}
               legend={legend}
               landPanels={landPanels}

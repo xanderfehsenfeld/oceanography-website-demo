@@ -20,7 +20,10 @@ export const MapFrameContext = createContext<{
 const WIDE = "(min-width: 768px)"
 
 /** Whether the window is wide enough for a map that fills it */
-export const isWideWindow = () => window.matchMedia(WIDE).matches
+export const isWideWindow = () =>
+  typeof window === "undefined" ||
+  !window.matchMedia ||
+  window.matchMedia(WIDE).matches
 
 /**
  * The camera a map of the whole model area opens with when it fills the
@@ -29,14 +32,15 @@ export const isWideWindow = () => window.matchMedia(WIDE).matches
  * east stay at the margins.
  */
 export const fillingCamera = () => {
-  const zoom = 7.6 + 0.72 * Math.log2(window.innerWidth / 1440)
+  const width = typeof window === "undefined" ? 1440 : window.innerWidth
+  const zoom = 7.6 + 0.72 * Math.log2(width / 1440)
   return [47.7, -123.3, Math.round(Math.min(8.3, Math.max(7, zoom)) * 20) / 20]
 }
 
 const subscribe = (listener: () => void) => {
-  const query = window.matchMedia(WIDE)
-  query.addEventListener("change", listener)
-  return () => query.removeEventListener("change", listener)
+  const query = window.matchMedia?.(WIDE)
+  query?.addEventListener("change", listener)
+  return () => query?.removeEventListener("change", listener)
 }
 
 /** `isWideWindow`, kept up to date. The server takes the window for wide. */

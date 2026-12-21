@@ -1,8 +1,8 @@
 import Link from "next/link"
 
 import { toMetadata } from "@/lib/search/metadata"
-import { ArticleBreadcrumb } from "@/components/article/breadcrumb"
 import { Pagination } from "@/components/article/pagination"
+import ExplorerPage from "@/app/interactive/ocean/_shared/ExplorerPage"
 
 import HeatwaveExplorer from "./HeatwaveExplorer"
 import { searchMeta } from "./search-meta"
@@ -12,20 +12,7 @@ export const metadata = toMetadata(searchMeta, "/interactive/ocean/heatwaves")
 
 export default async function Pages() {
   return (
-    <section className="min-w-0 flex-3">
-      {/* On a phone, above the map. Elsewhere the map fills the window and
-          carries the title itself (its About card and the text's drawer). */}
-      <div className="md:hidden">
-        <ArticleBreadcrumb
-          paths={["ocean", "heatwaves"]}
-          prefix={"/interactive"}
-        />
-      </div>
-      <h1 className="text-3xl font-semibold md:sr-only">
-        {searchMeta.heading ?? searchMeta.title}
-      </h1>
-      <p className="mt-4 mb-6 text-sm md:hidden">{searchMeta.description}</p>
-
+    <ExplorerPage paths={["ocean", "heatwaves"]} meta={searchMeta}>
       <HeatwaveExplorer
         about={{
           title: "Marine heatwaves",
@@ -67,11 +54,11 @@ export default async function Pages() {
         <p>
           The labels on the map give the average of six areas for the month
           shown: the open ocean (deeper than 1000 m), the Washington and Oregon
-          shelf (10 to 200 m deep), the Columbia River plume, the Strait of
-          Juan de Fuca, Puget Sound and the Strait of Georgia. The average of
-          the whole map is under the month. The areas are simple boxes, dashed
-          on the map where all the water in them counts, so they are
-          approximate. Zoom in if there is no room for them all.
+          shelf (10 to 200 m deep), the Columbia River plume, the Strait of Juan
+          de Fuca, Puget Sound and the Strait of Georgia. The average of the
+          whole map is under the month. The areas are simple boxes, dashed on
+          the map where all the water in them counts, so they are approximate.
+          Zoom in if there is no room for them all.
         </p>
 
         <p>
@@ -119,6 +106,6 @@ export default async function Pages() {
         </p>
         <Pagination pathname={"ocean/heatwaves"} prefix="interactive" />
       </HeatwaveExplorer>
-    </section>
+    </ExplorerPage>
   )
 }

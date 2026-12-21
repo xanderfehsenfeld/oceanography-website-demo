@@ -92,7 +92,7 @@ const HOME_GAP_PX = 8
  */
 const LAND_BUDGET = 0.55
 /** Width of the panels there, px, so that their column has two straight sides */
-const CARD_WIDTH = 300
+export const CARD_WIDTH = 300
 
 interface Size {
   width: number

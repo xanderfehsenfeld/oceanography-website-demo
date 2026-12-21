@@ -39,8 +39,9 @@ import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientCurrentsMap from "@/components/map/client-currents-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 
-import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout"
+import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
+import { useStartCamera } from "../_shared/useStartCamera"
 import TimeDock from "../_shared/TimeDock"
 import { useMonthClock } from "../_shared/useMonthClock"
 import { monthLabel, useOcean } from "../_shared/useOcean"
@@ -64,8 +65,8 @@ const URL_STATE = {
 // A summer month: the southward shelf current, the Columbia plume carried
 // south-west and the outflow from the Strait of Juan de Fuca are all there
 const DEFAULT_MONTH = "2021-07"
-// The shelf from the Columbia to Vancouver Island across a wide map
-const DEFAULT_CAMERA = [47.4, -124.6, 7.4]
+/** Where the map opens on a phone */
+const NARROW_CAMERA = [47.4, -124.6, 7.4]
 /** m/s; 99% of monthly-mean surface speeds are below 0.52 */
 const SPEED_RANGE: [number, number] = [0, 0.5]
 /** Playback: how long each month takes. Frames in between are blends. */
@@ -103,7 +104,13 @@ function cached<K, V>(cache: Map<K, V>, key: K, make: () => V): V {
   return value
 }
 
-export default function CurrentsExplorer({ children }: { children: ReactNode }) {
+export default function CurrentsExplorer({
+  children,
+  about,
+}: {
+  children: ReactNode
+  about: PageAbout
+}) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
   // Fixed arrows instead of moving lines, and no playing on arrival
@@ -446,7 +453,7 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
       typeof window !== "undefined" &&
       window.matchMedia("(pointer: coarse)").matches
   )
-  const camera = url.camera ?? DEFAULT_CAMERA
+  const camera = useStartCamera(ready, url.camera, NARROW_CAMERA)
 
   return (
     <>
@@ -454,7 +461,7 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
         <p
           role="alert"
           data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
+          className="not-prose mb-2 rounded border border-amber-600/50 md:mx-2 md:mt-2 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
         >
           {missing ? (
             <>
@@ -474,13 +481,13 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
         </p>
       )}
       <ExplorerLayout
+        about={about}
         map={
-          // The camera in the link is only read when the map is created
-          ready ? (
+          camera ? (
             <ClientCurrentsMap
-              initialLat={camera[0]}
-              initialLong={camera[1]}
-              zoom={camera[2]}
+              initialLat={camera.initial[0]}
+              initialLong={camera.initial[1]}
+              zoom={camera.initial[2]}
               heightClassName={EXPLORER_MAP_HEIGHT}
               grid={grid}
               frame={hold(frame)}
@@ -492,12 +499,7 @@ export default function CurrentsExplorer({ children }: { children: ReactNode }) 
               arrows={arrows}
               sparse={sparse}
               onHover={setHover}
-              onCameraChange={({ lat, lng, zoom }) => {
-                const moved = [lat, lng, zoom].some(
-                  (v, i) => Math.abs(v - DEFAULT_CAMERA[i]) > 1e-3
-                )
-                record({ camera: moved ? [lat, lng, zoom] : null })
-              }}
+              onCameraChange={(at) => record({ camera: camera.toLink(at) })}
               legend={legend}
               readout={readout}
               controls={controls}

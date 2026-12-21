@@ -33,10 +33,12 @@ import ClientFieldMap from "@/components/map/client-field-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 
-import ExplorerLayout, { EXPLORER_MAP_HEIGHT } from "../_shared/ExplorerLayout"
+import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
+import { useStartCamera } from "../_shared/useStartCamera"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, PIN_COLORS, usePins } from "../_shared/pins"
+import { placeRegions } from "../_shared/regionPlaces"
 import TimeDock from "../_shared/TimeDock"
 import { useMonthClock } from "../_shared/useMonthClock"
 import { monthLabel, useOcean } from "../_shared/useOcean"
@@ -60,8 +62,8 @@ const URL_STATE = {
 // August 2021: the summer of the heat dome, and the widest low-oxygen area
 // in Hood Canal in this record
 const DEFAULT_MONTH = "2021-08"
-// The shelf and the Salish Sea across a wide map
-const DEFAULT_CAMERA = [47.6, -124.9, 7]
+/** Where the map opens on a phone */
+const NARROW_CAMERA = [47.6, -124.9, 7]
 const OXYGEN_RANGE: [number, number] = [0, 10]
 /** Playback: how long each month takes. Frames in between are blends. */
 const MONTH_MS = 600
@@ -74,7 +76,13 @@ const STRIP_REGION_NAME = "Washington and Oregon shelf"
 
 const fmtOxygen = (v: number) => `${v.toFixed(2)} mg/L`
 
-export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
+export default function HypoxiaExplorer({
+  children,
+  about,
+}: {
+  children: ReactNode
+  about: PageAbout
+}) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
 
@@ -298,6 +306,7 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
           </ToggleGroup>
           mg/L
         </div>
+        <BiasNote short />
       </MapLegend>
     ),
     [scale, hoverValue, thresholdValue, threshold, set]
@@ -385,80 +394,29 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
     shownMonth,
   ])
 
-  // The table and the chart are land panels: on the map's land when it has
-  // room for them, in the panel under the map (at these two elements) when
-  // it has not
-  const [areasHome, setAreasHome] = useState<HTMLElement | null>(null)
-  const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
-
-  const areaSummary = useMemo(
-    () => (
-      <div>
-        <h3 className="text-lg font-semibold in-data-[placement=land]:text-xs">
-          Sea floor below {threshold} mg/L in{" "}
-          {monthLabel(startYear, shownMonth)}
-        </h3>
-        {areas && regions ? (
-          <table
-            className="mt-2 w-full text-sm in-data-[placement=land]:mt-1 in-data-[placement=land]:text-xs"
-            data-testid="area-summary"
-          >
-            <tbody>
-              {regions
-                .filter((r) => r.id !== "all")
-                .map((r) => {
-                  const region = areas.regions[r.id]
-                  const now = region?.below[threshold]?.[shownMonth]
-                  if (!region || now === undefined) return null
-                  const share = now / region.totalKm2
-                  return (
-                    <tr key={r.id} className="border-b last:border-0">
-                      <th scope="row" className="py-1 pr-2 text-left font-normal">
-                        {r.label}
-                      </th>
-                      <td className="py-1 pr-2 text-right tabular-nums">
-                        {formatKm2(now)}
-                      </td>
-                      <td className="w-1/3 py-1">
-                        <div
-                          className="flex items-center gap-1.5"
-                          title={`${Math.round(100 * share)}% of its ${formatKm2(region.totalKm2)}`}
-                        >
-                          <div className="h-2 flex-1 rounded-sm bg-foreground/10">
-                            <div
-                              className="h-2 rounded-sm bg-[var(--pin-1)]"
-                              style={{ width: `${100 * share}%` }}
-                            />
-                          </div>
-                          <span className="w-9 text-right text-xs tabular-nums">
-                            {Math.round(100 * share)}%
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-            </tbody>
-          </table>
-        ) : (
-          <p className="mt-2 text-sm">
-            {missing ? "No area data." : "Loading areas…"}
-          </p>
-        )}
-        <p className="mt-1 text-xs text-[#666666] in-data-[placement=land]:hidden dark:text-[#9c9c9c]">
-          Area, and the share of each region&rsquo;s sea floor. The line in
-          the time strip on the map is the {STRIP_REGION_NAME}.
-        </p>
-      </div>
-    ),
-    [areas, regions, startYear, threshold, shownMonth, missing]
+  const mapRegions = useMemo(
+    () =>
+      placeRegions(regions, (id) => {
+        const region = areas?.regions[id]
+        const low = region?.below[threshold]?.[shownMonth]
+        if (!region || low === undefined) return null
+        return {
+          value: `${Math.round((100 * low) / region.totalKm2)}% low`,
+          note: formatKm2(low),
+        }
+      }),
+    [regions, areas, threshold, shownMonth]
   )
+
+  // On the map, or on a phone in the panel under it
+  const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
 
   const pinChart = useMemo(
     () =>
       pins.length > 0 && (
-      <div>
-        <p className="mb-1 text-sm font-medium in-data-[placement=land]:text-xs">
+      <div className="space-y-2">
+        <PinList pins={pins} onRemove={remove} />
+        <p className="mb-1 text-sm font-medium in-data-[land-panel]:text-xs">
           Bottom oxygen at the pins, mg/L
           {!allLoaded && " (loading…)"}
         </p>
@@ -504,43 +462,38 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
       pinSeries,
       allLoaded,
       goTo,
+      remove,
     ]
   )
 
+  const hasPins = pins.length > 0
   const panel = useMemo(
     () => (
       <section className="not-prose space-y-4" aria-label="Investigate">
-        <div ref={setAreasHome} />
-        <BiasNote />
-        <PinList pins={pins} onRemove={remove} />
+        {!hasPins && <PinList pins={[]} onRemove={remove} />}
         <div ref={setChartHome} />
       </section>
     ),
-    [pins, remove]
+    [hasPins, remove]
   )
 
   const landPanels = useMemo<LandPanel[]>(
     () => [
-      {
-        id: "areas",
-        content: areaSummary,
-        home: areasHome,
-        size: { width: 246, height: 215 },
-        narrow: 204,
-      },
       ...(pinChart
         ? [
             {
-              id: "pin-chart",
+              id: "pinChart",
+              title: "Pins",
+              priority: 2,
               content: pinChart,
               home: chartHome,
-              size: { width: 300, height: 290 },
+              size: { width: 300, height: 320 },
               narrow: 246,
             },
           ]
         : []),
     ],
-    [areaSummary, pinChart, areasHome, chartHome]
+    [pinChart, chartHome]
   )
 
   const mapPins = useMemo(
@@ -555,7 +508,7 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
     [pins, isDark]
   )
 
-  const camera = url.camera ?? DEFAULT_CAMERA
+  const camera = useStartCamera(ready, url.camera, NARROW_CAMERA)
 
   return (
     <>
@@ -563,7 +516,7 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
         <p
           role="alert"
           data-testid="data-missing"
-          className="not-prose mb-2 rounded border border-amber-600/50 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
+          className="not-prose mb-2 rounded border border-amber-600/50 md:mx-2 md:mt-2 bg-amber-50 px-3 py-2 text-sm text-[#4a3b12] dark:border-amber-400/40 dark:bg-amber-950/40 dark:text-amber-100"
         >
           {missing ? (
             <>
@@ -582,15 +535,15 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
         </p>
       )}
       <ExplorerLayout
+        about={about}
         className={PIN_COLOR_VARS}
         panel={panel}
         map={
-          // The camera in the link is only read when the map is created
-          ready ? (
+          camera ? (
             <ClientFieldMap
-              initialLat={camera[0]}
-              initialLong={camera[1]}
-              zoom={camera[2]}
+              initialLat={camera.initial[0]}
+              initialLong={camera.initial[1]}
+              zoom={camera.initial[2]}
               heightClassName={EXPLORER_MAP_HEIGHT}
               grid={grid}
               values={hold(field)}
@@ -610,12 +563,8 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
                 add(at.lat, at.lng)
                 if (grid) setHover({ ...at, cell: cellAt(at) })
               }}
-              onCameraChange={({ lat, lng, zoom }) => {
-                const moved = [lat, lng, zoom].some(
-                  (v, i) => Math.abs(v - DEFAULT_CAMERA[i]) > 1e-3
-                )
-                record({ camera: moved ? [lat, lng, zoom] : null })
-              }}
+              onCameraChange={(at) => record({ camera: camera.toLink(at) })}
+              regions={mapRegions}
               legend={legend}
               landPanels={landPanels}
               readout={readout}
@@ -627,6 +576,8 @@ export default function HypoxiaExplorer({ children }: { children: ReactNode }) {
         }
       >
         {children}
+        <h4>A caution</h4>
+        <BiasNote />
       </ExplorerLayout>
     </>
   )

@@ -52,7 +52,7 @@ import {
   WATER_TINT,
 } from "./bathymetry"
 import { fieldLayer, type FieldSpec } from "./field-layer"
-import LandOverlay, { type LandPanel } from "./land/land-overlay"
+import LandOverlay, { CARD_WIDTH, type LandPanel } from "./land/land-overlay"
 import { MapFrameContext, useWideWindow } from "./land/map-frame"
 import { effectiveZoom, placeLabelLayers } from "./place-labels"
 import {
@@ -464,7 +464,11 @@ function DeckMap({
       setScaleInsets({
         horizontal: {
           insetStart: (topLeft ? topLeft.right - map.left : 0) + SCALE_CLEARANCE,
-          insetEnd: (topRight ? map.right - topRight.left : 0) + SCALE_CLEARANCE,
+          insetEnd: Math.max(
+            (topRight ? map.right - topRight.left : 0) + SCALE_CLEARANCE,
+            // the column of land panels
+            fillsWindow ? CARD_WIDTH + 2 * SCALE_CLEARANCE : 0
+          ),
         },
         vertical: {
           insetStart: (topLeft ? topLeft.bottom - map.top : 0) + SCALE_CLEARANCE,
@@ -484,7 +488,7 @@ function DeckMap({
       if (el) observer.observe(el)
     measure()
     return () => observer.disconnect()
-  }, [showFullscreenScale])
+  }, [showFullscreenScale, fillsWindow])
 
   const axisBounds = useMemo(
     () => getAxisBounds(viewState, size),
@@ -524,10 +528,15 @@ function DeckMap({
     const whole = dock.closest<HTMLElement>("[data-map-frame]")
     const observer = new ResizeObserver(() => {
       setBottomHeight(bottom.offsetHeight)
-      whole?.style.setProperty("--map-dock-height", `${dock.offsetHeight}px`)
+      // From the frame's bottom: there may be something under the map
+      const height =
+        (whole?.getBoundingClientRect().bottom ?? 0) -
+        dock.getBoundingClientRect().top
+      whole?.style.setProperty("--map-dock-height", `${height}px`)
     })
     observer.observe(bottom)
     observer.observe(dock)
+    if (mapContainerRef.current) observer.observe(mapContainerRef.current)
     return () => observer.disconnect()
   }, [fillsWindow])
 
@@ -953,8 +962,8 @@ function DeckMap({
             // One row for the chips and the credits, as tall without chips:
             // the land free for panels must not depend on how many are out
             <div className="pointer-events-none! flex min-h-9 items-end justify-between gap-3">
-              <div ref={setChipSlot} className="mb-1 ml-2.5 min-w-0" />
-              <div className="pointer-events-auto shrink-0">
+              <div ref={setChipSlot} className="mb-1 ml-2.5 max-w-1/2 shrink-0" />
+              <div className="pointer-events-auto min-w-0">
                 <Attribution
                   sources={terrain.manifest?.attribution}
                   placeNames={placeLabels}

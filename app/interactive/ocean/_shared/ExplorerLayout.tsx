@@ -104,9 +104,6 @@ function MapFrame({
  * charts and tables (`panel`) followed by the explanation (`children`).
  * On narrow screens they stack, the map first.
  *
- * `stacked` puts everything under a full-width map instead, for a page
- * whose map comes with a wide plot of its own (cross-sections).
- *
  * `about` makes the map fill the window instead: see `MapFrame`.
  */
 export default function ExplorerLayout({
@@ -114,7 +111,6 @@ export default function ExplorerLayout({
   panel,
   children,
   className = "",
-  stacked = false,
   about,
 }: {
   map: ReactNode
@@ -123,7 +119,6 @@ export default function ExplorerLayout({
   /** The page's explanation */
   children: ReactNode
   className?: string
-  stacked?: boolean
   about?: PageAbout
 }) {
   if (about)
@@ -131,16 +126,6 @@ export default function ExplorerLayout({
       <MapFrame map={map} panel={panel} about={about} className={className}>
         {children}
       </MapFrame>
-    )
-  if (stacked)
-    return (
-      <div className={className}>
-        {map}
-        <div className="mt-8 space-y-6 [&>:first-child]:mt-0">
-          {panel}
-          {children}
-        </div>
-      </div>
     )
   return (
     <div className={`gap-4 lg:flex ${className}`}>

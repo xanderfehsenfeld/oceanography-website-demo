@@ -23,6 +23,7 @@ describe("DrifterTracks", () => {
       initialLat={48}
       initialLong={-123}
       initialZoomLevel={8}
+      about={{ title: "Tracks", summary: "Where drifters go" }}
     >
       test
     </DrifterTracks>

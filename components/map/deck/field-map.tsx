@@ -284,7 +284,8 @@ function FieldMap({
           new PathLayer<MapRegion>({
             id: "region-boxes",
             data: regions.filter((r) => r.box),
-            getPath: (r: MapRegion) => boxPath(r.box!),
+            getPath: (r: MapRegion) =>
+              r.polygon ? [...r.polygon, r.polygon[0]] : boxPath(r.box!),
             // The field's colours are the same in both themes
             getColor: [25, 25, 25, 130],
             getWidth: 1.25,

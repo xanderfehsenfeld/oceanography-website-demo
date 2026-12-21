@@ -8,6 +8,8 @@ export interface MapRegion {
   label: string
   /** As it is to be read, e.g. "+1.8 °C" */
   value: string
+  /** A smaller line under the value */
+  note?: string
   /** Where the label goes */
   lat: number
   lng: number
@@ -15,20 +17,29 @@ export interface MapRegion {
   align?: "center" | "right"
   /** Outlined on the water. Only for a region that is all the water in it. */
   box?: Box | null
+  /** Its outline as [lng, lat] corners, when that is not the box */
+  polygon?: [number, number][]
 }
 
 /** Room a label takes, px: about, since it is only to keep them apart */
 const CHAR_PX = 6.2
 const PADDING_PX = 14
 const HEIGHT_PX = 34
+const NOTE_HEIGHT_PX = 14
 
-const roomFor = ({ label, value, align }: MapRegion, x: number, y: number) => {
-  const width = Math.max(label.length, value.length) * CHAR_PX + PADDING_PX
+const roomFor = (
+  { label, value, note = "", align }: MapRegion,
+  x: number,
+  y: number
+) => {
+  const width =
+    Math.max(label.length, value.length, note.length) * CHAR_PX + PADDING_PX
+  const height = HEIGHT_PX + (note ? NOTE_HEIGHT_PX : 0)
   return {
     left: align === "right" ? x : x - width / 2,
     right: align === "right" ? x + width : x + width / 2,
-    top: y - HEIGHT_PX / 2,
-    bottom: y + HEIGHT_PX / 2,
+    top: y - height / 2,
+    bottom: y + height / 2,
   }
 }
 
@@ -48,8 +59,15 @@ export default function RegionLabels({
   const taken: ReturnType<typeof roomFor>[] = []
   const shown = regions.flatMap((region) => {
     const [x, y] = viewport.project([region.lng, region.lat])
-    if (x < 0 || y < 0 || x > viewport.width || y > viewport.height) return []
     const room = roomFor(region, x, y)
+    // All of it on the map, or none
+    if (
+      room.left < 0 ||
+      room.top < 0 ||
+      room.right > viewport.width ||
+      room.bottom > viewport.height
+    )
+      return []
     const overlaps = taken.some(
       (other) =>
         room.left < other.right &&
@@ -64,7 +82,7 @@ export default function RegionLabels({
 
   return (
     <ul aria-label="Averages by region" data-testid="region-labels">
-      {shown.map(({ region: { id, label, value, align }, x, y }) => (
+      {shown.map(({ region: { id, label, value, note, align }, x, y }) => (
         <li
           key={id}
           data-region={id}
@@ -75,6 +93,7 @@ export default function RegionLabels({
         >
           {label}
           <strong className="block text-xs tabular-nums">{value}</strong>
+          {note && <span className="tabular-nums">{note}</span>}
         </li>
       ))}
     </ul>

@@ -6,9 +6,11 @@ import dynamic from "next/dynamic"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Slider } from "@/components/ui/slider"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
-import { MapPanel } from "@/components/map/map-panel"
-import ExplorerLayout from "@/app/interactive/ocean/_shared/ExplorerLayout"
 import type { PathwaysSelection } from "@/components/map/deck/pathways-map"
+import { MapPanel } from "@/components/map/map-panel"
+import ExplorerLayout, {
+  type PageAbout,
+} from "@/app/interactive/ocean/_shared/ExplorerLayout"
 
 import { useFetchData } from "../../useFetchData"
 import { IDataFileNames } from "../pugetsound/types"
@@ -18,10 +20,13 @@ import {
 } from "./forecastTime"
 
 // deck.gl needs WebGL, so the map only renders in the browser
-const PathwaysMap = dynamic(() => import("@/components/map/deck/pathways-map"), {
-  ssr: false,
-  loading: ClientMapViewLoadingSkeleton,
-})
+const PathwaysMap = dynamic(
+  () => import("@/components/map/deck/pathways-map"),
+  {
+    ssr: false,
+    loading: ClientMapViewLoadingSkeleton,
+  }
+)
 
 const DEFAULT_DURATION_HOURS = 24
 
@@ -81,12 +86,14 @@ function PathwaysStatus({
 
 export default function DrifterPathways({
   children,
+  about,
   dataFilenames,
   initialLat,
   initialLong,
   initialZoomLevel,
 }: {
   children: ReactNode
+  about: PageAbout
   dataFilenames: IDataFileNames
   initialLat: number
   initialLong: number
@@ -128,80 +135,86 @@ export default function DrifterPathways({
 
   return (
     <ExplorerLayout
+      about={about}
       map={
-      <PathwaysMap
-        tracks={tracks}
-        startFrame={startFrame}
-        durationFrames={endFrame - startFrame}
-        onLoadData={onLoadData}
-        onSelectionChange={setSelection}
-        initialLat={initialLat}
-        initialLong={initialLong}
-        zoom={initialZoomLevel}
-        controls={
-          <MapPanel
-            className="flex flex-col gap-2 px-4 pt-2 pb-4"
-            // Keep slider drags from panning the map
-            onPointerMove={(e) => e.stopPropagation()}
-          >
-            <Skeleton loading={isLoading}>
-              <div
-                className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs"
-                data-testid="drift-range"
-              >
-                <span>
-                  <span className="font-semibold">Drift</span> {startLabel} →{" "}
-                  {endLabel}
-                </span>
-                <span className="font-semibold">
-                  {formatDuration(durationHours)}
-                </span>
-              </div>
-            </Skeleton>
-            <Skeleton loading={isLoading}>
-              {/* Two thumbs: drift start and drift end, in whole hours */}
-              <Slider
-                value={[startHours, endHours]}
-                min={0}
-                max={totalHours}
-                step={1}
-                minStepsBetweenThumbs={1}
-                onValueChange={([start, end]) => setRange([start, end])}
-                thumbs={[
-                  { "aria-label": "Drift start", "aria-valuetext": startLabel },
-                  { "aria-label": "Drift end", "aria-valuetext": endLabel },
-                ]}
-              />
-            </Skeleton>
-          </MapPanel>
-        }
-        landPanels={[
-          {
-            id: "status",
-            // A fixed size: the text changes with every drifter pointed
-            // at, and the box must not move about the land with it
-            content: (
-              <div
-                className="min-h-28 w-44 text-[11px] leading-snug"
-                data-testid="pathways-status"
-              >
-                <p className="mb-1 text-[12px] font-semibold">
-                  Drifter Pathways
-                </p>
-                {isLoading ? (
-                  <p>Loading drifter tracks…</p>
-                ) : (
-                  <PathwaysStatus
-                    selection={selection}
-                    hoursPerFrame={hoursPerFrame}
-                    durationHours={durationHours}
-                  />
-                )}
-              </div>
-            ),
-          },
-        ]}
-      />
+        <PathwaysMap
+          tracks={tracks}
+          startFrame={startFrame}
+          durationFrames={endFrame - startFrame}
+          onLoadData={onLoadData}
+          onSelectionChange={setSelection}
+          initialLat={initialLat}
+          initialLong={initialLong}
+          zoom={initialZoomLevel}
+          controls={
+            <MapPanel
+              className="flex flex-col gap-2 px-4 pt-2 pb-4"
+              // Keep slider drags from panning the map
+              onPointerMove={(e) => e.stopPropagation()}
+            >
+              <Skeleton loading={isLoading}>
+                <div
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs"
+                  data-testid="drift-range"
+                >
+                  <span>
+                    <span className="font-semibold">Drift</span> {startLabel} →{" "}
+                    {endLabel}
+                  </span>
+                  <span className="font-semibold">
+                    {formatDuration(durationHours)}
+                  </span>
+                </div>
+              </Skeleton>
+              <Skeleton loading={isLoading}>
+                {/* Two thumbs: drift start and drift end, in whole hours */}
+                <Slider
+                  value={[startHours, endHours]}
+                  min={0}
+                  max={totalHours}
+                  step={1}
+                  minStepsBetweenThumbs={1}
+                  onValueChange={([start, end]) => setRange([start, end])}
+                  thumbs={[
+                    {
+                      "aria-label": "Drift start",
+                      "aria-valuetext": startLabel,
+                    },
+                    { "aria-label": "Drift end", "aria-valuetext": endLabel },
+                  ]}
+                />
+              </Skeleton>
+            </MapPanel>
+          }
+          landPanels={[
+            {
+              id: "status",
+              // The answer to what is under the pointer: always on the map
+              priority: 1,
+              // A fixed size: the text changes with every drifter pointed
+              // at, and the box must not move about the land with it
+              content: (
+                <div
+                  className="min-h-28 w-44 text-[11px] leading-snug in-data-filling:in-data-[placement=land]:min-h-20 in-data-filling:in-data-[placement=land]:w-full"
+                  data-testid="pathways-status"
+                >
+                  <p className="mb-1 text-[12px] font-semibold">
+                    Drifter Pathways
+                  </p>
+                  {isLoading ? (
+                    <p>Loading drifter tracks…</p>
+                  ) : (
+                    <PathwaysStatus
+                      selection={selection}
+                      hoursPerFrame={hoursPerFrame}
+                      durationHours={durationHours}
+                    />
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
       }
     >
       {children}
