@@ -2,9 +2,11 @@
  * How drifters and their paths look: every colour and width is here. Free of
  * deck.gl, so a page can draw the legend from the same numbers.
  *
- * The map is quiet greys and blues, and all drifters are a blue of their own.
- * What the reader picked out is the one colour that is on neither: coral on
- * the light map, green on the dark one.
+ * The map is quiet greys and blues. A drifter is a small bright point (near
+ * white on the dark map, deep teal on the light one) drawing a blue tail, so
+ * that two thousand of them read as a moving swarm and not as a carpet of
+ * discs. What the reader picked out is the one colour that is on neither:
+ * coral on the light map, green on the dark one.
  */
 
 export type RGB = [number, number, number]
@@ -20,10 +22,14 @@ export const withAlpha = ([r, g, b]: RGB, alpha: number): RGBA => [
 export const drifterColors = (isDark: boolean) =>
   isDark
     ? {
-        drifter: [132, 176, 220] as RGB,
-        active: [118, 228, 128] as RGB,
+        /** The point where a drifter is now */
+        head: [232, 244, 255] as RGB,
+        /** Its tail and its track */
+        drifter: [116, 174, 226] as RGB,
+        active: [110, 232, 122] as RGB,
       }
     : {
+        head: [10, 82, 110] as RGB,
         drifter: [34, 134, 166] as RGB,
         active: [232, 74, 40] as RGB,
       }
@@ -80,9 +86,11 @@ export function lineStyle(count: number) {
   }
 }
 
-const DRIFTER_RADIUS_M = 767
-const DRIFTER_MIN_RADIUS_PX = 2.6
-const DRIFTER_MAX_RADIUS_PX = 8
+// Small: the map's pointer finds a drifter a few pixels off (PICKING_RADIUS
+// in deck-map.tsx), so they need not be large to be pointed at
+const DRIFTER_RADIUS_M = 300
+const DRIFTER_MIN_RADIUS_PX = 1.7
+const DRIFTER_MAX_RADIUS_PX = 4
 
 /** A drifter's radius on screen, px: it grows with the map, up to a point */
 export const drifterRadiusPx = (metersPerPixel: number) =>

@@ -44,6 +44,8 @@
   --page: #ffffff;
   --page-foreground: #1c2024;
   --page-selection: #0044ff2d;
+  /* The home page's icons: the blue-green of the drifters on the maps */
+  --home-accent: oklch(0.53 0.095 222);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -91,6 +93,7 @@
   --page: #111113;
   --page-foreground: #edeef0;
   --page-selection: #4171fd6b;
+  --home-accent: oklch(0.77 0.09 228);
 }
 
 /*
@@ -144,6 +147,10 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-control-accent: var(--control-accent);
+  --color-home-accent: var(--home-accent);
+  /* Titles on the home page: the lettering of the maps' place names
+     (PLACE_FONT_FAMILY) is Georgia; Gelasio is a free font like it */
+  --font-chart: var(--font-gelasio), Georgia, "Times New Roman", serif;
   --color-control-selected: var(--control-selected);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);

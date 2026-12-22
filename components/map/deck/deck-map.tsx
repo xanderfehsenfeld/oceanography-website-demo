@@ -100,7 +100,9 @@ export const SEA_LEVEL_OVERLAY = { depthWriteEnabled: false } as const
 
 /** Gap kept between a fullscreen scale and the controls at its ends, px */
 const SCALE_CLEARANCE = 16
-const PICKING_RADIUS = 2
+// How far off a point the pointer may be and still find it, px: the
+// drifters are small dots
+const PICKING_RADIUS = 4
 /** At most this often is the hover re-picked while the pointer is still */
 const HOVER_REFRESH_MS = 250
 

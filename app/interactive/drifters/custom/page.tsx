@@ -15,7 +15,7 @@ export default async function Pages() {
         about={{
           title: "Willapa Bay customized drifter tracks",
           summary:
-            "Where simulated drifters from six places in and near Willapa Bay go over the three days of the latest LiveOcean forecast. Click a drifter to see its path, or the water to follow all the drifters nearby.",
+            "Where simulated drifters from six places in and near Willapa Bay go over the three days of the latest LiveOcean forecast. Click a drifter to see its path, or the water to follow all the drifters nearby; click where there are none to clear.",
         }}
         dataFilenames={{
           tracks: "willapa25_tracks.json",

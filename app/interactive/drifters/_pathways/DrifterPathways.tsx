@@ -48,7 +48,7 @@ function PathwaysStatus({
     return (
       <p>
         Hover over the water (or tap on a touch screen) to see where drifters
-        near that spot at the drift start go next.
+        near that spot at the drift start go next. Click to hold a spot.
       </p>
     )
   }
@@ -58,13 +58,23 @@ function PathwaysStatus({
   const duration = selection.isComplete
     ? `Showing ${formatDuration(durationHours)} of drift.`
     : `Drifting for ${formatDuration(selection.elapsedFrames * hoursPerFrame)}…`
+  const hold = selection.isLocked
+    ? " Held here: click to let go."
+    : " Click to hold."
+
+  const water = selection.isByWater ? " by water" : ""
+  if (!selection.count)
+    return (
+      <p>No drifters in water joined to this spot at the drift start.{hold}</p>
+    )
 
   // Too few drifters round the pointer: the map took the nearest ones
   if (selection.reachMiles > selection.radiusMiles) {
     return (
       <p>
         The <strong>{selection.count}</strong> drifters nearest this spot at the
-        drift start, up to {miles(selection.reachMiles)} away. {duration}
+        drift start, up to {miles(selection.reachMiles)} away{water}. {duration}
+        {hold}
       </p>
     )
   }
@@ -83,7 +93,9 @@ function PathwaysStatus({
           {selection.count === 1 ? "drifter" : "drifters"}
         </>
       )}{" "}
-      within {radius} at the drift start. {duration}
+      within {radius} at the drift start
+      {selection.isByWater && ", on this side of any land"}. {duration}
+      {hold}
     </p>
   )
 }
