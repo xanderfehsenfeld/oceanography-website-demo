@@ -56,8 +56,8 @@ function StationsMap() {
   return (
     <DeckMap
       initialLat={48}
-      initialLong={-123}
-      zoom={8}
+      initialLong={-122.9}
+      zoom={8.7}
       onHover={onHover}
       onClick={onClick}
       hoverTarget={hovered ? "clickable" : "none"}

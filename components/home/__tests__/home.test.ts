@@ -7,7 +7,7 @@ import { describe, expect, test } from "vitest"
 
 import { PageRoutes } from "@/lib/pageroutes"
 
-const tools = TOOLS.links
+const tools = TOOLS
 const MOVIES = MOVIE_SECTIONS.flatMap((section) => section.links)
 const inPublic = (file: string) =>
   existsSync(path.join(process.cwd(), "public/home", file))

@@ -92,13 +92,6 @@ export const TOOL_CLIPS: ToolClip[] = [
     camera: { lat: 47.7, lng: -124.6, zoom: 8.4 },
   },
   {
-    id: "heatwaves",
-    path: "/interactive/ocean/heatwaves",
-    query: { t: "2014-09" },
-    camera: COAST,
-    prepare: play,
-  },
-  {
     id: "surface",
     path: "/interactive/ocean/surface",
     camera: COAST,
@@ -117,17 +110,6 @@ export const TOOL_CLIPS: ToolClip[] = [
     camera: COAST,
     prepare: play,
     poster: 2,
-  },
-  {
-    id: "bloom",
-    path: "/interactive/ocean/bloom",
-    camera: COAST,
-  },
-  {
-    id: "sections",
-    path: "/interactive/ocean/sections",
-    element: '[data-testid="section-plot"]',
-    window: { width: 432, height: 270 },
   },
   {
     id: "observations",

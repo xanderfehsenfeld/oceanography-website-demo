@@ -66,7 +66,7 @@ const URL_STATE = {
 // south-west and the outflow from the Strait of Juan de Fuca are all there
 const DEFAULT_MONTH = "2021-07"
 /** Where the map opens on a phone */
-const NARROW_CAMERA = [47.4, -124.6, 7.4]
+const NARROW_CAMERA = [47.4, -124.4, 7.9]
 /** m/s; 99% of monthly-mean surface speeds are below 0.52 */
 const SPEED_RANGE: [number, number] = [0, 0.5]
 /** Playback: how long each month takes. Frames in between are blends. */

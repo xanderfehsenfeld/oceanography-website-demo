@@ -184,6 +184,11 @@ const TERRAIN_MATERIAL = {
 export type HeldFieldSpec = Omit<FieldSpec, "values" | "valuesNext"> & {
   values: Held<Float32Array> | null
   valuesNext?: Held<Float32Array> | null
+  /**
+   * A field of one depth, m: on the floor it shows only where the floor is
+   * deeper than that (see SeaFloorLook's `fieldMinDepth`)
+   */
+  minDepth?: number
 }
 
 export interface DeckMapRenderContext {
@@ -583,6 +588,7 @@ function DeckMap({
   const floorBlend = heldFloorField?.blend
   const floorContour = heldFloorField?.contour
   const floorNoValue = heldFloorField?.noValue
+  const floorMinDepth = heldFloorField?.minDepth ?? 0
   const floorField = useMemo(
     (): FieldSpec | null =>
       floorGrid && floorScale
@@ -682,10 +688,11 @@ function DeckMap({
             Math.round(c * DEEP_WATER_SHADE[isDark ? "dark" : "light"])
           ) as [number, number, number],
           tint: seaFloorTint,
+          fieldMinDepth: floorMinDepth,
         },
         pickable: false,
       }),
-    [seaFloorTint, terrainMode, isDark, waterColor, floorField, relief]
+    [seaFloorTint, terrainMode, isDark, waterColor, floorField, relief, floorMinDepth]
   )
 
   // See needsSharperCover in terrain.ts

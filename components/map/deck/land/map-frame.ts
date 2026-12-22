@@ -26,15 +26,19 @@ export const isWideWindow = () =>
   window.matchMedia(WIDE).matches
 
 /**
- * The camera a map of the whole model area opens with when it fills the
- * window, as latitude, longitude and site zoom: closer on a wider window,
- * so that the model's western edge and the end of the map's tiles in the
- * east stay at the margins.
+ * The camera a map of the model area opens with when it fills the window,
+ * as latitude, longitude and site zoom: on the coast and the Salish Sea,
+ * close enough to read them, the open ocean to the west cut off; closer on
+ * a wider window.
  */
 export const fillingCamera = () => {
   const width = typeof window === "undefined" ? 1440 : window.innerWidth
-  const zoom = 7.6 + 0.72 * Math.log2(width / 1440)
-  return [47.7, -123.3, Math.round(Math.min(8.3, Math.max(7, zoom)) * 20) / 20]
+  const zoom = 8.1 + 0.72 * Math.log2(width / 1440)
+  return [
+    47.7,
+    -123.0,
+    Math.round(Math.min(8.8, Math.max(7.5, zoom)) * 20) / 20,
+  ]
 }
 
 const subscribe = (listener: () => void) => {

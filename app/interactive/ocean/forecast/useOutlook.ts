@@ -2,6 +2,7 @@
 
 import useSWR from "swr"
 
+import { idle } from "@/lib/idle"
 import { gunzipIfNeeded } from "@/lib/ocean/bytes"
 import { decodeBytes } from "@/lib/ocean/encoding"
 import {
@@ -145,6 +146,7 @@ async function buildOutlook(
   target: OutlookTarget
 ): Promise<Outlook | null> {
   if (!manifest.daily) return null
+  await idle()
   const [grid, m, surface] = await Promise.all([
     fetchForecastGrid(manifest, "full"),
     fetchOutlookManifest(),
@@ -203,6 +205,8 @@ async function buildOutlook(
   const recorded = RECORDED.map(
     async (variable): Promise<OutlookItem | null> => {
       const frames = await fields(variable, "surface")
+      // One variable at a time, when the browser is idle: the map stays smooth
+      await idle()
       if (!frames.length) return null
       const values = frames.map((f) => footprintMean(grid, f, footprint))
       if (m.comparable[variable] === false)
@@ -239,6 +243,7 @@ async function buildOutlook(
   const thresholds = THRESHOLDS.map(
     async ({ variable, level, threshold }): Promise<OutlookItem | null> => {
       const frames = await fields(variable, level)
+      await idle()
       if (!frames.length) return null
       return {
         kind: "threshold",
@@ -255,6 +260,7 @@ async function buildOutlook(
   const unrecorded = UNRECORDED.map(
     async (variable): Promise<OutlookItem | null> => {
       const frames = await fields(variable, "surface")
+      await idle()
       if (!frames.length) return null
       return {
         kind: "unranked",

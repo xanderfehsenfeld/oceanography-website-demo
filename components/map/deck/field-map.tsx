@@ -90,6 +90,12 @@ export interface FieldMapProps {
    * the button that switches the floor off, which lays the field flat.
    */
   surface?: "sea-level" | "sea-floor"
+  /**
+   * For a field of one depth below the surface, m (with `sea-floor`): it is
+   * drawn on the floor only where the floor is deeper, so its edge follows
+   * the floor rather than the model's cells
+   */
+  depth?: number
 }
 
 const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
@@ -150,6 +156,7 @@ function FieldMap({
   landPanels,
   heightClassName,
   surface = "sea-level",
+  depth,
 }: FieldMapProps) {
   const onFloor = surface === "sea-floor"
   const field = grid
@@ -237,7 +244,16 @@ function FieldMap({
       bathymetry={onFloor ? "on" : "off"}
       floorField={
         onFloor && grid
-          ? { grid, values, valuesNext, scale, blend, contour, noValue }
+          ? {
+              grid,
+              values,
+              valuesNext,
+              scale,
+              blend,
+              contour,
+              noValue,
+              minDepth: depth,
+            }
           : null
       }
       // Lettering in the water's own tone has nothing to sit on here: over

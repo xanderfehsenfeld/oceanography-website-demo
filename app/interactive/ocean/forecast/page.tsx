@@ -83,10 +83,12 @@ export default async function Pages() {
         <p>
           Pause, drag the strip at the bottom of the map or step an hour at a
           time with the arrow buttons. Point at the water to read the value
-          there. The colours are fitted to each forecast; zoom in and press{" "}
-          <strong>Fit colours to view</strong> to bring out detail. Click the
-          water to drop up to three pins and chart the forecast there, beside an
-          area average, and use <strong>Download CSV</strong> for the numbers.
+          there. The colours fit themselves to the water in view over all three
+          days, so they hold still while the hours play; zoom in to bring out
+          detail. Below the surface, the map shows the sea floor where it is
+          shallower than the depth chosen. Click the water to drop up to three
+          pins and chart the forecast there, beside an area average, and use{" "}
+          <strong>Download CSV</strong> for the numbers.
         </p>
 
         <h4>Is this unusual?</h4>
@@ -100,7 +102,8 @@ export default async function Pages() {
           within 15 days of the date. Outside the 10th to 90th percentile is{" "}
           <strong>unusual</strong>; outside the middle half,{" "}
           <strong>a little</strong> high or low. Each bar shows that range, the
-          median and a dot per forecast day.
+          median and a dot per forecast day. The row of what is on the map says
+          why in words; click another row to map that instead.
         </p>
 
         <p>

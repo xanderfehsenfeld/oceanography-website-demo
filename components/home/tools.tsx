@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { TOOLS, type ToolLink } from "@/settings/home"
+import type { HomeSection, ToolLink } from "@/settings/home"
 
 import { cn } from "@/lib/utils"
 
@@ -41,9 +41,12 @@ export function ToolCard({
   )
 }
 
-/** Every interactive tool, in the menu's order */
-export function ToolSections() {
-  const { id, title, icon, links } = TOOLS
+/** A group of the interactive tools, in the menu's order */
+export function ToolSections({
+  section: { id, title, icon, links },
+}: {
+  section: HomeSection<ToolLink>
+}) {
   return (
     <section aria-labelledby={`home-${id}`}>
       <SectionHeading id={`home-${id}`} icon={icon} title={title} />

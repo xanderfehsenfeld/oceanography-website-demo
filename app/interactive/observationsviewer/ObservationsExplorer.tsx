@@ -83,7 +83,7 @@ const URL_STATE = {
 // 2017 has casts from the most sources
 const DEFAULT_MONTH = 12 * (2017 - START_YEAR)
 // The coast and the Salish Sea
-const DEFAULT_CAMERA = [47.9, -124.4, 7]
+const DEFAULT_CAMERA = [47.9, -124.2, 7.6]
 /** Playback: how long each month is shown */
 const MONTH_MS = 900
 

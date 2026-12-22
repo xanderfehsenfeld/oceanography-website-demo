@@ -13,19 +13,16 @@ import {
   LuImages,
   LuInfo,
   LuLayers,
-  LuLayers2,
   LuLibrary,
   LuLocateFixed,
   LuMapPinned,
   LuMoon,
-  LuMousePointerClick,
   LuRepeat2,
   LuRoute,
   LuShell,
   LuSprout,
   LuTestTubeDiagonal,
   LuThermometer,
-  LuThermometerSun,
   LuTrendingUp,
   LuWaves,
   LuWind,
@@ -92,16 +89,41 @@ function section<Link extends HomeLink>(
   }
 }
 
-export const TOOLS = section<ToolLink>("/interactive", LuMousePointerClick, [
+/**
+ * The tools, as the menu groups them under its section: the forecasts, and
+ * then the hindcast and the measurements, which the home page puts lower
+ */
+function toolGroup(
+  title: string,
+  id: string,
+  icon: IconType,
+  links: Omit<ToolLink, "title">[]
+): HomeSection<ToolLink> {
+  const tools = Documents.find(
+    (doc) => "href" in doc && doc.href === "/interactive"
+  )
+  const group =
+    tools && "items" in tools
+      ? tools.items?.find((item) => "title" in item && item.title === title)
+      : undefined
+  if (!group) throw new Error(`The menu has no group ${title}`)
+  const order = (link: { href: string }) =>
+    PageRoutes.findIndex((route) => route.href === link.href)
+  return {
+    id,
+    title,
+    icon,
+    links: links
+      .map((link) => ({ ...link, title: pageTitle(link.href) }) as ToolLink)
+      .sort((a, b) => order(a) - order(b)),
+  }
+}
+
+export const FORECAST_TOOLS = toolGroup("Forecasts", "forecasts", LuWaves, [
   {
     href: "/interactive/ocean/forecast",
     media: "forecast",
     icon: LuWaves,
-  },
-  {
-    href: "/interactive/ocean/currents",
-    media: "currents",
-    icon: LuWind,
   },
   {
     href: "/interactive/drifters/pugetsound",
@@ -123,43 +145,44 @@ export const TOOLS = section<ToolLink>("/interactive", LuMousePointerClick, [
     media: "drifters-custom",
     icon: LuCompass,
   },
-  {
-    href: "/interactive/ocean/hypoxia",
-    media: "hypoxia",
-    icon: LuActivity,
-  },
-  {
-    href: "/interactive/ocean/heatwaves",
-    media: "heatwaves",
-    icon: LuThermometerSun,
-  },
-  {
-    href: "/interactive/ocean/surface",
-    media: "surface",
-    icon: LuCalendarRange,
-  },
-  {
-    href: "/interactive/ocean/bloom",
-    media: "bloom",
-    icon: LuSprout,
-  },
-  {
-    href: "/interactive/ocean/sections",
-    media: "sections",
-    icon: LuLayers2,
-  },
-  {
-    href: "/interactive/observationsviewer",
-    media: "observations",
-    icon: LuTestTubeDiagonal,
-  },
-  {
-    href: "/interactive/stations",
-    media: "stations",
-    icon: LuMapPinned,
-    still: true,
-  },
 ])
+
+export const HINDCAST_TOOLS = toolGroup(
+  "Hindcasts and observations",
+  "hindcasts",
+  LuCalendarRange,
+  [
+    {
+      href: "/interactive/ocean/surface",
+      media: "surface",
+      icon: LuCalendarRange,
+    },
+    {
+      href: "/interactive/ocean/currents",
+      media: "currents",
+      icon: LuWind,
+    },
+    {
+      href: "/interactive/ocean/hypoxia",
+      media: "hypoxia",
+      icon: LuActivity,
+    },
+    {
+      href: "/interactive/observationsviewer",
+      media: "observations",
+      icon: LuTestTubeDiagonal,
+    },
+    {
+      href: "/interactive/stations",
+      media: "stations",
+      icon: LuMapPinned,
+      still: true,
+    },
+  ]
+)
+
+/** Every tool: the forecasts, then the rest */
+export const TOOLS = [...FORECAST_TOOLS.links, ...HINDCAST_TOOLS.links]
 
 export const MOVIE_SECTIONS = [
   section<MovieLink>("/docs/forecastmovies", LuFilm, [

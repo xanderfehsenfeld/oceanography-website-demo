@@ -120,6 +120,24 @@ describe("placePanels", () => {
     expect(placed.get("b")).toMatchObject({ x: 12, y: 0 })
   })
 
+  it("puts panels in one column rather than side by side", () => {
+    // Land all down the left, and only a short strip at the top right
+    const land = gridOf([
+      "............",
+      "............",
+      "............",
+      ".........~~~",
+      ".........~~~",
+      ".........~~~",
+    ])
+    const placed = placePanels(land, [
+      { id: "a", sizes: [{ width: 30, height: 20 }] },
+      { id: "b", sizes: [{ width: 30, height: 20 }] },
+    ])
+    expect(placed.get("a")).toMatchObject({ x: 60, y: 0 })
+    expect(placed.get("b")).toMatchObject({ x: 60, y: 28 })
+  })
+
   it("places what fits when an earlier panel does not", () => {
     const placed = placePanels(coast, [
       { id: "big", sizes: [{ width: 200, height: 20 }] },
@@ -274,6 +292,99 @@ describe("placePanels by importance", () => {
     )
     expect(placed.get("legend")).toBeTruthy()
     expect(placed.get("matrix")).toBeTruthy()
+  })
+})
+
+describe("placePanels for a panel that is always shown", () => {
+  // Water everywhere but a strip of land on the left, and less water at the
+  // top right, where a sandbar is
+  const sea = gridOf([
+    "..~~~~~~~...",
+    "..~~~~~~~...",
+    "..~~~~~~~~~~",
+    "..~~~~~~~~~~",
+    "..~~~~~~~~~~",
+    "..~~~~~~~~~~",
+  ])
+
+  it("puts it over the water where it hides the least, toward the top right", () => {
+    const spot = placePanels(sea, [
+      { id: "a", always: true, sizes: [{ width: 40, height: 20 }] },
+    ]).get("a")
+    expect(spot).toMatchObject({ x: 80, y: 0, over: true })
+    // with no such place, on the right rather than the left
+    const allSea = gridOf(["~~~~~~", "~~~~~~", "~~~~~~"])
+    expect(
+      placePanels(allSea, [
+        { id: "a", always: true, sizes: [{ width: 20, height: 20 }] },
+      ]).get("a")
+    ).toMatchObject({ x: 40, y: 0 })
+  })
+
+  it("still prefers free land", () => {
+    const spot = placePanels(sea, [
+      { id: "a", always: true, sizes: [{ width: 20, height: 20 }] },
+    ]).get("a")
+    expect(spot).toMatchObject({ x: 100, y: 0 })
+    expect(spot!.over).toBeUndefined()
+  })
+
+  it("never covers the map's controls", () => {
+    const blocked = gridOf(["~~~~~#", "~~~~~#", "~~~~~#"])
+    const spot = placePanels(blocked, [
+      { id: "a", always: true, sizes: [{ width: 20, height: 20 }] },
+    ]).get("a")
+    expect(spot).toMatchObject({ x: 30, y: 0 })
+  })
+
+  it("stays where it was when that is about as good, even grown", () => {
+    const allSea = gridOf(Array.from({ length: 6 }, () => "~~~~~~~~~~"))
+    const before: Spot = {
+      x: 40,
+      y: 10,
+      width: 30,
+      height: 20,
+      size: 0,
+      over: true,
+    }
+    const spot = placePanels(
+      allSea,
+      [{ id: "a", always: true, sizes: [{ width: 30, height: 30 }] }],
+      new Map([["a", before]])
+    ).get("a")
+    expect(spot).toMatchObject({ x: 40, y: 10, height: 30 })
+  })
+
+  it("keeps clear of the panels at home on the map", () => {
+    const allSea = gridOf(Array.from({ length: 6 }, () => "~~~~~~~~~~"))
+    const placed = placePanels(
+      allSea,
+      [
+        // in the home column: no land for it
+        { id: "legend", sizes: [], home: { width: 80, height: 30 } },
+        { id: "a", always: true, sizes: [{ width: 30, height: 20 }] },
+      ],
+      undefined,
+      { home: { x: 0, y: 0, gap: 8 } }
+    )
+    expect(placed.get("legend")).toBeNull()
+    // under it, the top right being taken
+    expect(placed.get("a")).toMatchObject({ x: 70, y: 40 })
+  })
+
+  it("covers as little of another panel as it can, when it must", () => {
+    const allSea = gridOf(Array.from({ length: 6 }, () => "~~~~~~~~~~"))
+    const spot = placePanels(
+      allSea,
+      [
+        { id: "legend", sizes: [], home: { width: 80, height: 50 } },
+        { id: "a", always: true, sizes: [{ width: 60, height: 40 }] },
+      ],
+      undefined,
+      { home: { x: 0, y: 0, gap: 8 } }
+    ).get("a")
+    // as low as it goes, under the least of the legend
+    expect(spot).toMatchObject({ x: 40, y: 20, over: true })
   })
 })
 

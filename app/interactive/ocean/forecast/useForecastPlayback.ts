@@ -9,12 +9,10 @@ import {
   type ForecastManifest,
 } from "@/lib/ocean/forecast"
 
-/** Forecast hours played per second: three days in about 24 s */
-export const HOURS_PER_SECOND = 3
+/** Forecast hours played per second: three days in about 8 s */
+export const HOURS_PER_SECOND = 9
 /** A long gap between animation frames (a hidden tab) must not skip hours */
 const MAX_FRAME_MS = 100
-/** How long the last hour stays up before playback starts again */
-const END_REST_MS = 1500
 /** Frames fetched side by side */
 const CONCURRENCY = 6
 
@@ -113,29 +111,24 @@ export function useForecastClock({
   const hourRef = useRef(hour)
   const readyRef = useRef(ready)
   useEffect(() => {
-    hourRef.current = hour
     readyRef.current = ready
+    // While playing, the clock owns the hour: a render's hour can be a frame
+    // behind it (its effect runs after the next tick), and taking it back
+    // made the map flick between two hours. Moving the hour from outside
+    // (the strip, the step buttons) stops playback first.
+    if (!playing) hourRef.current = hour
   })
 
   useEffect(() => {
     if (!playing || lastHour <= 0) return
     let before = performance.now()
     let wasWaiting = false
-    let restingSince: number | null = null
     let raf = requestAnimationFrame(function tick(now) {
       const elapsed = Math.min(MAX_FRAME_MS, now - before)
       before = now
       let wanted = hourRef.current + (elapsed / 1000) * HOURS_PER_SECOND
-      // Rest on the last hour for a moment, then start again
-      if (hourRef.current >= lastHour) {
-        restingSince ??= now
-        if (now - restingSince < END_REST_MS) {
-          raf = requestAnimationFrame(tick)
-          return
-        }
-        restingSince = null
-        wanted = 0
-      } else if (wanted > lastHour) wanted = lastHour
+      // Past the last hour, straight round to the first, without a pause
+      if (wanted > lastHour) wanted = 0
       const go = readyRef.current(wanted)
       if (go) {
         hourRef.current = wanted

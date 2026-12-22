@@ -11,6 +11,7 @@ import {
 import { useTheme } from "next-themes"
 import useSWR from "swr"
 
+import { whenIdle } from "@/lib/idle"
 import { makeColorScale } from "@/lib/ocean/colormap"
 import {
   bracket,
@@ -22,13 +23,7 @@ import {
   peekFrame,
   type ForecastManifest,
 } from "@/lib/ocean/forecast"
-import {
-  cellIndex,
-  cellsInBox,
-  formatLatLng,
-  type Cell,
-  type OceanGrid,
-} from "@/lib/ocean/grid"
+import { cellIndex, formatLatLng, type Cell } from "@/lib/ocean/grid"
 import { hold } from "@/lib/ocean/held"
 import { nights } from "@/lib/ocean/sun"
 import type { Box } from "@/lib/ocean/types"
@@ -53,6 +48,7 @@ import { placeRegions } from "../_shared/regionPlaces"
 import TimeDock from "../_shared/TimeDock"
 import { useReducedMotion } from "../_shared/useReducedMotion"
 import { useStartCamera } from "../_shared/useStartCamera"
+import { playRange } from "./auto-range"
 import { blurbsFor, seasonOf, summaryOf } from "./outlook-text"
 import OutlookPanel from "./OutlookPanel"
 import { useForecastClock, useForecastFrames } from "./useForecastPlayback"
@@ -67,7 +63,7 @@ import {
 
 const HOUR_MS = 3_600_000
 /** Where the whole coast opens on a phone */
-const NARROW_CAMERA = [47.4, -123.6, 7]
+const NARROW_CAMERA = [47.4, -123.4, 7.5]
 const PACIFIC = "America/Los_Angeles"
 
 /** Each region: where its map opens, where its nights are reckoned and the area charted with the pins */
@@ -115,6 +111,8 @@ const weekdayFormat = pacific({ weekday: "short", day: "numeric" })
 const dayNameFormat = pacific({ weekday: "long" })
 /** How long the map rests before the outlook follows it */
 const VIEW_SETTLE_MS = 500
+/** How long it rests before the colours fit the view: as the cards move */
+const COLOUR_SETTLE_MS = 180
 const dockTime = pacific({ weekday: "short", hour: "numeric" })
 const dockDate = pacific({ month: "short", day: "numeric" })
 const hourOfDay = pacific({ hour: "numeric", hourCycle: "h23" })
@@ -126,31 +124,6 @@ function relative(t: number, now: number) {
   const d = Math.abs(h)
   const span = d >= 48 ? `${Math.round(d / 24)} days` : `${d} h`
   return h > 0 ? `In ${span}` : `${span} ago`
-}
-
-/** 2nd-98th percentile of the values in view, for "fit colours to view". */
-function percentileRange(
-  values: Float32Array,
-  grid: OceanGrid,
-  view: Box
-): [number, number] | null {
-  const { r0, r1, c0, c1 } = cellsInBox(grid, view)
-  const sample: number[] = []
-  const stride = Math.max(
-    1,
-    Math.floor(Math.sqrt(((r1 - r0 + 1) * (c1 - c0 + 1)) / 40000))
-  )
-  for (let r = r0; r <= r1; r += stride) {
-    for (let c = c0; c <= c1; c += stride) {
-      const v = values[r * grid.cols + c]
-      if (v === v) sample.push(v)
-    }
-  }
-  if (sample.length < 10) return null
-  sample.sort((a, b) => a - b)
-  const lo = sample[Math.floor(sample.length * 0.02)]
-  const hi = sample[Math.floor(sample.length * 0.98)]
-  return hi > lo ? [lo, hi] : null
 }
 
 interface Shown {
@@ -296,15 +269,38 @@ export default function ForecastExplorer({
     setPlaying(true)
   }, [shown, reducedMotion])
 
-  const [ranges, setRanges] = useState<Record<string, [number, number]>>({})
-  const rangeKey = selKey
-  const range = ranges[rangeKey] ?? defaultRange(variable, series?.range)
+  // The colours fit the water in view, over every hour that plays, once the
+  // map has come to rest; aragonite keeps 0-2, so that corrosive water (below
+  // 1) always has the same colours
+  const [colourView, setColourView] = useState<Box | null>(null)
+  const framesIn = loaded === 0 ? 0 : loaded < (hours?.length ?? 0) ? 1 : 2
+  // Counted when the browser is idle, never while it draws a frame
+  const [fitted, setFitted] = useState<{
+    key: string
+    range: [number, number] | null
+  } | null>(null)
+  useEffect(() => {
+    if (!manifest || !hours || !grid || !encoding || !colourView) return
+    if (variable.id === "ARAG" || framesIn === 0) return
+    return whenIdle(() => {
+      const frames = hours
+        .map((_, step) => peekFrame(manifest, { ...sel, step }))
+        .filter((b): b is Uint8Array => b instanceof Uint8Array)
+      setFitted({
+        key: selKey,
+        range: playRange(frames, encoding, grid, colourView),
+      })
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- recounted when the frames are first in, and all in
+  }, [manifest, hours, grid, encoding, colourView, selKey, framesIn])
+  const range =
+    (variable.id !== "ARAG" && fitted?.key === selKey && fitted.range) ||
+    defaultRange(variable, series?.range)
   const scale = useMemo(
     () => makeColorScale(variable.ramp(), range, variable.transform),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the range's values, not its identity
     [variable, range[0], range[1]]
   )
-  const viewRef = useRef<Box | null>(null)
 
   const valueAtCell = useCallback(
     (cell: Cell) => {
@@ -331,13 +327,17 @@ export default function ForecastExplorer({
   // one, when one is dropped)
   const [viewBox, setViewBox] = useState<Box | null>(null)
   const settleRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const colourRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const followView = (view: Box) => {
     if (settleRef.current) clearTimeout(settleRef.current)
     settleRef.current = setTimeout(() => setViewBox(view), VIEW_SETTLE_MS)
+    if (colourRef.current) clearTimeout(colourRef.current)
+    colourRef.current = setTimeout(() => setColourView(view), COLOUR_SETTLE_MS)
   }
   useEffect(
     () => () => {
       if (settleRef.current) clearTimeout(settleRef.current)
+      if (colourRef.current) clearTimeout(colourRef.current)
     },
     []
   )
@@ -504,43 +504,62 @@ export default function ForecastExplorer({
         marks={variable.threshold ? [variable.threshold.value] : undefined}
       />
       <p className="mt-0.5 text-[11px] opacity-75">
-        {variable.hint}
+        {
+          // The hints are for the surface: say which depth this is instead
+          level === "surface"
+            ? variable.hint
+            : variable.hint.replace(
+                "at the surface",
+                level === "bottom" ? "at the bottom" : `at ${level} m`
+              )
+        }
         {variable.threshold &&
           ` · notch: ${variable.threshold.label.toLowerCase()}`}
       </p>
-      <ToggleGroup
-        className="mt-1.5 grid w-full min-w-0 grid-flow-row grid-cols-4"
-        aria-label="Variable"
-        value={variable.id}
-        onValueChange={(v) => v && setVariableId(v)}
-      >
-        {variables.map((v) => (
-          <ToggleGroupItem
-            key={v.id}
-            value={v.id}
-            title={v.label}
-            className="px-1"
-          >
-            {v.short}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      {levels.length > 1 && (
+      {/* four to a row, or three on a narrow card */}
+      <div className="@container mt-1.5">
         <ToggleGroup
-          className="mt-1 w-full min-w-0 auto-cols-auto"
-          aria-label="Depth"
-          value={level}
-          onValueChange={(l) => l && setLevelChoice(l)}
+          className="grid w-full min-w-0 grid-flow-row grid-cols-3 @[15rem]:grid-cols-4"
+          aria-label="Variable"
+          value={variable.id}
+          onValueChange={(v) => v && setVariableId(v)}
         >
-          {levels.map((l) => (
-            <ToggleGroupItem key={l} value={l} className="px-1">
-              {levelLabel(l)}
+          {variables.map((v) => (
+            <ToggleGroupItem
+              key={v.id}
+              value={v.id}
+              title={v.label}
+              className="px-1"
+            >
+              {v.short}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+      </div>
+      {levels.length > 1 && (
+        // One row when the card is wide enough, and when it is drawn narrow,
+        // three to a row: never wider than the card
+        <div className="@container mt-1">
+          <ToggleGroup
+            className="flex w-full min-w-0 flex-wrap"
+            aria-label="Depth"
+            value={level}
+            onValueChange={(l) => l && setLevelChoice(l)}
+          >
+            {levels.map((l) => (
+              <ToggleGroupItem
+                key={l}
+                value={l}
+                className="flex-auto basis-[30%] px-1 @[15rem]:basis-auto"
+              >
+                {levelLabel(l)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
       )}
       <ToggleGroup
-        className="mt-1 w-full min-w-0 auto-cols-auto"
+        className="mt-1 flex w-full min-w-0 flex-wrap"
         aria-label="Model"
         value={regionId}
         onValueChange={changeRegion}
@@ -549,45 +568,13 @@ export default function ForecastExplorer({
           <ToggleGroupItem
             key={id}
             value={id}
-            className="px-1"
+            className="flex-auto px-1"
             title={manifest?.regions[id]?.label}
           >
             {REGION_SETTINGS[id]?.short ?? id}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <div className="mt-1 flex gap-2 text-[11px]">
-        <button
-          type="button"
-          className="cursor-pointer underline underline-offset-2 disabled:opacity-50"
-          disabled={!shown || !grid}
-          onClick={() => {
-            const r =
-              shown &&
-              grid &&
-              viewRef.current &&
-              percentileRange(shown.values, grid, viewRef.current)
-            if (r) setRanges((prev) => ({ ...prev, [rangeKey]: r }))
-          }}
-        >
-          Fit colours to view
-        </button>
-        {ranges[rangeKey] && (
-          <button
-            type="button"
-            className="cursor-pointer underline underline-offset-2"
-            onClick={() =>
-              setRanges((prev) => {
-                const next = { ...prev }
-                delete next[rangeKey]
-                return next
-              })
-            }
-          >
-            Reset
-          </button>
-        )}
-      </div>
     </MapLegend>
   )
 
@@ -654,10 +641,26 @@ export default function ForecastExplorer({
         : null
   const summary =
     blurbs?.length && blurbContext ? summaryOf(blurbs, blurbContext) : null
+  // A blurb's id is its variable, or its variable and level for those
+  // judged by a threshold: the row of what is on the map is the one explained
+  const selectedBlurb =
+    blurbs?.find((b) => b.id === `${variable.id}-${level}`) ??
+    blurbs?.find((b) => b.id === variable.id) ??
+    blurbs?.find((b) => b.id.startsWith(`${variable.id}-`))
+  const selectBlurb = (id: string) => {
+    const [v, l = "surface"] = id.split("-")
+    if (!variables.some((x) => x.id === v)) return null
+    return () => {
+      setVariableId(v)
+      setLevelChoice(l)
+    }
+  }
   const outlookPanel = manifest?.daily && (
     <OutlookPanel
       summary={summary}
       blurbs={blurbs}
+      selected={selectedBlurb?.id ?? null}
+      onSelect={selectBlurb}
       loading={outlookState.isValidating}
       failed={!!outlookState.error && !outlook}
       targets={[
@@ -728,8 +731,9 @@ export default function ForecastExplorer({
             priority: 1,
             content: outlookPanel,
             home: outlookHome,
-            size: { width: 320, height: 330 },
-            narrow: 270,
+            // wide enough for a row's name, bar and longest badge
+            size: { width: 340, height: 330 },
+            narrow: 300,
           },
         ]
       : []),
@@ -766,7 +770,6 @@ export default function ForecastExplorer({
             onHover={onHover}
             onClick={pinAt}
             onViewChange={(view) => {
-              viewRef.current = view
               followView(view)
             }}
             regions={placeRegions(grid?.regions, regionValue)}
@@ -792,7 +795,10 @@ export default function ForecastExplorer({
                 : null
             }
             controls={controls}
-            surface={level === "bottom" ? "sea-floor" : "sea-level"}
+            // A depth below the surface, like the bottom, is drawn on the
+            // sea floor, and only where the floor is deeper than it
+            surface={level === "surface" ? "sea-level" : "sea-floor"}
+            depth={Number(level) || undefined}
           />
         </>
       }
