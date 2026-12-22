@@ -50,7 +50,9 @@ import { useAnimationSeconds } from "./use-animation-seconds"
 /** The drifters that are not selected step back when some are */
 const UNSELECTED_ALPHA = 0.4
 /** A drifter that is selected or pointed at is this much larger */
-const ACTIVE_SCALE = 1.4
+const ACTIVE_SCALE = 1.8
+/** …and never smaller than this, px: the dot at the head of its line */
+const ACTIVE_MIN_RADIUS_PX = 4.5
 
 /** Animated dashes show when paused and zoomed in past this (site zoom). */
 const ANTS_MIN_ZOOM = 11
@@ -58,7 +60,7 @@ const ANTS_SPEED_PX_PER_S = 12
 
 /** Every drifter's track at once: thin, and thinner still zoomed out */
 const backgroundWidthPx = (zoom: number) =>
-  Math.min(1.75, Math.max(0.6, 3 * Math.pow(2, zoom - 11)))
+  Math.min(1.25, Math.max(0.5, 2.2 * Math.pow(2, zoom - 11)))
 
 interface Track {
   id: number
@@ -218,14 +220,27 @@ function DrifterMap({
       setSelected(new Set([info.index]))
       return
     }
-    if (!positions || !info.viewport) return
-    // Clicking the map selects every drifter inside the reticule
-    const r = reticuleAt(info.viewport, info.x, info.y)
+    // Clicking the map selects every drifter inside the reticule; where
+    // there are none (or off the map's water) it clears the selection
+    const r =
+      positions && info.viewport
+        ? reticuleAt(info.viewport, info.x, info.y)
+        : null
     setReticule(r)
-    if (!r) return
-    const inside = pointsInReticule(r, positions)
-    if (inside.length) setSelected(new Set(inside))
+    const inside = r && positions ? pointsInReticule(r, positions) : []
+    setSelected(new Set(inside))
   }
+
+  // Escape clears the selection too
+  useEffect(() => {
+    if (!selected.size) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented)
+        setSelected(new Set())
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [selected])
 
   const onInteractingChange = (interacting: boolean) => {
     setIsInteracting(interacting)
@@ -280,17 +295,26 @@ function DrifterMap({
     // A track that is only pointed at is fainter than the selected ones
     const strength = (id: number) => (selected.has(id) ? 1 : 0.6)
     const lineTriggers = [selected, isDark, highlighted.length]
-    const backgroundTrackColor = withAlpha(colors.drifter, 0.3)
+    const backgroundTrackColor = withAlpha(colors.drifter, 0.18)
     const backgroundWidth = backgroundWidthPx(toSiteZoom(viewState.zoom))
 
     const radius = drifterRadiusPx(mpp)
+    const activeRadius = Math.max(ACTIVE_MIN_RADIUS_PX, radius * ACTIVE_SCALE)
     const isActive = (index: number) =>
       selected.has(index) || hovered?.id === index
     const restAlpha = selected.size ? UNSELECTED_ALPHA : 1
+    // With a selection the others lose their bright heads and go back to the
+    // blue of their tails, so the selected ones are the only bright points
+    const restColor = selected.size ? colors.drifter : colors.head
     const drifterColor = (index: number): RGBA =>
       isActive(index)
         ? withAlpha(colors.active, 1)
-        : withAlpha(colors.drifter, restAlpha)
+        : withAlpha(restColor, restAlpha)
+    // An edge in the tail's blue keeps drifters that touch apart
+    const drifterRim = (index: number): RGBA =>
+      isActive(index)
+        ? rimColor(withAlpha(colors.active, 1))
+        : rimColor(withAlpha(colors.drifter, restAlpha))
     const colorTriggers = [selected, hovered?.id, isDark]
 
     return [
@@ -329,7 +353,7 @@ function DrifterMap({
         _pathType: "open",
         positionFormat: "XY",
         getColor: withAlpha(colors.drifter, 0.75 * restAlpha),
-        getWidth: Math.max(1, radius * 0.7),
+        getWidth: Math.max(1.2, radius * 0.8),
         widthUnits: "pixels",
         capRounded: true,
         jointRounded: true,
@@ -392,12 +416,12 @@ function DrifterMap({
         radiusUnits: "pixels",
         radiusScale: radius,
         getRadius: (_: unknown, { index }: { index: number }) =>
-          isActive(index) ? ACTIVE_SCALE : 1,
+          isActive(index) ? activeRadius / radius : 1,
         getFillColor: (_: unknown, { index }: { index: number }) =>
           drifterColor(index),
         stroked: true,
         getLineColor: (_: unknown, { index }: { index: number }) =>
-          rimColor(drifterColor(index)),
+          drifterRim(index),
         getLineWidth: rimWidthPx(radius),
         lineWidthUnits: "pixels",
         pickable: true,
@@ -414,7 +438,7 @@ function DrifterMap({
         data: highlighted,
         getPosition: (d) => [d.path[safeFrame * 2], d.path[safeFrame * 2 + 1]],
         radiusUnits: "pixels",
-        getRadius: radius * ACTIVE_SCALE,
+        getRadius: activeRadius,
         getFillColor: withAlpha(colors.active, 1),
         stroked: true,
         getLineColor: rimColor(withAlpha(colors.active, 1)),

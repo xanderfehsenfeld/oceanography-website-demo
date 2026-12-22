@@ -25,6 +25,9 @@ export default function TimelineStrip({
   label,
   formatValue,
   formatTime,
+  marker,
+  bands,
+  ticks: givenTicks,
 }: {
   /** UTC milliseconds for each index */
   times: number[]
@@ -41,6 +44,12 @@ export default function TimelineStrip({
   label: string
   formatValue: (v: number) => string
   formatTime: (t: number) => string
+  /** a labelled line at one time, such as "Now" */
+  marker?: { time: number; label: string }
+  /** spans of time to shade, such as the nights: [start, end] in UTC ms */
+  bands?: [number, number][]
+  /** labels along the bottom, instead of the strip's own (which are UTC) */
+  ticks?: { time: number; label: string }[]
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -121,8 +130,16 @@ export default function TimelineStrip({
   const nowValue = values?.[shown]
   const hasNow = nowValue !== undefined && nowValue === nowValue
 
-  const ticks = seasons ? [] : x.ticks(Math.max(2, Math.floor(width / 70)))
-  const tickFormat = x.tickFormat(Math.max(2, Math.floor(width / 70)))
+  const autoTicks = x.ticks(Math.max(2, Math.floor(width / 70)))
+  const autoFormat = x.tickFormat(Math.max(2, Math.floor(width / 70)))
+  const ticks = seasons
+    ? []
+    : (givenTicks ??
+      autoTicks.map((t) => ({ time: t.getTime(), label: autoFormat(t) })))
+  const markerX =
+    marker && marker.time >= times[i0] && marker.time <= times[i1]
+      ? x(marker.time)
+      : null
   // Dec-Feb is winter, so a calendar year starts and ends in it
   const month = new Date(times[shown]).getUTCMonth()
   const season = Math.floor(((month + 1) % 12) / 3)
@@ -164,6 +181,20 @@ export default function TimelineStrip({
     >
       {width > 0 && (
         <svg width={width} height={HEIGHT} aria-hidden className="block">
+          {bands?.map(([a, b]) => {
+            const x0 = Math.max(0, x(a))
+            const x1 = Math.min(width, x(b))
+            return x1 > x0 ? (
+              <rect
+                key={a}
+                x={x0}
+                y={0}
+                width={x1 - x0}
+                height={PLOT.bottom + 2}
+                className="fill-map-panel-foreground/[0.07]"
+              />
+            ) : null
+          })}
           {/* the part of the window already played */}
           <rect
             x={0}
@@ -202,6 +233,28 @@ export default function TimelineStrip({
             className="stroke-map-panel-foreground"
             strokeWidth={1.5}
           />
+          {markerX !== null && marker && (
+            <g>
+              <line
+                x1={markerX}
+                x2={markerX}
+                y1={0}
+                y2={PLOT.bottom + 2}
+                className="stroke-sky-500"
+                strokeWidth={1.5}
+                strokeDasharray="3 2"
+              />
+              <text
+                x={markerX + 3}
+                y={9}
+                textAnchor={markerX > width - 30 ? "end" : "start"}
+                dx={markerX > width - 30 ? -6 : 0}
+                className="fill-sky-600 text-[9px] font-semibold tracking-wide uppercase dark:fill-sky-400"
+              >
+                {marker.label}
+              </text>
+            </g>
+          )}
           {hasNow && (
             <circle
               cx={nowX}
@@ -236,16 +289,20 @@ export default function TimelineStrip({
               })
             : ticks.map((t) => (
                 <text
-                  key={t.getTime()}
-                  x={x(t)}
+                  key={t.time}
+                  x={x(t.time)}
                   y={HEIGHT - 4}
                   // A label at either end is kept inside the strip
                   textAnchor={
-                    x(t) < 14 ? "start" : x(t) > width - 14 ? "end" : "middle"
+                    x(t.time) < 14
+                      ? "start"
+                      : x(t.time) > width - 14
+                        ? "end"
+                        : "middle"
                   }
                   className="fill-map-panel-foreground/65 text-[10px] tabular-nums"
                 >
-                  {tickFormat(t)}
+                  {t.label}
                 </text>
               ))}
         </svg>

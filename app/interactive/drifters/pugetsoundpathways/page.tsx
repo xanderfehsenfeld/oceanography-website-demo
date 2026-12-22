@@ -20,7 +20,7 @@ export default async function Pages() {
         about={{
           title: "Puget Sound drifter pathways",
           summary:
-            "Point at the water to see where drifters starting near there go, in the latest three-day LiveOcean forecast. The two handles under the map set when the drift starts and ends.",
+            "Point at the water to see where drifters starting near there go, in the latest three-day LiveOcean forecast. Click to hold a spot. The two handles under the map set when the drift starts and ends.",
         }}
         dataFilenames={{ tracks: "PS_tracks.json", times: "PS_times.json" }}
         initialLat={48}
@@ -48,9 +48,12 @@ export default async function Pages() {
           marking its current position. The colour along a line shows the time
           since the drift start, from violet at the start to amber at the end.
           When you move the mouse, the lines clear and start again from the new
-          location. On a touch screen, tap the map instead. The box on the map
-          over the Olympic Peninsula shows how many drifters are nearby and how
-          far into the drift the animation has reached.
+          location. Click to hold the lines where they are, and click again to
+          let them follow the mouse. Only drifters in water joined to the mouse
+          are followed, not those across a peninsula or an island. On a touch
+          screen, tap the map instead. The box on the map over the Olympic
+          Peninsula shows how many drifters are nearby and how far into the
+          drift the animation has reached.
         </p>
 
         <p>

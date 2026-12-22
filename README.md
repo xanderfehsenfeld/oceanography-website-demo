@@ -72,6 +72,22 @@ uncomment it there.
 The request shows up in the `docker compose` log, and the first one takes a
 few seconds while the backend fetches the forecast from LiveOcean.
 
+### The home page's pictures and clips
+
+The pictures and hover clips on the home page are taken from the site itself
+and kept in `public/home/`. After changing how a tool looks, make them again:
+
+```bash
+pnpm run dev                       # in another terminal
+pnpm run home:media                # everything (about 15 minutes)
+pnpm run home:media currents bloom # only these
+```
+
+The names, the camera of each clip and what happens in it are in
+`scripts/home-media/recipes.ts`. It needs `ffmpeg`, Playwright's Chromium
+(`pnpm exec playwright install chromium`) and a real GPU. Don't edit the code
+while it films: a hot reload spoils the clip being made.
+
 ### Ocean data for the explorer pages
 
 The Marine Heatwaves, Daily Ocean Surface Explorer and Hypoxia Tracker pages

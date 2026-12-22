@@ -27,6 +27,10 @@ app/interactive/drifters/
   <variant>/page.tsx               ← the props and the page's text
 ```
 
+### 1b. The home page
+
+A new page needs a card on the home page too: an entry in `settings/home.ts` and, for a tool, a recipe in `scripts/home-media/recipes.ts` for its picture and hover clip (`pnpm run home:media <id>`, see README.md). `components/home/__tests__/home.test.ts` fails until both are there.
+
 ### 2. Feature Component
 
 For a new drifter tracks page, use `DrifterTracks` from the page:
