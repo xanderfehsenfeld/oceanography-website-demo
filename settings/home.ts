@@ -1,9 +1,9 @@
+import { Documents } from "@/settings/documents"
 import type { IconType } from "react-icons"
 import {
   LuActivity,
   LuBookOpen,
   LuCalendarRange,
-  LuChartNoAxesCombined,
   LuCompass,
   LuDatabase,
   LuDroplet,
@@ -12,11 +12,13 @@ import {
   LuFlaskConical,
   LuImages,
   LuInfo,
+  LuLayers,
   LuLayers2,
   LuLibrary,
   LuLocateFixed,
   LuMapPinned,
   LuMoon,
+  LuMousePointerClick,
   LuRepeat2,
   LuRoute,
   LuShell,
@@ -29,332 +31,230 @@ import {
   LuWind,
 } from "react-icons/lu"
 
+import { PageRoutes } from "@/lib/pageroutes"
+
 /**
- * What the home page links to. The pictures and clips come from
- * `pnpm run home:media` (scripts/home-media/), by the names given here.
+ * What the home page links to. The words are the site's own: each link is
+ * named as the menu names its page, each section as the menu's section. The
+ * pictures and clips come from `pnpm run home:media` (scripts/home-media/),
+ * by the names given here.
  */
 export interface HomeLink {
   href: string
   title: string
-  blurb?: string
   icon: IconType
 }
 
 export interface ToolLink extends HomeLink {
-  blurb: string
   /** public/home/{light,dark}/<media>.{webp,mp4} */
   media: string
   /** A picture only: nothing on that page moves by itself */
   still?: true
 }
 
-export interface ToolGroup {
-  id: string
-  title: string
-  blurb: string
-  icon: IconType
-  tools: ToolLink[]
-}
-
-export const TOOL_GROUPS: ToolGroup[] = [
-  {
-    id: "movement",
-    title: "Where the water goes",
-    blurb:
-      "Follow simulated drifters through the latest three-day forecast, or the average flow of any month since 2014.",
-    icon: LuWind,
-    tools: [
-      {
-        href: "/interactive/ocean/currents",
-        title: "Surface currents",
-        blurb: "The average flow, month by month from 2014 to 2024.",
-        icon: LuWind,
-        media: "currents",
-      },
-      {
-        href: "/interactive/drifters/pugetsound",
-        title: "Puget Sound drifters",
-        blurb: "Three days adrift in the latest forecast.",
-        icon: LuLocateFixed,
-        media: "drifters-pugetsound",
-      },
-      {
-        href: "/interactive/drifters/pugetsoundpathways",
-        title: "Drifter pathways",
-        blurb: "Point at the water to see where it goes next.",
-        icon: LuRoute,
-        media: "drifters-pathways",
-      },
-      {
-        href: "/interactive/drifters/willapaandgrays",
-        title: "Willapa & Grays drifters",
-        blurb: "In and out of the bays on six tides.",
-        icon: LuLocateFixed,
-        media: "drifters-willapa",
-      },
-      {
-        href: "/interactive/drifters/custom",
-        title: "Willapa Bay, 2025 release",
-        blurb: "Six groups of drifters let go in and near the bay.",
-        icon: LuCompass,
-        media: "drifters-custom",
-      },
-    ],
-  },
-  {
-    id: "properties",
-    title: "What the water is like",
-    blurb:
-      "A decade of modeled temperature, salt, oxygen and plankton, from the surface to the sea floor.",
-    icon: LuThermometer,
-    tools: [
-      {
-        href: "/interactive/ocean/hypoxia",
-        title: "Hypoxia tracker",
-        blurb: "Where the water at the sea floor runs low on oxygen.",
-        icon: LuActivity,
-        media: "hypoxia",
-      },
-      {
-        href: "/interactive/ocean/heatwaves",
-        title: "Marine heatwaves",
-        blurb: "Warmer or cooler than usual, 2014 to 2024.",
-        icon: LuThermometerSun,
-        media: "heatwaves",
-      },
-      {
-        href: "/interactive/ocean/surface",
-        title: "Daily ocean surface",
-        blurb: "Any day from 2013 to 2024, five variables.",
-        icon: LuCalendarRange,
-        media: "surface",
-      },
-      {
-        href: "/interactive/ocean/bloom",
-        title: "Spring bloom timing",
-        blurb: "The day each year when plankton take off.",
-        icon: LuSprout,
-        media: "bloom",
-      },
-      {
-        href: "/interactive/ocean/sections",
-        title: "Cross-sections",
-        blurb: "The water seen from the side, down to the floor.",
-        icon: LuLayers2,
-        media: "sections",
-      },
-    ],
-  },
-  {
-    id: "checks",
-    title: "How the model compares",
-    blurb: "Put the model next to what ships and buoys measured.",
-    icon: LuChartNoAxesCombined,
-    tools: [
-      {
-        href: "/interactive/observationsviewer",
-        title: "Observation viewer",
-        blurb: "Bottle samples from 2013 on, with the model's values.",
-        icon: LuTestTubeDiagonal,
-        media: "observations",
-      },
-      {
-        href: "/interactive/stations",
-        title: "Stations",
-        blurb: "A year of monthly casts against the model, place by place.",
-        icon: LuMapPinned,
-        media: "stations",
-        still: true,
-      },
-    ],
-  },
-]
-
 export interface MovieLink extends HomeLink {
-  region: string
   /** public/home/movies/<media>.{webp,mp4} */
   media: string
 }
 
-const movie = (
-  section: "forecastmovies" | "highresolutionsubmodels",
-  media: string,
-  region: string,
-  title: string,
-  icon: IconType
-): MovieLink => ({
-  href: `/docs/${section}/${media}`,
-  media,
-  region,
-  title,
-  icon,
-})
-
-const REGION = "Full region"
-const SHELF = "Washington shelf"
-const PUGET = "Puget Sound"
-const SOUTH = "South Puget Sound"
-const WILLAPA = "Willapa & Grays"
-
-export const MOVIES: MovieLink[] = [
-  movie(
-    "forecastmovies",
-    "p5_Phab_full_salt_top",
-    REGION,
-    "Surface salinity and drifters",
-    LuDroplets
-  ),
-  movie(
-    "forecastmovies",
-    "p5_full_oxygen_bot",
-    REGION,
-    "Bottom oxygen",
-    LuActivity
-  ),
-  movie(
-    "forecastmovies",
-    "p5_nshelf_oxygen_bot",
-    SHELF,
-    "Bottom oxygen, 5 days",
-    LuActivity
-  ),
-  movie(
-    "forecastmovies",
-    "p5_PS_temp_top",
-    PUGET,
-    "Surface temperature",
-    LuThermometer
-  ),
-  movie("forecastmovies", "p5_PS_speed_top", PUGET, "Surface currents", LuWind),
-  movie(
-    "highresolutionsubmodels",
-    "p5_oly_temp_top",
-    SOUTH,
-    "Surface temperature",
-    LuThermometer
-  ),
-  movie(
-    "highresolutionsubmodels",
-    "p5_oly_salt_top",
-    SOUTH,
-    "Surface salinity",
-    LuDroplets
-  ),
-  movie(
-    "highresolutionsubmodels",
-    "p5_willapa_temp_top",
-    WILLAPA,
-    "Surface temperature",
-    LuThermometer
-  ),
-  movie(
-    "highresolutionsubmodels",
-    "p5_willapa_salt_top",
-    WILLAPA,
-    "Surface salinity",
-    LuDroplets
-  ),
-  movie(
-    "highresolutionsubmodels",
-    "p5_willapa_speed_top",
-    WILLAPA,
-    "Surface currents",
-    LuWind
-  ),
-  movie(
-    "highresolutionsubmodels",
-    "p5_willapa_ARAG_top",
-    WILLAPA,
-    "Surface acidification",
-    LuShell
-  ),
-  movie(
-    "highresolutionsubmodels",
-    "p5_willapa_ARAG_bot",
-    WILLAPA,
-    "Bottom acidification",
-    LuShell
-  ),
-]
-
-export const MOVIES_ICON = LuFilm
-
-export interface ReadingGroup {
+export interface HomeSection<Link extends HomeLink = HomeLink> {
+  id: string
   title: string
   icon: IconType
-  links: HomeLink[]
+  links: Link[]
 }
 
-export const READING: ReadingGroup[] = [
+/** The menu's name for a page */
+function pageTitle(href: string) {
+  const page = PageRoutes.find((route) => route.href === href)
+  if (!page) throw new Error(`The menu has no page ${href}`)
+  return page.title
+}
+
+/** A section of the menu, with these of its pages in the menu's order */
+function section<Link extends HomeLink>(
+  href: string,
+  icon: IconType,
+  links: Omit<Link, "title">[]
+): HomeSection<Link> {
+  const entry = Documents.find((doc) => "href" in doc && doc.href === href)
+  if (!entry || !("title" in entry))
+    throw new Error(`The menu has no section ${href}`)
+  const order = (link: { href: string }) =>
+    PageRoutes.findIndex((route) => route.href === link.href)
+  return {
+    id: href.split("/").pop()!,
+    title: entry.title,
+    icon,
+    links: links
+      .map((link) => ({ ...link, title: pageTitle(link.href) }) as Link)
+      .sort((a, b) => order(a) - order(b)),
+  }
+}
+
+export const TOOLS = section<ToolLink>("/interactive", LuMousePointerClick, [
   {
-    title: "Background",
-    icon: LuBookOpen,
-    links: [
-      {
-        href: "/docs/background/tides_background",
-        title: "How tides work in Puget Sound",
-        icon: LuMoon,
-      },
-      {
-        href: "/docs/background/long_term_trends",
-        title: "A century of change in Puget Sound",
-        icon: LuTrendingUp,
-      },
-      {
-        href: "/docs/background/exchange_flow",
-        title: "The estuarine exchange flow",
-        icon: LuRepeat2,
-      },
-    ],
+    href: "/interactive/ocean/currents",
+    media: "currents",
+    icon: LuWind,
   },
   {
-    title: "About the model",
-    icon: LuInfo,
-    links: [
-      {
-        href: "/docs/aboutthemodel/how_it_works",
-        title: "How the model works",
-        icon: LuWaves,
-      },
-      {
-        href: "/docs/aboutthemodel/how_we_test_it",
-        title: "How we test the model",
-        icon: LuFlaskConical,
-      },
-      {
-        href: "/docs/aboutthemodel/data_access",
-        title: "Data access",
-        icon: LuDatabase,
-      },
-      {
-        href: "/docs/aboutthemodel/references",
-        title: "References",
-        icon: LuLibrary,
-      },
-    ],
+    href: "/interactive/drifters/pugetsound",
+    media: "drifters-pugetsound",
+    icon: LuLocateFixed,
   },
   {
-    title: "Gallery",
-    icon: LuImages,
-    links: [
-      {
-        href: "/docs/gallery/salinity_year",
-        title: "A year of modeled salinity",
-        icon: LuDroplet,
-      },
-      {
-        href: "/docs/gallery/oxygen_year",
-        title: "A year of modeled oxygen",
-        icon: LuActivity,
-      },
-      {
-        href: "/docs/gallery/phytoplankton_year",
-        title: "A year of modeled phytoplankton",
-        icon: LuSprout,
-      },
-    ],
+    href: "/interactive/drifters/pugetsoundpathways",
+    media: "drifters-pathways",
+    icon: LuRoute,
   },
+  {
+    href: "/interactive/drifters/willapaandgrays",
+    media: "drifters-willapa",
+    icon: LuLocateFixed,
+  },
+  {
+    href: "/interactive/drifters/custom",
+    media: "drifters-custom",
+    icon: LuCompass,
+  },
+  {
+    href: "/interactive/ocean/hypoxia",
+    media: "hypoxia",
+    icon: LuActivity,
+  },
+  {
+    href: "/interactive/ocean/heatwaves",
+    media: "heatwaves",
+    icon: LuThermometerSun,
+  },
+  {
+    href: "/interactive/ocean/surface",
+    media: "surface",
+    icon: LuCalendarRange,
+  },
+  {
+    href: "/interactive/ocean/bloom",
+    media: "bloom",
+    icon: LuSprout,
+  },
+  {
+    href: "/interactive/ocean/sections",
+    media: "sections",
+    icon: LuLayers2,
+  },
+  {
+    href: "/interactive/observationsviewer",
+    media: "observations",
+    icon: LuTestTubeDiagonal,
+  },
+  {
+    href: "/interactive/stations",
+    media: "stations",
+    icon: LuMapPinned,
+    still: true,
+  },
+])
+
+export const MOVIE_SECTIONS = [
+  section<MovieLink>("/docs/forecastmovies", LuFilm, [
+    {
+      href: "/docs/forecastmovies/p5_Phab_full_salt_top",
+      media: "p5_Phab_full_salt_top",
+      icon: LuDroplets,
+    },
+    {
+      href: "/docs/forecastmovies/p5_full_oxygen_bot",
+      media: "p5_full_oxygen_bot",
+      icon: LuActivity,
+    },
+    {
+      href: "/docs/forecastmovies/p5_nshelf_oxygen_bot",
+      media: "p5_nshelf_oxygen_bot",
+      icon: LuActivity,
+    },
+    {
+      href: "/docs/forecastmovies/p5_PS_temp_top",
+      media: "p5_PS_temp_top",
+      icon: LuThermometer,
+    },
+    {
+      href: "/docs/forecastmovies/p5_PS_speed_top",
+      media: "p5_PS_speed_top",
+      icon: LuWind,
+    },
+  ]),
+  section<MovieLink>("/docs/highresolutionsubmodels", LuLayers, [
+    {
+      href: "/docs/highresolutionsubmodels/p5_oly_temp_top",
+      media: "p5_oly_temp_top",
+      icon: LuThermometer,
+    },
+    {
+      href: "/docs/highresolutionsubmodels/p5_oly_salt_top",
+      media: "p5_oly_salt_top",
+      icon: LuDroplets,
+    },
+    {
+      href: "/docs/highresolutionsubmodels/p5_willapa_temp_top",
+      media: "p5_willapa_temp_top",
+      icon: LuThermometer,
+    },
+    {
+      href: "/docs/highresolutionsubmodels/p5_willapa_salt_top",
+      media: "p5_willapa_salt_top",
+      icon: LuDroplets,
+    },
+    {
+      href: "/docs/highresolutionsubmodels/p5_willapa_speed_top",
+      media: "p5_willapa_speed_top",
+      icon: LuWind,
+    },
+    {
+      href: "/docs/highresolutionsubmodels/p5_willapa_ARAG_top",
+      media: "p5_willapa_ARAG_top",
+      icon: LuShell,
+    },
+    {
+      href: "/docs/highresolutionsubmodels/p5_willapa_ARAG_bot",
+      media: "p5_willapa_ARAG_bot",
+      icon: LuShell,
+    },
+  ]),
 ]
+
+export const READING = (
+  [
+    {
+      section: "/docs/background",
+      icon: LuBookOpen,
+      links: [
+        { href: "/docs/background/tides_background", icon: LuMoon },
+        { href: "/docs/background/long_term_trends", icon: LuTrendingUp },
+        { href: "/docs/background/exchange_flow", icon: LuRepeat2 },
+      ],
+    },
+    {
+      section: "/docs/aboutthemodel",
+      icon: LuInfo,
+      links: [
+        { href: "/docs/aboutthemodel/how_it_works", icon: LuWaves },
+        { href: "/docs/aboutthemodel/how_we_test_it", icon: LuFlaskConical },
+        { href: "/docs/aboutthemodel/data_access", icon: LuDatabase },
+        { href: "/docs/aboutthemodel/references", icon: LuLibrary },
+      ],
+    },
+    {
+      section: "/docs/gallery",
+      icon: LuImages,
+      links: [
+        { href: "/docs/gallery/salinity_year", icon: LuDroplet },
+        { href: "/docs/gallery/oxygen_year", icon: LuActivity },
+        { href: "/docs/gallery/phytoplankton_year", icon: LuSprout },
+      ],
+    },
+  ] as const
+).map(({ section: href, icon, links }) => section(href, icon, [...links]))
 
 export const NANOOS_URL =
   "http://nvs.nanoos.org/Explorer?action=overlay:liveocean_temp"

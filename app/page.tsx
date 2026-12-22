@@ -1,10 +1,10 @@
 import { toMetadata } from "@/lib/search/metadata"
-import { HomeToday } from "@/components/home/variants"
+import { HomePage } from "@/components/home/home-page"
 
 import { searchMeta } from "./search-meta"
 
 export const metadata = toMetadata(searchMeta, "/")
 
 export default function Home() {
-  return <HomeToday />
+  return <HomePage />
 }

@@ -156,6 +156,12 @@ function paintDrifters(
  * day's forecast, straight from the LiveOcean group's bucket. Without them
  * (offline, data saving) the map still stands.
  */
+/** The picture's height: the window's, less the bar at the top */
+const HEIGHT = {
+  min: "min-h-[max(38rem,calc(100svh-4rem))]",
+  fixed: "h-[max(38rem,calc(100svh-4rem))]",
+}
+
 export function DrifterHero({
   children,
   className,
@@ -165,6 +171,7 @@ export function DrifterHero({
   className?: string
 }) {
   const box = useRef<HTMLDivElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
   const pathsCanvas = useRef<HTMLCanvasElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [forecast, setForecast] = useState<Forecast | null>(null)
@@ -219,7 +226,7 @@ export function DrifterHero({
   })
 
   const layOut = useEffectEvent(() => {
-    const element = box.current
+    const element = stage.current
     if (!element || !forecast || !pathsCanvas.current || !canvas.current) return
     const { width, height } = element.getBoundingClientRect()
     const ratio = Math.min(2, window.devicePixelRatio || 1)
@@ -240,9 +247,9 @@ export function DrifterHero({
 
   // Sizes, and the colours of the theme
   useEffect(() => {
-    if (!forecast || !box.current) return
+    if (!forecast || !stage.current) return
     const resize = new ResizeObserver(() => layOut())
-    resize.observe(box.current)
+    resize.observe(stage.current)
     const theme = new MutationObserver(() => layOut())
     theme.observe(document.documentElement, { attributeFilter: ["class"] })
     return () => {
@@ -286,66 +293,88 @@ export function DrifterHero({
     <div
       ref={box}
       data-testid="drifter-hero"
-      className={cn("relative isolate overflow-hidden bg-muted", className)}
+      className={cn("relative isolate", HEIGHT.min, className)}
     >
+      {/* As tall as the window, however tall the words in front grow: what
+          opens in them goes on down the page and the map stays put */}
       <div
-        aria-hidden
-        className="absolute inset-0 -z-10"
-        style={{ "--focus": `${FOCUS_X * 100}% ${FOCUS_Y * 100}%` } as never}
+        ref={stage}
+        className={cn(
+          "absolute inset-x-0 top-0 -z-10 overflow-hidden bg-muted",
+          HEIGHT.fixed
+        )}
       >
-        <Image
-          src="/home/hero-light.webp"
-          alt=""
-          fill
-          sizes="100vw"
-          // Not eager: that would load the other theme's as well
-          loading="lazy"
-          fetchPriority="high"
-          className="object-cover object-(--focus) dark:hidden"
-        />
-        <Image
-          src="/home/hero-dark.webp"
-          alt=""
-          fill
-          sizes="100vw"
-          // Not eager: that would load the other theme's as well
-          loading="lazy"
-          fetchPriority="high"
-          className="hidden object-cover object-(--focus) dark:block"
-        />
-        <canvas ref={pathsCanvas} className={canvasClass} />
-        <canvas ref={canvas} className={canvasClass} />
-        {/* Under the words, so they read on any part of the map */}
-        <div className="absolute inset-0 bg-linear-to-t from-(--page) from-5% via-(--page)/70 via-45% to-transparent to-75% md:bg-linear-to-r md:from-(--page)/90 md:from-0% md:via-(--page)/55 md:via-35% md:to-transparent md:to-60%" />
+        <div
+          aria-hidden
+          className="absolute inset-0"
+          style={{ "--focus": `${FOCUS_X * 100}% ${FOCUS_Y * 100}%` } as never}
+        >
+          <Image
+            src="/home/hero-light.webp"
+            alt=""
+            fill
+            sizes="100vw"
+            // Not eager: that would load the other theme's as well
+            loading="lazy"
+            fetchPriority="high"
+            className="object-cover object-(--focus) dark:hidden"
+          />
+          <Image
+            src="/home/hero-dark.webp"
+            alt=""
+            fill
+            sizes="100vw"
+            // Not eager: that would load the other theme's as well
+            loading="lazy"
+            fetchPriority="high"
+            className="hidden object-cover object-(--focus) dark:block"
+          />
+          <canvas ref={pathsCanvas} className={canvasClass} />
+          <canvas ref={canvas} className={canvasClass} />
+          {/* Under the words, so they read on any part of the map */}
+          <div className="absolute inset-0 bg-linear-to-t from-(--page) from-5% via-(--page)/70 via-45% to-transparent to-75% md:bg-linear-to-r md:from-(--page)/90 md:from-0% md:via-(--page)/55 md:via-35% md:to-transparent md:to-60%" />
+          {/* Into the page below, which the words may run on to */}
+          <div className="absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-(--page) to-transparent max-md:hidden" />
+        </div>
       </div>
 
-      {children}
-
       {forecast && (
-        <div className="map-surface absolute top-3 right-3 flex items-center gap-3 rounded-lg border py-1.5 pr-3 pl-1.5 text-sm md:top-auto md:right-4 md:bottom-4 lg:right-8 lg:bottom-6">
-          <button
-            type="button"
-            onClick={() => setIsPlaying((was) => !was)}
-            aria-label={isPlaying ? "Pause the drifters" : "Play the drifters"}
-            className="grid size-9 cursor-pointer place-items-center rounded-md hover:bg-map-panel-hover"
-          >
-            {isPlaying ? (
-              <LuPause className="size-4 fill-current" />
-            ) : (
-              <LuPlay className="size-4 fill-current" />
-            )}
-          </button>
-          <p>
-            <span className="block font-semibold tabular-nums">
-              {forecast.hours[hour]}
-            </span>
-            <span className="block text-xs text-muted-foreground">
-              {forecast.drift.drifters.toLocaleString("en-US")} simulated
-              drifters, latest forecast
-            </span>
-          </p>
+        // In front of the words, kept to the picture's height
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-x-0 top-0 z-10",
+            HEIGHT.fixed
+          )}
+        >
+          <div className="map-surface pointer-events-auto absolute top-3 right-3 flex items-center gap-3 rounded-lg border py-1.5 pr-3 pl-1.5 text-sm md:top-auto md:right-4 md:bottom-4 lg:right-8 lg:bottom-6">
+            <button
+              type="button"
+              onClick={() => setIsPlaying((was) => !was)}
+              aria-label={
+                isPlaying ? "Pause the drifters" : "Play the drifters"
+              }
+              className="grid size-9 cursor-pointer place-items-center rounded-md hover:bg-map-panel-hover"
+            >
+              {isPlaying ? (
+                <LuPause className="size-4 fill-current" />
+              ) : (
+                <LuPlay className="size-4 fill-current" />
+              )}
+            </button>
+            <p>
+              <span className="block font-semibold tabular-nums">
+                {forecast.hours[hour]}
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                {forecast.drift.drifters.toLocaleString("en-US")} simulated
+                drifters, latest forecast
+              </span>
+            </p>
+          </div>
         </div>
       )}
+
+      {children}
     </div>
   )
 }

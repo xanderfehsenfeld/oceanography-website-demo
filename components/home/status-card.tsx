@@ -59,25 +59,25 @@ export function StatusCard({
 
   return (
     <section
-      aria-label="Forecast status"
+      aria-label="LiveOcean's latest forecast files"
       data-testid="forecast-status"
       className={cn("map-surface rounded-lg border p-4 text-sm", className)}
     >
       <h2 className="flex items-center gap-2 font-semibold">
         <LuRadio aria-hidden className="size-4 text-map-panel-cool" />
-        Forecast status
+        LiveOcean&apos;s latest forecast files
       </h2>
 
       {error && !status ? (
         <p className="mt-2 text-muted-foreground">
-          The forecast server isn&apos;t answering, so the latest file times
-          can&apos;t be shown.
+          LiveOcean&apos;s file server isn&apos;t answering, so the latest file
+          times can&apos;t be shown.
         </p>
       ) : (
         <>
           <dl className="mt-3 flex justify-between gap-4 sm:grid sm:grid-cols-2">
             <div>
-              <dt className="text-muted-foreground">Last file received</dt>
+              <dt className="text-muted-foreground">Latest file posted</dt>
               <dd className="mt-0.5 min-h-10">
                 <span className="block font-semibold whitespace-nowrap tabular-nums">
                   {status && now
@@ -92,7 +92,7 @@ export function StatusCard({
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Next one expected</dt>
+              <dt className="text-muted-foreground">Next expected</dt>
               <dd className="mt-0.5 min-h-10">
                 <span className="block font-semibold whitespace-nowrap tabular-nums">
                   {status && now

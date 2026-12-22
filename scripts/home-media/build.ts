@@ -7,7 +7,7 @@
  *   pnpm run home:media --theme dark --url http://localhost:3001
  *
  * The names are the ids in recipes.ts, or a whole group: `tools`, `movies`,
- * `hero`, `year`. Everything lands in public/home/, which is in git.
+ * `hero`. Everything lands in public/home/, which is in git.
  *
  * Needs ffmpeg on the PATH, Playwright's Chromium
  * (`pnpm exec playwright install chromium`) and a real GPU: the maps are too
@@ -33,12 +33,8 @@ import { homographyOf } from "./camera"
 import {
   HERO,
   MOVIE_CLIPS,
-  showDate,
-  showVariable,
   THEMES,
   TOOL_CLIPS,
-  YEAR_CAMERA,
-  YEAR_CHAPTERS,
   type Camera,
   type Theme,
   type ToolClip,
@@ -386,57 +382,12 @@ async function hero(browser: Browser, theme: Theme) {
   }
 }
 
-/** The scroll-driven year: dark only, as the section is dark in both themes */
-async function year(browser: Browser) {
-  const size = { width: 1600, height: 1000 }
-  const out = path.join(OUT, "year")
-  mkdirSync(out, { recursive: true })
-  for (const chapter of YEAR_CHAPTERS) {
-    if (!isWanted("year", chapter.id)) continue
-    console.log(`year ${chapter.id}`)
-    const page = await openPage(browser, "dark", size)
-    const isMonthly = chapter.dates[0].length === 7
-    const open = async (query?: Record<string, string>) => {
-      await page.goto(mapUrl(chapter.path, YEAR_CAMERA, query), {
-        waitUntil: "domcontentloaded",
-        timeout: 120_000,
-      })
-      await page.locator("#map canvas").first().waitFor({ timeout: 60_000 })
-      await page.addStyleTag({ content: ONLY_THE_MAP })
-      await wait(page, 14)
-    }
-    try {
-      if (chapter.variable) {
-        await open()
-        await showVariable(page, chapter.variable)
-      }
-      for (const [i, date] of chapter.dates.entries()) {
-        if (isMonthly) await open({ t: date })
-        else {
-          await showDate(page, date)
-          await wait(page, i ? 5 : 9)
-        }
-        await inTempDir(async (dir) => {
-          const shot = path.join(dir, "frame.png")
-          await page.screenshot({ path: shot })
-          const file = path.join(out, `${chapter.id}-${i}.webp`)
-          webp(shot, file, "scale=1440:-2:flags=lanczos", 74)
-          report(file)
-        })
-      }
-    } finally {
-      await page.close()
-    }
-  }
-}
-
 async function main() {
   movieClips()
 
   const clips = TOOL_CLIPS.filter(({ id }) => isWanted("tools", id))
   const wantsHero = isWanted("hero", "hero")
-  const wantsYear = YEAR_CHAPTERS.some(({ id }) => isWanted("year", id))
-  if (!clips.length && !wantsHero && !wantsYear) return
+  if (!clips.length && !wantsHero) return
 
   try {
     await fetch(options.url)
@@ -471,7 +422,6 @@ async function main() {
           toolClip(browser, clip, theme)
         )
     }
-    if (wantsYear) await attempt("year", () => year(browser))
   } finally {
     await browser.close()
   }
