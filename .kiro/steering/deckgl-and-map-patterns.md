@@ -72,7 +72,7 @@ The ocean explorers: `FieldMap` (`field-map.tsx`; heatwaves, surface, hypoxia, b
 ## Tile sets (`tiles/`)
 
 - Both tile sets the maps load (terrain and basemap) are built by code in `tiles/` and published to their own GitHub Pages repositories (`terrain-tiles`, `openmap-tiles-demo`) by `tiles/publish.sh`, which force-pushes a single history-less commit. Those repositories hold no code. Each Pages site is capped at 1 GB. See `tiles/README.md`.
-- The terrain tile set is version 3: `{z}/{x}/{y}.bin` files in the `hq16` encoding (`components/map/deck/hq16.ts`), named by its `manifest.json` (`tileTemplate` in `terrain-manifest.ts`). Zoom 12 covers all land, zoom 13 the US side where it adds most within the 1 GB budget. Inland tiles refine as far as the manifest has them (`LAND_RULES`); the sea floor to zoom 12 (`FLOOR_RULES`). The paragraphs below about Terrarium PNGs and a max zoom of 11 describe the first tile set.
+- The terrain tile set is version 3: `{z}/{x}/{y}.bin` files in the `hq16` encoding (`components/map/deck/hq16.ts`), named by its `manifest.json` (`tileTemplate` in `terrain-manifest.ts`). A failed manifest request is retried; if it never arrives the map reads the default address, which ends in `.bin` (`encodingOf`), up to zoom 11, so it never falls back to PNGs that no longer exist. Zoom 12 covers all land, zoom 13 the US side where it adds most within the 1 GB budget. Inland tiles refine as far as the manifest has them (`LAND_RULES`); the sea floor to zoom 12 (`FLOOR_RULES`). The paragraphs below about Terrarium PNGs and a max zoom of 11 describe the first tile set.
 
 ## Terrain (`components/map/deck/terrain.ts`)
 

@@ -13,7 +13,7 @@ import {
 } from "../terrain"
 import { clipToMask, isSea, stackLayers } from "../water-mask"
 
-const OWN = "https://xanderfehsenfeld.github.io/terrain-tiles/{z}/{x}/{y}.png"
+const OWN = "https://xanderfehsenfeld.github.io/terrain-tiles/{z}/{x}/{y}.bin"
 
 describe("tile hosts", () => {
   /**
