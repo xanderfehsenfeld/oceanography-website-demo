@@ -74,16 +74,38 @@ describe("blurbFor", () => {
     expect(b.text).toContain("More river water than usual")
   })
 
-  it("says beyond the record", () => {
+  it("names the direction and the years beyond the record", () => {
     const item: OutlookItem = {
       kind: "ranked",
       variable: "temp",
       values: [13, 13, 13],
       days: [ranked(13, 100, "record-high"), null, null],
     }
-    expect(blurbFor(item, outlook, ctx)!.text).toContain(
+    const b = blurbFor(item, outlook, ctx)!
+    expect(b.status).toBe("Warmest of 2013–24")
+    expect(b.text).toContain(
       "warmer than on any day of late December in 2013–2024"
     )
+    const fresh = blurbFor(
+      {
+        ...item,
+        variable: "salt",
+        days: [ranked(13, 0, "record-low"), null, null],
+      },
+      outlook,
+      ctx
+    )!
+    expect(fresh.status).toBe("Freshest of 2013–24")
+    const phyto = blurbFor(
+      {
+        ...item,
+        variable: "phytoplankton",
+        days: [ranked(13, 0, "record-low"), null, null],
+      },
+      outlook,
+      ctx
+    )!
+    expect(phyto.status).toBe("Lowest of 2013–24")
   })
 
   it("explains why a variable is not compared", () => {
