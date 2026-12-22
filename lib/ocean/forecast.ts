@@ -57,6 +57,13 @@ export interface ForecastManifest {
   path: string
   regions: Record<string, ForecastRegion>
   tides?: TideSeries[]
+  /** each forecast day's mean field, for the outlook */
+  daily?: {
+    path: string
+    region: string
+    /** by variable, then level: the days that have a file */
+    series: Record<string, Record<string, number[]>>
+  }
 }
 
 const FORECAST_BASE = `${OCEAN_DATA_BASE}/forecast`
