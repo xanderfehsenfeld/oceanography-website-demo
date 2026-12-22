@@ -1,16 +1,13 @@
-import datetime
+from datetime import date, datetime, timedelta
+
 import responses
-from responses import matchers
-
-from django.test import SimpleTestCase, Client, TestCase
-
-from datetime import datetime, timedelta
+from django.test import Client, TestCase
 
 from django.utils import timezone
 from unittest import mock
 
 
-from .models import DrifterSnapshot, LiveOceanDrifterForecast, Track
+from world.models import LiveOceanDrifterForecast
 
 
 expected_times_response = [
@@ -38,9 +35,20 @@ expected_tracks_response = [
 ]
 
 
+def store_forecast():
+    """A forecast as an earlier visit left it in the database"""
+    return LiveOceanDrifterForecast.objects.create(
+        name="PS_tracks.json, PS_times.json for 2026-06-24",
+        date_of_query=date(2026, 6, 24),
+        tracks_filename="PS_tracks.json",
+        # Long enough to be worth compressing
+        drifters_forecast=[{"x": ["-122.895"] * 50, "y": ["47.050"] * 50}],
+        times=[{"t": ["06/23/2026 - 05PM PDT"]}],
+    )
+
+
 class LiveOceanDrifterForecastViewTests(TestCase):
 
-    fixtures = ["one-forecast.json"]
     times_file = "PS_times.json"
     tracks_file = "PS_tracks.json"
 
@@ -75,7 +83,7 @@ class LiveOceanDrifterForecastViewTests(TestCase):
         )
 
         # Select the forecast from the test
-        self.test_forecast = LiveOceanDrifterForecast.objects.first()
+        self.test_forecast = store_forecast()
 
     @responses.activate
     @mock.patch('world.views.datetime')
@@ -190,14 +198,13 @@ class UpstreamCheckTests(TestCase):
     one, which it does at a time of its own each day.
     """
 
-    fixtures = ["one-forecast.json"]
     times_file = "PS_times.json"
     tracks_file = "PS_tracks.json"
     upstream = "https://s3.kopah.uw.edu/liveocean-web/{}"
 
     def setUp(self):
         self.client = Client()
-        self.forecast = LiveOceanDrifterForecast.objects.first()
+        self.forecast = store_forecast()
         self.forecast.upstream_version = '"tracks-1" "times-1"'
         self.forecast.save()
         self.endpoint = "/api/forecast/drifters/{}-{}".format(
