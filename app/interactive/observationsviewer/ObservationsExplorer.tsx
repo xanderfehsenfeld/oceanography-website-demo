@@ -1,9 +1,9 @@
 "use client"
 
+import { Where } from "@/components/map/water-name"
 import { ReactNode, useCallback, useMemo, useState } from "react"
 import { useTheme } from "next-themes"
 
-import { formatLatLng } from "@/lib/ocean/grid"
 import {
   mapCamera,
   oneOf,
@@ -386,9 +386,7 @@ export default function ObservationsExplorer({
     <>
       {describe(highlight.id)}
       <br />
-      <span className="opacity-75">
-        {formatLatLng(highlight.lat, highlight.lng)}
-      </span>
+      <Where lat={highlight.lat} lng={highlight.lng} />
       {bottles && !bottles.has(highlight.id) && (
         <>
           <br />

@@ -1,5 +1,6 @@
 "use client"
 
+import { useWaterRegions, waterName } from "@/components/map/water-name"
 import {
   ReactNode,
   useEffect,
@@ -178,6 +179,8 @@ function DrifterMap({
   } | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
   const [reticule, setReticule] = useState<ReticuleState | null>(null)
+  // The ring is labelled with the name of the water it is on
+  const waterRegions = useWaterRegions()
   const [isInteracting, setIsInteracting] = useState(false)
   /** Current zoom in the site's (Leaflet) scale */
   const [currentZoom, setCurrentZoom] = useState(zoom)
@@ -457,7 +460,15 @@ function DrifterMap({
       layers={layers}
       // Map furniture, not data: shown over land too, and above the data
       overlayLayers={({ isDark }) =>
-        reticuleLayers(isInteracting ? null : reticule, isDark)
+        reticuleLayers(
+          isInteracting ? null : reticule,
+          isDark,
+          // The basin is on the map already
+          reticule &&
+            waterName(waterRegions, reticule.latitude, reticule.longitude, {
+              withBasin: false,
+            })
+        )
       }
       onHover={onHover}
       onClick={onClick}
@@ -476,6 +487,16 @@ function DrifterMap({
       overlay={
         hovered && (
           <Tooltip x={hovered.x} y={hovered.y}>
+            {/* Where the drifter is now: positions are lng, lat */}
+            {positions &&
+              (() => {
+                const name = waterName(
+                  waterRegions,
+                  positions[hovered.id * 2 + 1],
+                  positions[hovered.id * 2]
+                )
+                return name && <p className="font-medium">{name}</p>
+              })()}
             <p>
               id: {hovered.id} , speed: {hoveredSpeedMph} mph, frame:{" "}
               {safeFrame}/{frameCount}

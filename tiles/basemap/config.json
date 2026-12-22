@@ -1,0 +1,120 @@
+{
+	"layers": {
+		"place": {
+			"minzoom": 0,
+			"maxzoom": 15
+		},
+		"waterway": {
+			"minzoom": 8,
+			"maxzoom": 14,
+			"simplify_below": 12,
+			"simplify_level": 0.0003
+		},
+		"waterway_detail": {
+			"minzoom": 12,
+			"maxzoom": 14,
+			"write_to": "waterway"
+		},
+		"water": {
+			"minzoom": 6,
+			"maxzoom": 14,
+			"simplify_below": 12,
+			"simplify_level": 0.0003,
+			"simplify_algorithm": "visvalingam"
+		},
+		"ocean": {
+			"minzoom": 0,
+			"maxzoom": 14,
+			"source": "/work/coastline/water_polygons.shp",
+			"filter_below": 12,
+			"filter_area": 0.5,
+			"simplify_below": 13,
+			"simplify_level": 0.0001,
+			"simplify_algorithm": "visvalingam",
+			"write_to": "water"
+		},
+		"water_name": {
+			"minzoom": 14,
+			"maxzoom": 14
+		},
+		"water_name_detail": {
+			"minzoom": 14,
+			"maxzoom": 14,
+			"write_to": "water_name"
+		},
+		"park": {
+			"minzoom": 0,
+			"maxzoom": 14
+		},
+		"landuse": {
+			"minzoom": 4,
+			"maxzoom": 14,
+			"simplify_below": 13,
+			"simplify_level": 0.0003,
+			"simplify_algorithm": "visvalingam"
+		},
+		"urban_areas": {
+			"minzoom": 4,
+			"maxzoom": 8,
+			"source": "/work/landcover/ne_10m_urban_areas/ne_10m_urban_areas.shp",
+			"source_columns": [
+				"featurecla"
+			],
+			"simplify_below": 7,
+			"simplify_level": 0.0003,
+			"simplify_algorithm": "visvalingam",
+			"write_to": "landuse"
+		},
+		"landcover": {
+			"minzoom": 0,
+			"maxzoom": 14,
+			"simplify_below": 13,
+			"simplify_level": 0.0003,
+			"simplify_algorithm": "visvalingam"
+		},
+		"ice_shelf": {
+			"minzoom": 0,
+			"maxzoom": 9,
+			"source": "/work/landcover/ne_10m_antarctic_ice_shelves_polys/ne_10m_antarctic_ice_shelves_polys.shp",
+			"source_columns": [
+				"featurecla"
+			],
+			"simplify_below": 13,
+			"simplify_level": 0.0005,
+			"simplify_algorithm": "visvalingam",
+			"write_to": "landcover"
+		},
+		"glacier": {
+			"minzoom": 2,
+			"maxzoom": 9,
+			"source": "/work/landcover/ne_10m_glaciated_areas/ne_10m_glaciated_areas.shp",
+			"source_columns": [
+				"featurecla"
+			],
+			"simplify_below": 13,
+			"simplify_level": 0.0005,
+			"simplify_algorithm": "visvalingam",
+			"write_to": "landcover"
+		}
+	},
+	"settings": {
+		"minzoom": 6,
+		"maxzoom": 13,
+		"basezoom": 13,
+		"include_ids": false,
+		"combine_below": 13,
+		"name": "Tilemaker to OpenMapTiles schema",
+		"version": "3.0",
+		"description": "Tile config based on OpenMapTiles schema",
+		"compress": "none",
+		"filemetadata": {
+			"tilejson": "2.0.0",
+			"scheme": "xyz",
+			"type": "baselayer",
+			"format": "pbf",
+			"tiles": [
+				"https://xanderfehsenfeld.github.io/openmap-tiles-demo/{z}/{x}/{y}.pbf"
+			]
+		}
+	}
+}

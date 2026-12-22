@@ -3,11 +3,11 @@
 import { useMemo } from "react"
 
 import { dayOfYearTime, formatDayOfYear, runningMean } from "@/lib/ocean/bloom"
-import { formatLatLng } from "@/lib/ocean/grid"
 import type { BloomDefinition } from "@/lib/ocean/types"
 import TimeSeriesChart, {
   type ChartMarker,
 } from "@/components/charts/time-series-chart"
+import { Where } from "@/components/map/water-name"
 
 import type { Pin } from "../_shared/pins"
 
@@ -98,8 +98,7 @@ export default function PinSeries({
         >
           {pin.slot + 1}
         </span>
-        <span className="tabular-nums">{formatLatLng(pin.lat, pin.lng)}</span>,{" "}
-        {year}:{" "}
+        <Where lat={pin.lat} lng={pin.lng} />, {year}:{" "}
         <strong data-testid={`pin-start-${pin.slot + 1}`}>
           {blockStart !== null
             ? `bloom starts ${formatDayOfYear(blockStart, year)}`

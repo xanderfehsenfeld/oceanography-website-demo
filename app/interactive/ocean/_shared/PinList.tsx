@@ -2,7 +2,7 @@
 
 import { RxCross2 } from "react-icons/rx"
 
-import { formatLatLng } from "@/lib/ocean/grid"
+import { PinPlace } from "@/components/map/water-name"
 
 import type { Pin } from "./pins"
 
@@ -35,7 +35,7 @@ export default function PinList({
           >
             {p.slot + 1}
           </span>
-          <span className="tabular-nums">{formatLatLng(p.lat, p.lng)}</span>
+          <PinPlace lat={p.lat} lng={p.lng} />
           <button
             type="button"
             onClick={() => onRemove(p.id)}

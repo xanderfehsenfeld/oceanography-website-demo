@@ -1,5 +1,6 @@
 "use client"
 
+import { pinLabel, useWaterRegions, Where } from "@/components/map/water-name"
 import {
   ReactNode,
   useCallback,
@@ -15,7 +16,6 @@ import { decodeTable, NO_DATA } from "@/lib/ocean/encoding"
 import { fetchHypoxiaYear } from "@/lib/ocean/fetchers"
 import {
   cellIndex,
-  formatLatLng,
   type Cell,
   type OceanGrid,
 } from "@/lib/ocean/grid"
@@ -194,6 +194,8 @@ export default function HypoxiaExplorer({
 
   const hasData = (cell: Cell) =>
     !!grid && !!depth && depth[cellIndex(grid, cell)] !== NO_DATA
+  // Names for the pins in the chart's legend
+  const waterRegions = useWaterRegions()
   const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData, {
     isReady: ready && !!grid && !!depth,
     pins: url.pins,
@@ -324,9 +326,7 @@ export default function HypoxiaExplorer({
           <>, sea floor {Math.round(hoverDepth)} m down</>
         )}
         <br />
-        <span className="opacity-75">
-          {formatLatLng(hover.lat, hover.lng)}
-        </span>
+        <Where lat={hover.lat} lng={hover.lng} />
       </>
     ),
   } : null
@@ -369,7 +369,7 @@ export default function HypoxiaExplorer({
         },
         ...pinSeries.map((s) => ({
           id: `pin-${s.pin.id}`,
-          label: `Pin ${s.pin.slot + 1}`,
+          label: pinLabel(waterRegions, s.pin),
           color: `var(--pin-${s.pin.slot})`,
           values: s.values,
         })),
