@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest"
 
 import type { ForecastManifest, ForecastMoorings } from "@/lib/ocean/forecast"
+import {
+  buildTimeline,
+  earlierDates,
+  framesOf,
+  mooringSeries,
+} from "@/lib/ocean/forecast-timeline"
+import { compassFrom, KNOTS, windAt } from "@/lib/ocean/wind"
 
 import {
   buildDrifters,
@@ -11,13 +18,6 @@ import {
 } from "../drifters"
 import { isobaths } from "../isobaths"
 import { movieById, MOVIES } from "../movies"
-import {
-  buildTimeline,
-  earlierDates,
-  framesOf,
-  mooringSeries,
-} from "../timeline"
-import { compassFrom, KNOTS, windAt } from "../wind"
 
 const HOUR = 3_600_000
 

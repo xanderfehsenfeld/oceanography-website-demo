@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { FaFastForward, FaPause, FaPlay } from "react-icons/fa"
 
 import { Skeleton } from "@/components/ui/skeleton"
@@ -12,6 +13,7 @@ const TimeControls = ({
   speeds = 3,
   maxSliderValue,
   isLoading,
+  above,
 }: {
   onPlaybackChange: (playbackSpeed: number) => void
   playbackSpeed: number
@@ -20,6 +22,8 @@ const TimeControls = ({
   maxSliderValue: number
   isLoading: boolean
   speeds?: 2 | 3
+  /** Drawn directly above the slider, as wide as it: the tide */
+  above?: ReactNode
 }) => {
   return (
     <div
@@ -49,13 +53,16 @@ const TimeControls = ({
         </ToggleGroup>
       </Skeleton>
       <Skeleton loading={isLoading}>
-        <Slider
-          onValueChange={([v]) => onSliderChange(v)}
-          value={[value]}
-          min={0}
-          max={maxSliderValue}
-          thumbs={[{ "aria-label": "Time" }]}
-        />
+        <div className="w-full min-w-0 space-y-1">
+          {above}
+          <Slider
+            onValueChange={([v]) => onSliderChange(v)}
+            value={[value]}
+            min={0}
+            max={maxSliderValue}
+            thumbs={[{ "aria-label": "Time" }]}
+          />
+        </div>
       </Skeleton>
     </div>
   )

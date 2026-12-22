@@ -16,6 +16,7 @@ import {
   FlyToInterpolator,
   LayersList,
   LightingEffect,
+  LinearInterpolator,
   MapView,
   MapViewState,
   PickingInfo,
@@ -29,7 +30,9 @@ import { useTheme } from "next-themes"
 import {
   LuBox,
   LuCompass,
+  LuMinus,
   LuPanelsTopLeft,
+  LuPlus,
   LuType,
   LuWaves,
 } from "react-icons/lu"
@@ -52,6 +55,7 @@ import {
 } from "./bathymetry"
 import { fieldLayer, type FieldSpec } from "./field-layer"
 import LandOverlay, { CARD_WIDTH, type LandPanel } from "./land/land-overlay"
+import { heldZooms, holdView, keepWestOf } from "./hold-view"
 import { MapFrameContext, useWideWindow } from "./land/map-frame"
 import { effectiveZoom, placeLabelLayers } from "./place-labels"
 import {
@@ -97,6 +101,10 @@ export const DEFAULT_3D_PITCH = 45
  * but don't write to it, so overlaps always follow the fixed draw order.
  */
 export const SEA_LEVEL_OVERLAY = { depthWriteEnabled: false } as const
+
+/** Zooms closer together than this are the same */
+const AT_HOME = 1e-3
+const ZOOM_STEPS = new LinearInterpolator(["longitude", "latitude", "zoom"])
 
 /** Gap kept between a fullscreen scale and the controls at its ends, px */
 const SCALE_CLEARANCE = 16
@@ -263,10 +271,17 @@ export interface DeckMapProps {
   /**
    * Holds the map to this area, seen flat from above, as a figure in an
    * article: always all of it whatever the map's size, with no panning,
-   * zooming, tilting or buttons. The page scrolls under a finger or the
+   * zooming (but see `zoomable`), tilting or buttons. The page scrolls under a finger or the
    * wheel as over any picture. Hovering and tapping still work.
    */
   fixedBounds?: MapBounds
+  /**
+   * With `fixedBounds`: the reader can zoom in some way and then pan, still
+   * flat and never past what the whole view shows (hold-view.ts). The page
+   * keeps the plain wheel; zooming is by buttons, double click, pinch, or
+   * the wheel with Ctrl or Cmd.
+   */
+  zoomable?: boolean
   /**
    * Draw the latitude/longitude scales over the map in fullscreen. Turn off
    * for maps with their own overlays along the edges (e.g. a colour bar).
@@ -397,6 +412,7 @@ function DeckMap({
   floorField: heldFloorField,
   placeLabels = true,
   fixedBounds,
+  zoomable = false,
   compactAttribution = false,
   fullscreenScale = true,
   controls,
@@ -501,13 +517,52 @@ function DeckMap({
     return () => observer.disconnect()
   }, [fillsWindow, fixedBounds])
 
-  const viewState = useMemo<MapViewState>(
-    () =>
-      fixedBounds && size.width && size.height
-        ? { ...camera, ...viewOfBounds(fixedBounds, size, bottomHeight) }
-        : camera,
-    [camera, fixedBounds, size, bottomHeight]
-  )
+  // A figure's whole view, and whether its reader has zoomed in from it
+  const home = useMemo(() => {
+    if (!fixedBounds || !size.width || !size.height) return null
+    const view = viewOfBounds(fixedBounds, size, bottomHeight)
+    return zoomable ? keepWestOf(view, size.width, TILES_EAST) : view
+  }, [fixedBounds, zoomable, size, bottomHeight])
+  const [zoomedIn, setZoomedIn] = useState(false)
+  const viewState = useMemo<MapViewState>(() => {
+    if (!home) return camera
+    if (!zoomable) return { ...camera, ...home }
+    return {
+      ...camera,
+      ...home,
+      ...(zoomedIn && holdView(camera, home, size)),
+      ...heldZooms(home),
+    }
+  }, [camera, home, zoomable, zoomedIn, size])
+
+  const zoomBy = (step: number) => {
+    if (!home) return
+    const view = holdView(
+      { ...viewState, zoom: viewState.zoom + step },
+      home,
+      size
+    )
+    setZoomedIn(view.zoom > home.zoom + AT_HOME)
+    setViewState({
+      ...viewState,
+      ...view,
+      transitionDuration: 250,
+      transitionInterpolator: ZOOM_STEPS,
+    })
+  }
+
+  // The plain wheel scrolls the page past a figure: deck.gl, which would
+  // zoom and stop the page, only gets to see it with Ctrl or Cmd (a pinch
+  // on a trackpad arrives as Ctrl too)
+  useEffect(() => {
+    const el = mapContainerRef.current
+    if (!zoomable || !el) return
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) e.stopPropagation()
+    }
+    el.addEventListener("wheel", onWheel, { capture: true, passive: true })
+    return () => el.removeEventListener("wheel", onWheel, { capture: true })
+  }, [zoomable])
 
   // ── fullscreen scales: only as long as the space between the controls ─────
   const topLeftRef = useRef<HTMLDivElement>(null)
@@ -857,6 +912,8 @@ function DeckMap({
           pointer.current = null
           onPointerLeave?.()
         }}
+        // Zoomed in, a finger moves the map; until then it scrolls the page
+        style={zoomedIn ? { touchAction: "none" } : undefined}
         className={`not-prose relative z-10 h-full w-full overflow-hidden ${fillsWindow ? "" : heightClassName} ${
           isDark
             ? "bg-gradient-to-b from-[#0b0f17] to-[#1b1f27]"
@@ -868,15 +925,22 @@ function DeckMap({
           views={MAP_VIEW}
           viewState={viewState}
           onViewStateChange={({ viewState: next }) => {
+            if (home) {
+              const view = next as MapViewState
+              const held = holdView(view, home, size)
+              setZoomedIn(held.zoom > home.zoom + AT_HOME)
+              setViewState({ ...view, ...held, pitch: 0, bearing: 0 })
+              return
+            }
             const clamped = clampViewState(next as MapViewState)
             setViewState(clamped)
             onViewStateChange?.(clamped)
           }}
           onInteractionStateChange={handleInteractionStateChange}
           controller={
-            !fixedBounds && {
-              dragRotate: true,
-              touchRotate: true,
+            (!fixedBounds || zoomable) && {
+              dragRotate: !fixedBounds,
+              touchRotate: !fixedBounds,
               doubleClickZoom: true,
               inertia: 300,
             }
@@ -888,16 +952,39 @@ function DeckMap({
           onClick={onClick}
           // The one place the map's cursor is decided, for every page
           getCursor={({ isDragging }) =>
-            isDragging && !fixedBounds
+            isDragging && (!fixedBounds || zoomedIn)
               ? "grabbing"
               : hoverTarget === "clickable"
                 ? "pointer"
-                : fixedBounds
+                : fixedBounds && !zoomedIn
                   ? "default"
                   : "grab"
           }
           pickingRadius={PICKING_RADIUS}
         />
+
+        {fixedBounds && zoomable && (
+          <div className="absolute top-2 left-2 z-20 flex flex-col gap-1">
+            <MapButton
+              className="h-8 w-8"
+              title="Zoom in (or Ctrl/⌘ + scroll)"
+              aria-label="Zoom in"
+              disabled={viewState.zoom >= (viewState.maxZoom ?? 0) - AT_HOME}
+              onClick={() => zoomBy(1)}
+            >
+              <LuPlus />
+            </MapButton>
+            <MapButton
+              className="h-8 w-8"
+              title="Zoom out"
+              aria-label="Zoom out"
+              disabled={!zoomedIn}
+              onClick={() => zoomBy(-1)}
+            >
+              <LuMinus />
+            </MapButton>
+          </div>
+        )}
 
         {/* top-left: fullscreen + 2D/3D */}
         {!fixedBounds && (

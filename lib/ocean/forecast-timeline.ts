@@ -1,8 +1,10 @@
 import type {
   ForecastManifest,
   ForecastMoorings,
+  Mooring,
   MooringWind,
 } from "@/lib/ocean/forecast"
+import type { Box } from "@/lib/ocean/types"
 
 const HOUR_MS = 3_600_000
 
@@ -124,4 +126,74 @@ export function earlierDates(date: string, days: number): string[] {
   return Array.from({ length: days }, (_, i) =>
     new Date(t - (i + 1) * 24 * HOUR_MS).toISOString().slice(0, 10)
   )
+}
+
+/**
+ * How many days before the latest forecast something starts, 0 to 3.
+ * LiveOcean posts some drifters later in the day than the forecast, so until
+ * then they are the day before's.
+ */
+export function daysBefore(latest: ForecastManifest, time: number): number {
+  const days = Math.round((startOf(latest) - time) / (24 * HOUR_MS))
+  return Math.min(3, Math.max(0, days))
+}
+
+/** The moorings' sea level and wind, hourly from `start` (UTC ms) */
+export interface TideAndWind {
+  start: number
+  moorings: Record<string, Mooring>
+}
+
+/** Every mooring's series along the timeline; null without any moorings. */
+export function joinMoorings(
+  timeline: Timeline,
+  files: (ForecastMoorings | null)[]
+): TideAndWind | null {
+  const moorings: Record<string, Mooring> = {}
+  for (const file of files)
+    for (const [id, mooring] of Object.entries(file?.moorings ?? {}))
+      moorings[id] = { ...mooring, ...mooringSeries(timeline, files, id) }
+  return Object.keys(moorings).length
+    ? { start: timeline.start, moorings }
+    : null
+}
+
+/** The one of some moorings nearest a place; the first when there is no place. */
+export function nearestMooring(
+  moorings: Mooring[],
+  at: { lat: number; lng: number } | null
+): Mooring | null {
+  if (!at) return moorings[0] ?? null
+  // A degree of longitude is shorter than one of latitude
+  const east = Math.cos((at.lat * Math.PI) / 180)
+  const distance = (m: Mooring) =>
+    Math.hypot(m.lat - at.lat, (m.lon - at.lng) * east)
+  return moorings.reduce<Mooring | null>(
+    (best, m) => (best && distance(best) <= distance(m) ? best : m),
+    null
+  )
+}
+
+/**
+ * The mooring to show for a view: the one nearest its middle. Those that
+ * speak for a small area only (`local`) count once none of the others is in
+ * the view. The first until there is a view.
+ */
+export function mooringInView(
+  moorings: Mooring[],
+  local: Mooring[],
+  view: Box | null
+): Mooring | null {
+  if (!view) return moorings[0] ?? null
+  const inView = moorings.some(
+    (m) =>
+      m.lat > view.south &&
+      m.lat < view.north &&
+      m.lon > view.west &&
+      m.lon < view.east
+  )
+  return nearestMooring(inView ? moorings : [...moorings, ...local], {
+    lat: (view.south + view.north) / 2,
+    lng: (view.west + view.east) / 2,
+  })
 }

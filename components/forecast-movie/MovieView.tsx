@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
 import type { Viewport } from "@deck.gl/core"
 import { FaChevronLeft, FaChevronRight, FaPause, FaPlay } from "react-icons/fa"
 import useSWR from "swr"
@@ -26,13 +27,25 @@ import {
   type ForecastManifest,
 } from "@/lib/ocean/forecast"
 import {
+  buildTimeline,
+  daysBefore,
+  earlierDates,
+  framesOf,
+  mooringSeries,
+  type FrameRef,
+} from "@/lib/ocean/forecast-timeline"
+import {
   cellIndex,
   formatLatLng,
   locateCell,
   nearestDataCell,
 } from "@/lib/ocean/grid"
+import { hold } from "@/lib/ocean/held"
 import { nights } from "@/lib/ocean/sun"
+import { FEET, signedFeet, tideTrend } from "@/lib/ocean/tide"
+import { KNOTS, windAt, windText } from "@/lib/ocean/wind"
 import ColorLegend from "@/components/charts/color-legend"
+import HoverStrip from "@/components/charts/hover-strip"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import type { MapPosition } from "@/components/map/deck/field-map"
 import { MapPanel } from "@/components/map/map-panel"
@@ -54,17 +67,10 @@ import {
   type DrifterSet,
   type TrackJson,
 } from "./drifters"
+import { explorerLink } from "./explorer-link"
 import { isobaths as isobathsOf } from "./isobaths"
 import MovieMap, { aspectOf } from "./MovieMap"
 import { DRIFTER_FILES, type MovieSpec } from "./movies"
-import {
-  buildTimeline,
-  earlierDates,
-  framesOf,
-  mooringSeries,
-  type FrameRef,
-} from "./timeline"
-import { FEET, KNOTS, windAt } from "./wind"
 
 const HOUR_MS = 3_600_000
 const PACIFIC = "America/Los_Angeles"
@@ -85,8 +91,9 @@ const hourOfDay = pacific({ hour: "numeric", hourCycle: "h23" })
 const MAP_HEIGHT = 720
 /** A window's padding and the map's latitude scale, px */
 const MAP_FRAME = 20 + 18
-/** The narrowest the column beside the map may be, px */
+/** The narrowest the column beside the map may be, px, and the widest: the map gets the rest */
 const SIDE_MIN = 300
+const SIDE_MAX = 420
 const GAP = 12
 /** The forecast's name: its date as LiveOcean writes it, not a time */
 const forecastDate = new Intl.DateTimeFormat("en-US", {
@@ -219,17 +226,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
   // LiveOcean posts some drifters later in the day than the forecast, so
   // until then they are the day before's: the movie follows them
   const drifterLag =
-    latest && drifterSet
-      ? Math.min(
-          3,
-          Math.max(
-            0,
-            Math.round(
-              (Date.parse(latest.start) - drifterSet.times[0]) / (24 * HOUR_MS)
-            )
-          )
-        )
-      : 0
+    latest && drifterSet ? daysBefore(latest, drifterSet.times[0]) : 0
   const waitForDrifters = !!spec.drifters && !drifterSet && !drifterError
 
   // Earlier forecasts, for a movie that starts before the latest one
@@ -629,8 +626,8 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
 
   const mapProps = {
     grid,
-    values,
-    valuesNext,
+    values: hold(values),
+    valuesNext: hold(valuesNext),
     blend: valuesNext ? blend : 0,
     scale: fieldScale,
     contour,
@@ -710,11 +707,29 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
   const mapWidth = Math.round((MAP_HEIGHT - 20) * aspect) + MAP_FRAME
   const side = figureWidth >= mapWidth + SIDE_MIN
   const mainWidth = side
-    ? Math.min(mapWidth, figureWidth - SIDE_MIN - GAP)
+    ? Math.max(mapWidth, figureWidth - SIDE_MAX - GAP)
     : figureWidth
 
+  // Only rendered in the browser (ForecastMovie), so there is a window
+  const [more] = useState(() =>
+    explorerLink(spec, { width: innerWidth, height: innerHeight })
+  )
+
   const main = (
-    <MovieWindow title={spec.title}>
+    <MovieWindow
+      title={spec.title}
+      action={
+        <Link
+          href={more.href}
+          title={`View more: ${more.about}`}
+          aria-label={`View more: ${more.about}`}
+          className="shrink-0 text-sm underline underline-offset-2 hover:no-underline"
+          data-testid="view-more"
+        >
+          View more
+        </Link>
+      }
+    >
       {bounds ? (
         <MovieMap
           {...mapProps}
@@ -802,12 +817,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
                   {z !== undefined && z === z && (
                     <span className="block">Sea level {signedFeet(z)}</span>
                   )}
-                  {w && (
-                    <span className="block">
-                      Wind {w.knots.toFixed(0)} knots from the {w.from}
-                      {w.source === "observed" ? " (measured)" : ""}
-                    </span>
-                  )}
+                  {w && <span className="block">Wind {windText(w)}</span>}
                 </>
               )
             }}
@@ -843,11 +853,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
             : "–"}
         </dd>
         <dt className="text-muted-foreground">Wind</dt>
-        <dd className="tabular-nums">
-          {wind
-            ? `${wind.knots.toFixed(0)} knots from the ${wind.from}${wind.source === "observed" ? " (measured)" : ""}`
-            : "–"}
-        </dd>
+        <dd className="tabular-nums">{wind ? windText(wind) : "–"}</dd>
         {variable && (
           <>
             <dt className="text-muted-foreground">
@@ -907,7 +913,8 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
         <span>
           {variable
             ? "Click the map to chart another place."
-            : "Click a drifter to follow it."}
+            : "Click a drifter to follow it."}{" "}
+          Zoom in to look closer, then drag to move.
         </span>
         {(picked || pickedDrifter !== null) && (
           <button
@@ -1002,18 +1009,6 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
   )
 }
 
-const signedFeet = (ft: number) =>
-  `${ft >= 0 ? "+" : "−"}${Math.abs(ft).toFixed(1)} ft`
-
-/** ", rising" or ", falling": the tide over the next hour */
-function tideTrend(zeta: number[] | undefined, h: number) {
-  if (!zeta) return ""
-  const a = zeta[h]
-  const b = zeta[h + 1] ?? NaN
-  if (!(a === a && b === b) || Math.abs(b - a) < 0.01) return ""
-  return b > a ? ", rising" : ", falling"
-}
-
 function nearestDrifter<T extends { lon: number; lat: number }>(
   drifters: T[],
   at: MapPosition,
@@ -1068,10 +1063,13 @@ function trailDistance(set: DrifterSet, index: number, time: number) {
 function MovieWindow({
   title,
   color,
+  action,
   children,
 }: {
   title: string
   color?: string
+  /** a link at the end of the title's line */
+  action?: React.ReactNode
   children: React.ReactNode
 }) {
   return (
@@ -1080,7 +1078,10 @@ function MovieWindow({
       className="min-w-0 rounded-md border bg-card p-2 shadow-sm"
       style={color ? { borderColor: color, borderWidth: 2 } : undefined}
     >
-      <h3 className="mb-1.5 px-1 text-sm font-semibold">{title}</h3>
+      <div className="mb-1.5 flex items-baseline justify-between gap-3 px-1">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {action}
+      </div>
       {children}
     </section>
   )
@@ -1088,56 +1089,4 @@ function MovieWindow({
 
 function MapSkeleton() {
   return <div className="h-[28rem] animate-pulse rounded bg-muted" />
-}
-
-/**
- * The strip with a card for the hour under the pointer: the time, the sea
- * level and the wind then.
- */
-function HoverStrip({
-  range: [i0, i1],
-  describe,
-  children,
-}: {
-  /** the first and last hour on the strip */
-  range: [number, number]
-  describe: (index: number) => React.ReactNode
-  children: React.ReactNode
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [at, setAt] = useState<{ i: number; x: number; width: number } | null>(
-    null
-  )
-  return (
-    <div
-      ref={ref}
-      className="relative"
-      onPointerMove={(e) => {
-        const el = ref.current
-        if (!el || i1 <= i0 || e.pointerType === "touch") return
-        const box = el.getBoundingClientRect()
-        const f = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
-        setAt({
-          i: i0 + Math.round(f * (i1 - i0)),
-          x: f * box.width,
-          width: box.width,
-        })
-      }}
-      onPointerLeave={() => setAt(null)}
-    >
-      {children}
-      {at && (
-        <div
-          role="status"
-          className="map-surface pointer-events-none absolute bottom-full z-20 mb-1 w-max max-w-64 rounded border px-2 py-1 text-xs leading-snug shadow"
-          style={{
-            left: at.x,
-            transform: `translateX(${at.x > at.width - 130 ? "-100%" : at.x < 130 ? "0" : "-50%"})`,
-          }}
-        >
-          {describe(at.i)}
-        </div>
-      )}
-    </div>
-  )
 }

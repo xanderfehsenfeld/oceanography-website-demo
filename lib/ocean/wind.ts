@@ -2,9 +2,6 @@ import type { MooringWind } from "@/lib/ocean/forecast"
 
 /** m/s to knots */
 export const KNOTS = 1.94384
-/** m to feet */
-export const FEET = 3.28084
-
 const COMPASS = [
   "N",
   "NNE",
@@ -65,3 +62,7 @@ export function windAt(wind: MooringWind | null, hour: number): WindAt | null {
     source: wind.source[w < 0.5 ? i : j] ?? wind.source[i] ?? "forecast",
   }
 }
+
+/** "12 knots from the SSW", and whether it was measured */
+export const windText = (wind: WindAt) =>
+  `${wind.knots.toFixed(0)} knots from the ${wind.from}${wind.source === "observed" ? " (measured)" : ""}`

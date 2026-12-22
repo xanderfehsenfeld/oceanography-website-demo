@@ -6,16 +6,18 @@ import { PathLayer, ScatterplotLayer } from "@deck.gl/layers"
 
 import { scalePosition, type ColorScale } from "@/lib/ocean/colormap"
 import { mercatorY, type OceanGrid } from "@/lib/ocean/grid"
+import type { Held } from "@/lib/ocean/held"
+import type { WindAt } from "@/lib/ocean/wind"
 import DeckMap, { SEA_LEVEL_OVERLAY } from "@/components/map/deck/deck-map"
 import {
   fieldLayer,
   type FieldContour,
 } from "@/components/map/deck/field-layer"
 import type { MapPosition } from "@/components/map/deck/field-map"
+import WindMark from "@/components/map/deck/wind-mark"
 
 import type { DrifterAt } from "./drifters"
 import type { MovieBounds, MovieInset } from "./movies"
-import type { WindAt } from "./wind"
 
 const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
 /** The map's left padding for its latitude scale (DeckMap's md:pl-5) */
@@ -28,8 +30,9 @@ export interface MovieMapProps {
   /** what the map shows, for screen readers */
   label: string
   grid?: OceanGrid | null
-  values?: Float32Array | null
-  valuesNext?: Float32Array | null
+  /** Held (lib/ocean/held.ts): bare arrays as props make playback crawl in dev */
+  values?: Held<Float32Array> | null
+  valuesNext?: Held<Float32Array> | null
   blend?: number
   scale?: ColorScale | null
   contour?: FieldContour | null
@@ -79,7 +82,7 @@ export function aspectOf({ west, south, east, north }: MovieBounds) {
   return dx / dy
 }
 
-/** A map of one area, held still: the movies' frame, with hovering. */
+/** A map of one area, the movies' frame: it zooms and pans within that. */
 export default function MovieMap({
   bounds,
   label,
@@ -116,18 +119,13 @@ export default function MovieMap({
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
-  // The map fits the area above its credits line
+  // The map fits the area above its credits line. Held to its height, it
+  // shows more to the sides, never more to the north or south
   const wanted =
     Math.max(0, width - SCALE_GUTTER) / aspectOf(bounds) + CREDITS_HEIGHT
   const height = Math.round(
     Math.max(200, Math.min(maxHeight ?? Infinity, wanted || 360))
   )
-  // Held to its height, the map is no wider than the area: centred, rather
-  // than showing what is beyond the area at its sides
-  const narrowTo =
-    width && wanted > height
-      ? Math.round((height - CREDITS_HEIGHT) * aspectOf(bounds)) + SCALE_GUTTER
-      : undefined
 
   const [hover, setHover] = useState<MapPosition | null>(null)
   const point = (info: PickingInfo) => {
@@ -143,8 +141,8 @@ export default function MovieMap({
       ? fieldLayer({
           id: "movie-field",
           grid,
-          values,
-          valuesNext: valuesNext ?? null,
+          values: values.array,
+          valuesNext: valuesNext?.array ?? null,
           blend,
           scale,
           contour,
@@ -161,16 +159,15 @@ export default function MovieMap({
       className="relative"
       style={{ ["--movie-map-h" as string]: `${height}px` }}
     >
-      <div
-        className="mx-auto flex"
-        style={narrowTo ? { maxWidth: narrowTo } : undefined}
-      >
+      {/* DeckMap's longitude scale (h-6, from md up) is on top of its height */}
+      <div className="flex md:pb-6">
         <DeckMap
           initialLat={(bounds.south + bounds.north) / 2}
           initialLong={(bounds.west + bounds.east) / 2}
           zoom={8}
           initialPitch={0}
           fixedBounds={bounds}
+          zoomable
           bathymetry="off"
           placeLabels={false}
           fullscreenScale={false}
@@ -285,89 +282,6 @@ export default function MovieMap({
 function hexToRgba(hex: string): [number, number, number, number] {
   const n = parseInt(hex.slice(1), 16)
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255]
-}
-
-/**
- * The movies' wind: a circle round the mooring whose radius stands for
- * `knots`, and an arrow from the mooring the way the wind blows, as long as
- * its speed on that scale.
- */
-function WindMark({
-  viewport,
-  mooring,
-  wind,
-}: {
-  viewport: Viewport
-  mooring: { lat: number; lon: number; knots: number }
-  wind?: WindAt | null
-}) {
-  const [x, y] = viewport.project([mooring.lon, mooring.lat])
-  const radius = Math.round(
-    Math.max(26, Math.min(64, Math.min(viewport.width, viewport.height) * 0.12))
-  )
-  const pad = 8
-  const size = 2 * (radius + pad)
-  const c = radius + pad
-  let arrow: ReactNode = null
-  if (wind && wind.knots > 0.05) {
-    const length = (wind.knots / mooring.knots) * radius
-    const ux = wind.u / Math.hypot(wind.u, wind.v)
-    const uy = -wind.v / Math.hypot(wind.u, wind.v)
-    const head = Math.min(9, Math.max(5, length * 0.35))
-    const tx = c + ux * length
-    const ty = c + uy * length
-    const bx = tx - ux * head
-    const by = ty - uy * head
-    arrow = (
-      <>
-        <line
-          x1={c}
-          y1={c}
-          x2={bx}
-          y2={by}
-          strokeWidth={2.5}
-          className="stroke-current"
-        />
-        <polygon
-          points={`${tx},${ty} ${bx - uy * head * 0.55},${by + ux * head * 0.55} ${bx + uy * head * 0.55},${by - ux * head * 0.55}`}
-          className="fill-current"
-        />
-      </>
-    )
-  }
-  return (
-    <>
-      <svg
-        aria-hidden
-        width={size}
-        height={size}
-        className="pointer-events-none absolute top-0 left-0 z-[5] overflow-visible text-neutral-900 dark:text-neutral-100"
-        style={{ transform: `translate(${x - c}px, ${y - c}px)` }}
-      >
-        <circle
-          cx={c}
-          cy={c}
-          r={radius}
-          fill="none"
-          strokeWidth={1.25}
-          className="stroke-current opacity-60"
-        />
-        {arrow}
-        <circle cx={c} cy={c} r={3.5} className="fill-current" />
-      </svg>
-      <span
-        aria-hidden
-        className="pointer-events-none absolute top-0 left-0 z-[5] rounded bg-white/45 px-1 text-center text-[10px] leading-tight text-neutral-900 italic dark:bg-black/35 dark:text-neutral-100"
-        style={{
-          transform: `translate(${x + radius * 0.72}px, ${y + radius * 0.72}px)`,
-        }}
-      >
-        {mooring.knots} knot
-        <br />
-        wind
-      </span>
-    </>
-  )
 }
 
 function Star({

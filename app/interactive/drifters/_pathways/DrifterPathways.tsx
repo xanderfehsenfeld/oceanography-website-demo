@@ -5,6 +5,8 @@ import dynamic from "next/dynamic"
 
 import { Skeleton } from "@/components/ui/skeleton"
 import { Slider } from "@/components/ui/slider"
+import SliderTide from "@/components/charts/slider-tide"
+import TideLine from "@/components/charts/tide-line"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import { DRIFT_RAMP_CSS } from "@/components/map/deck/drifter-style"
 import type { PathwaysSelection } from "@/components/map/deck/pathways-map"
@@ -15,6 +17,7 @@ import ExplorerLayout, {
 
 import { useFetchData } from "../../useFetchData"
 import { IDataFileNames } from "../pugetsound/types"
+import { useDrifterTide } from "../useDrifterTide"
 import {
   formatDuration,
   hoursPerFrame as getHoursPerFrame,
@@ -134,6 +137,7 @@ export default function DrifterPathways({
   const {
     isLoading: isLoadingTracks,
     times,
+    moments,
     tracks,
   } = useFetchData(dataFilenames.tracks, dataFilenames.times)
 
@@ -162,6 +166,13 @@ export default function DrifterPathways({
   const startLabel = withoutYear(times[startFrame])
   const endLabel = withoutYear(times[endFrame])
 
+  // The tide and wind at the moment the paths have been drawn to
+  const tide = useDrifterTide(
+    moments,
+    Math.min(startFrame + (selection?.elapsedFrames ?? 0), endFrame),
+    { lat: initialLat, lng: initialLong }
+  )
+
   return (
     <ExplorerLayout
       about={about}
@@ -175,6 +186,7 @@ export default function DrifterPathways({
           initialLat={initialLat}
           initialLong={initialLong}
           zoom={initialZoomLevel}
+          wind={tide?.wind}
           controls={
             <MapPanel
               className="flex flex-col gap-2 px-4 pt-2 pb-4"
@@ -197,21 +209,32 @@ export default function DrifterPathways({
               </Skeleton>
               <Skeleton loading={isLoading}>
                 {/* Two thumbs: drift start and drift end, in whole hours */}
-                <Slider
-                  value={[startHours, endHours]}
-                  min={0}
-                  max={totalHours}
-                  step={1}
-                  minStepsBetweenThumbs={1}
-                  onValueChange={([start, end]) => setRange([start, end])}
-                  thumbs={[
-                    {
-                      "aria-label": "Drift start",
-                      "aria-valuetext": startLabel,
-                    },
-                    { "aria-label": "Drift end", "aria-valuetext": endLabel },
-                  ]}
-                />
+                <div className="space-y-1">
+                  {tide && (
+                    <>
+                      <TideLine mooring={tide.mooring} hour={tide.hour} />
+                      <SliderTide
+                        {...tide.slider}
+                        chosen={[moments[startFrame], moments[endFrame]]}
+                      />
+                    </>
+                  )}
+                  <Slider
+                    value={[startHours, endHours]}
+                    min={0}
+                    max={totalHours}
+                    step={1}
+                    minStepsBetweenThumbs={1}
+                    onValueChange={([start, end]) => setRange([start, end])}
+                    thumbs={[
+                      {
+                        "aria-label": "Drift start",
+                        "aria-valuetext": startLabel,
+                      },
+                      { "aria-label": "Drift end", "aria-valuetext": endLabel },
+                    ]}
+                  />
+                </div>
               </Skeleton>
             </MapPanel>
           }
