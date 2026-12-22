@@ -49,10 +49,10 @@ const MONTHS = [
   "December",
 ]
 
-/** "early", "mid-" or "late" and the month of a time (UTC) */
 /** Shorter names than the legend's, for the outlook's rows */
 const TITLES: Record<string, string> = { oxygen: "Oxygen" }
 
+/** "early", "mid-" or "late" and the month of a time (UTC) */
 export function seasonOf(time: number): string {
   const d = new Date(time)
   const part =
@@ -65,15 +65,45 @@ export function seasonOf(time: number): string {
 /** Words for high and low, by variable */
 const WORDS: Record<
   string,
-  { high: string; low: string; more: string; less: string }
+  {
+    high: string
+    low: string
+    more: string
+    less: string
+    most: string
+    least: string
+  }
 > = {
-  temp: { high: "warm", low: "cold", more: "warmer", less: "colder" },
-  salt: { high: "salty", low: "fresh", more: "saltier", less: "fresher" },
-  phytoplankton: { high: "high", low: "low", more: "higher", less: "lower" },
-  oxygen: { high: "high", low: "low", more: "higher", less: "lower" },
+  temp: {
+    high: "warm",
+    low: "cold",
+    more: "warmer",
+    less: "colder",
+    most: "warmest",
+    least: "coldest",
+  },
+  salt: {
+    high: "salty",
+    low: "fresh",
+    more: "saltier",
+    less: "fresher",
+    most: "saltiest",
+    least: "freshest",
+  },
 }
-const words = (id: string) =>
-  WORDS[id] ?? { high: "high", low: "low", more: "higher", less: "lower" }
+const GENERIC = {
+  high: "high",
+  low: "low",
+  more: "higher",
+  less: "lower",
+  most: "highest",
+  least: "lowest",
+}
+const words = (id: string) => WORDS[id] ?? GENERIC
+
+/** "2013–24", for the badges */
+const shortYears = (from: number, to: number) =>
+  `${from}–${String(to).slice(-2)}`
 
 /** What an unusual value can mean, by variable and direction */
 const MEANING: Record<string, { high?: string; low?: string }> = {
@@ -87,9 +117,16 @@ const MEANING: Record<string, { high?: string; low?: string }> = {
   oxygen: { low: "Low oxygen stresses fish, crabs and other animals." },
 }
 
+const cap = (word: string) => word[0].toUpperCase() + word.slice(1)
+
+/**
+ * The badge. `years` names the record ("2013–24"): beyond it, the badge
+ * says which way, e.g. "Warmest of 2013–24".
+ */
 export function statusOf(
   id: string,
-  c: OutlookClass
+  c: OutlookClass,
+  years: string
 ): { status: string; tone: Tone } {
   const w = words(id)
   switch (c) {
@@ -97,10 +134,7 @@ export function statusOf(
       return { status: "Typical", tone: "typical" }
     case "high":
       return {
-        status:
-          id === "temp"
-            ? "A little warm"
-            : `A little ${w.high === "high" ? "high" : w.high}`,
+        status: `A little ${w.high}`,
         tone: "high",
       }
     case "low":
@@ -110,9 +144,9 @@ export function statusOf(
     case "unusually-low":
       return { status: `Unusually ${w.low}`, tone: "alert" }
     case "record-high":
-      return { status: "Beyond the record", tone: "alert" }
+      return { status: `${cap(w.most)} of ${years}`, tone: "alert" }
     case "record-low":
-      return { status: "Beyond the record", tone: "alert" }
+      return { status: `${cap(w.least)} of ${years}`, tone: "alert" }
   }
 }
 
@@ -176,13 +210,14 @@ export function blurbFor(
   if (item.kind === "ranked") {
     const r = item.days[ctx.focus]
     if (!r) return null
-    const { status, tone } = statusOf(item.variable, r.class)
+    const badgeYears = shortYears(outlook.baseline.from, outlook.baseline.to)
+    const { status, tone } = statusOf(item.variable, r.class, badgeYears)
     const iqr = r.usual[3] - r.usual[1]
     let text = `${formatValue(v, value)} at the surface, ${placePhrase(item.variable, r, ctx.season, years)}.`
     const lastDay = item.days.length - 1
     const later = item.days[lastDay]
     if (later && lastDay > ctx.focus && later.class !== r.class) {
-      text += ` By ${ctx.dayName(lastDay)}: ${formatValue(v, later.value)}, ${statusOf(item.variable, later.class).status.toLowerCase()} for the date.`
+      text += ` By ${ctx.dayName(lastDay)}: ${formatValue(v, later.value)}, ${statusOf(item.variable, later.class, badgeYears).status.toLowerCase()} for the date.`
     } else {
       const change = changeSentence(item.variable, item.values, ctx, iqr / 2)
       if (change) text += ` ${change}`

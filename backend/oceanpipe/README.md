@@ -336,6 +336,15 @@ far less than once in a thousand times. They are not quite independent
 - **The record is every second day** in the view's blocks (to keep the
   download at 1.8 MB); the pin's is every day. Neighbouring days are
   nearly the same, so the percentiles barely move.
+- **A 24-hour mean is not the hindcast's tidal filter.** The hindcast's
+  daily files are low-pass filtered, which removes the tides more fully
+  than the forecast's plain mean of 24 hourly (or 6 four-hourly) frames.
+  What is left of the tide in a 24-hour mean (the difference between the
+  day's two tides, and for the four-hourly variables the few times of day
+  sampled) is small offshore but can matter where the tide moves sharp
+  fronts back and forth: river plumes, inlets and the mouths of the
+  Columbia and Juan de Fuca. There a day near the edge of "unusual" may be
+  the filter, not the water.
 - **Words come from templates**, not a language model
   (`app/interactive/ocean/forecast/outlook-text.ts`). If a model writes
   them one day, it should be given only these numbers, its output checked
