@@ -9,6 +9,7 @@ import {
   selectTiles,
   TerrainManifest,
   tileKind,
+  tileTemplate,
 } from "../terrain-manifest"
 
 /**
@@ -51,8 +52,25 @@ describe("parseManifest", () => {
     ])
   })
 
+  test("reads a version 3 manifest: its own tile files", () => {
+    const v3 = parseManifest({
+      ...manifest,
+      version: 3,
+      tiles: "{z}/{x}/{y}.bin",
+      encoding: "hq16",
+    })
+    expect(v3).toMatchObject({ version: 3, tiles: "{z}/{x}/{y}.bin", encoding: "hq16" })
+    expect(manifest.encoding).toBe("terrarium")
+  })
+
   test.each([
     ["nothing", null],
+    ["version 3 without tiles", { ...manifest, version: 3, encoding: "hq16" }],
+    [
+      "version 3 tiles elsewhere",
+      { ...manifest, version: 3, tiles: "https://elsewhere.example/{z}/{x}/{y}.bin", encoding: "hq16" },
+    ],
+    ["version 3 in another encoding", { ...manifest, version: 3, tiles: "{z}/{x}/{y}.bin", encoding: "lerc" }],
     ["a string", "<html>Not found</html>"],
     ["another version", { version: 1, minzoom: 5, maxzoom: 11 }],
     ["no index", { version: 2, minzoom: 5, maxzoom: 5 }],
@@ -107,6 +125,23 @@ describe("resolveTile", () => {
       y: 0,
       z: 9,
     })
+  })
+
+  test("inland tiles follow the camera as far as the tile set has them", () => {
+    // inland from zoom 11 to 13: no longer held at zoom 11
+    const inland = parseManifest({
+      version: 2,
+      minzoom: 11,
+      maxzoom: 13,
+      index: {
+        zooms: {
+          11: { x: 0, y: 0, w: 1, h: 1, rows: ["L"] },
+          12: { x: 0, y: 0, w: 2, h: 2, rows: ["LL", "LL"] },
+          13: { x: 0, y: 0, w: 4, h: 4, rows: ["LLLL", "LLLL", "LLLL", "LLLL"] },
+        },
+      },
+    }) as TerrainManifest
+    expect(resolveTile(inland, { x: 3, y: 3, z: 13 })).toMatchObject({ x: 3, y: 3, z: 13, kind: "L" })
   })
 
   test("inland tiles stop at the rules' zoom even where finer ones exist", () => {
@@ -223,7 +258,8 @@ describe("fetchTerrainMode", () => {
   test.each([
     ["a 404", respond(false, () => ({}))],
     ["a page that is not JSON", respond(true, () => { throw new SyntaxError("<") })],
-    ["another version", respond(true, () => ({ version: 3 }))],
+    ["another version", respond(true, () => ({ version: 4 }))],
+    ["an unusable version 3", respond(true, () => ({ version: 3 }))],
     ["a network error", vi.fn(async () => { throw new TypeError("failed") }) as unknown as typeof fetch],
   ])("legacy on %s", async (_, fetcher) => {
     expect(await fetchTerrainMode(tiles, fetcher)).toEqual({
@@ -238,5 +274,17 @@ describe("fetchTerrainMode", () => {
         init.signal!.addEventListener("abort", () => reject(new Error("aborted")))
       )) as unknown as typeof fetch
     expect((await fetchTerrainMode(tiles, never, 10)).status).toBe("legacy")
+  })
+})
+
+describe("tileTemplate", () => {
+  const tiles = "https://example.com/terrain/{z}/{x}/{y}.png"
+  test("the given address for a version 2 tile set", () => {
+    expect(tileTemplate(tiles, manifest)).toBe(tiles)
+    expect(tileTemplate(tiles, null)).toBe(tiles)
+  })
+  test("the manifest's own files, beside it, for version 3", () => {
+    const v3 = { ...manifest, version: 3, tiles: "{z}/{x}/{y}.bin" } as TerrainManifest
+    expect(tileTemplate(tiles, v3)).toBe("https://example.com/terrain/{z}/{x}/{y}.bin")
   })
 })

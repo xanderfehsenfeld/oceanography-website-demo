@@ -1,5 +1,6 @@
 import { seaFloorHeight } from "./bathymetry"
 import { Martini } from "./martini"
+import { decodeHq16 } from "./hq16"
 import { decodePng, type DecodedPng } from "./png"
 
 /**
@@ -44,9 +45,14 @@ const MAX_TRIANGLE_LEG_PX = 16
 /** Pixels further than this from their neighbourhood's median are spikes (m) */
 const SPIKE_THRESHOLD_M = 30
 
+/** How a tile set's files hold heights (see terrain-manifest.ts) */
+export type TileEncoding = "terrarium" | "hq16"
+
 export interface TileJob {
-  /** The tile image; null where the tile set has no tile (drawn flat) */
+  /** The tile file; null where the tile set has no tile (drawn flat) */
   url: string | null
+  /** Terrarium PNGs unless the manifest says otherwise */
+  encoding?: TileEncoding
   /** Tile bounds in web-mercator common units: minX, minY, maxX, maxY */
   bounds: [number, number, number, number]
   /**
@@ -135,7 +141,8 @@ async function decodeWithCanvas(bytes: Uint8Array, url: string) {
 /** Heights of a tile in metres, or null when the tile does not exist (404). */
 export async function loadHeights(
   url: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  encoding: TileEncoding = "terrarium"
 ): Promise<Float32Array | null> {
   const response = await fetch(url, { signal })
   // A missing tile is open water in the first tile set; the second is never
@@ -144,6 +151,12 @@ export async function loadHeights(
   if (!response.ok) throw new Error(`Elevation tile ${url}: ${response.status}`)
   const bytes = new Uint8Array(await response.arrayBuffer())
   abortIf(signal)
+  if (encoding === "hq16") {
+    const tile = await decodeHq16(bytes)
+    if (tile.size !== TILE_PX)
+      throw new Error(`Elevation tile ${url}: ${tile.size} x ${tile.size} px`)
+    return tile.heights
+  }
   // The file's own bytes, never through a canvas: a canvas may change a
   // channel by one, which here is a 256 m spike (png.ts)
   let png: DecodedPng
@@ -466,7 +479,9 @@ export async function buildTile(
   signal?: AbortSignal
 ): Promise<TileMesh> {
   abortIf(signal)
-  const heights = job.url ? await loadHeights(job.url, signal) : null
+  const heights = job.url
+    ? await loadHeights(job.url, signal, job.encoding)
+    : null
   abortIf(signal)
   return buildMesh(
     heights ?? new Float32Array(TILE_PX * TILE_PX).fill(WATER_LEVEL_M),

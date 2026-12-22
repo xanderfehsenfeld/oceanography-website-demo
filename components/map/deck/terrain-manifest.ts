@@ -1,15 +1,22 @@
 /**
  * The terrain tile set's manifest, and the rules for choosing tiles from it.
  *
- * Version 2 of the tile set (github.com/xanderfehsenfeld/terrain-tiles)
- * publishes `manifest.json` next to the tiles. It lists which tiles exist at
+ * From version 2 the tile set (built by tiles/terrain in this repository,
+ * served from github.com/xanderfehsenfeld/terrain-tiles) publishes
+ * `manifest.json` next to the tiles. It lists which tiles exist at
  * each zoom and whether each is inland, shore or all sea, so the map never
  * asks for a tile that is not there and can spend detail where the water is.
  *
+ * Version 3 has the same index but its own tile files: `tiles` gives their
+ * address ({z}/{x}/{y}.bin) and `encoding` how they hold heights (hq16.ts).
+ * Version 2 tiles are Terrarium PNGs at the address the map was given.
+ *
  * The first version had no manifest: zooms 5-11, a missing tile is open
- * water. When the manifest is absent (or not version 2) the map behaves as
- * it did then; see `terrainMode`.
+ * water. When the manifest is absent (or of a version this code does not
+ * know) the map behaves as it did then; see `terrainMode`.
  */
+
+import type { TileEncoding } from "./terrain-pipeline"
 
 /** L inland, S shore (land and sea), W all sea, "." no tile */
 export type TileKind = "L" | "S" | "W" | "."
@@ -35,7 +42,10 @@ export interface TerrainAttribution {
 }
 
 export interface TerrainManifest {
-  version: 2
+  version: 2 | 3
+  /** Tile address relative to the manifest, e.g. "{z}/{x}/{y}.bin"; version 3 */
+  tiles?: string
+  encoding: TileEncoding
   minzoom: number
   maxzoom: number
   /** Highest zoom built for the whole area */
@@ -60,17 +70,27 @@ const isGrid = (g: unknown): g is ZoomGrid => {
   )
 }
 
-/** The manifest if `json` is a usable version 2 manifest, otherwise null. */
+/** The manifest if `json` is a usable version 2 or 3 manifest, otherwise null. */
 export function parseManifest(json: unknown): TerrainManifest | null {
   const m = json as Partial<TerrainManifest> | null
-  if (!m || typeof m !== "object" || m.version !== 2) return null
+  if (!m || typeof m !== "object" || (m.version !== 2 && m.version !== 3))
+    return null
+  if (
+    m.version === 3 &&
+    (typeof m.tiles !== "string" ||
+      !/^\{z\}\/\{x\}\/\{y\}\.\w+$/.test(m.tiles) ||
+      m.encoding !== "hq16")
+  )
+    return null
   const zooms = m.index?.zooms
   if (!zooms || typeof zooms !== "object") return null
   if (!Number.isInteger(m.minzoom) || !Number.isInteger(m.maxzoom)) return null
   for (let z = m.minzoom!; z <= m.maxzoom!; z++)
     if (!isGrid(zooms[z])) return null
   return {
-    version: 2,
+    version: m.version,
+    ...(m.version === 3 ? { tiles: m.tiles } : {}),
+    encoding: m.version === 3 ? "hq16" : "terrarium",
     minzoom: m.minzoom!,
     maxzoom: m.maxzoom!,
     baseZoom: Number.isInteger(m.baseZoom) ? m.baseZoom! : m.maxzoom!,
@@ -97,11 +117,10 @@ export function tileKind(
 }
 
 /**
- * How far each kind of tile is refined. Shore tiles follow the camera all
- * the way to the tile set's highest zoom. Inland tiles stop at the base zoom
- * (and are meshed coarser, see terrain-pipeline.ts), and all-sea tiles, flat
- * in the land mesh, stay coarser still: detail is only worth its cost near
- * the water. `lag` is how many zooms behind the camera a kind stays; inland
+ * How far each kind of tile is refined. Shore and inland tiles follow the
+ * camera as far as the tile set has them (inland ones are meshed coarser,
+ * see terrain-pipeline.ts); all-sea tiles, flat in the land mesh, stay
+ * coarser: there is nothing on them to refine. `lag` is how many zooms behind the camera a kind stays; inland
  * tiles have none, as the basemap texture deck.gl drapes on a tile is sized
  * by how far behind the camera the tile is.
  */
@@ -113,7 +132,7 @@ export interface RefinementRules {
 }
 
 export const LAND_RULES: RefinementRules = {
-  inland: { lag: 0, maxZoom: 11 },
+  inland: { lag: 0, maxZoom: Infinity },
   sea: { lag: 2, maxZoom: 9 },
 }
 
@@ -122,12 +141,13 @@ export const LAND_RULES: RefinementRules = {
  * carry the relief, and inland tiles carry none (they are never loaded for
  * the floor, see terrain.ts), so they stay as coarse as they come. The floor
  * is seen through water, a zoom behind the camera is plenty, and the
- * soundings behind it are no finer than zoom 11.
+ * soundings are built no finer than zoom 12 (the tile set's zoom 13 is
+ * chosen for its land).
  */
 export const FLOOR_RULES: RefinementRules = {
-  shore: { lag: 1, maxZoom: 11 },
+  shore: { lag: 1, maxZoom: 12 },
   inland: { lag: 99, maxZoom: 0 },
-  sea: { lag: 1, maxZoom: 11 },
+  sea: { lag: 1, maxZoom: 12 },
 }
 
 const stopZoom = (
@@ -200,8 +220,9 @@ export function selectTiles(
 // ─── loading ─────────────────────────────────────────────────────────────────
 
 /**
- * `pending` until the manifest request settles; then `v2` with the manifest,
- * or `legacy` for a tile set without one.
+ * `pending` until the manifest request settles; then `v2` with the manifest
+ * (version 2 or later: they share the index this mode is about), or `legacy`
+ * for a tile set without one.
  */
 export type TerrainMode =
   | { status: "pending"; manifest: null }
@@ -216,6 +237,13 @@ const MANIFEST_TIMEOUT_MS = 4000
 
 export const manifestUrl = (tilesUrl: string) =>
   tilesUrl.replace(/\{z\}.*$/, "manifest.json")
+
+/**
+ * The address of a tile set's tiles: the one the map was given, or, for a
+ * version 3 manifest, the manifest's own beside it.
+ */
+export const tileTemplate = (tilesUrl: string, manifest: TerrainManifest | null) =>
+  manifest?.tiles ? tilesUrl.replace(/\{z\}.*$/, manifest.tiles) : tilesUrl
 
 export async function fetchTerrainMode(
   tilesUrl: string,

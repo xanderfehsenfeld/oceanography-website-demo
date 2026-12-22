@@ -25,7 +25,7 @@ export interface DecodedPng {
 
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
 
-async function inflate(bytes: Uint8Array): Promise<Uint8Array> {
+export async function inflate(bytes: Uint8Array): Promise<Uint8Array> {
   // "deflate" is the zlib format PNG uses
   const source = new ReadableStream<Uint8Array>({
     start(controller) {
