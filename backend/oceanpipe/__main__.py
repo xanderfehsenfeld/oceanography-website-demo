@@ -12,6 +12,8 @@ STEPS = [
     ["oceanpipe.sst_anomaly"],
     ["oceanpipe.surface", "index"],
     ["oceanpipe.surface", "series"],
+    # after `surface series`, whose published tiles it reads
+    ["oceanpipe.outlook", "blocks"],
     ["oceanpipe.hypoxia"],
     ["oceanpipe.sections"],
     ["oceanpipe.currents"],

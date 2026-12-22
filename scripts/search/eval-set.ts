@@ -46,7 +46,6 @@ const salinity = [
   FORECAST,
 ]
 const temperature = [
-  "/interactive/ocean/heatwaves",
   "/interactive/ocean/surface",
   "/docs/forecastmovies/p5_PS_temp_top",
   "/docs/highresolutionsubmodels/p5_willapa_temp_top",
@@ -56,8 +55,6 @@ const temperature = [
 const phytoplankton = [
   "/docs/gallery/phytoplankton_year",
   "/interactive/ocean/surface",
-  // Spring Bloom Timing is the page about when blooms start
-  "/interactive/ocean/bloom",
   FORECAST,
 ]
 
@@ -69,12 +66,9 @@ const TIDES = "/docs/background/tides_background"
 const TRENDS = "/docs/background/long_term_trends"
 const EXCHANGE = "/docs/background/exchange_flow"
 const HAB_MOVIE = "/docs/forecastmovies/p5_Phab_full_salt_top"
-const HEATWAVES = "/interactive/ocean/heatwaves"
 const SURFACE = "/interactive/ocean/surface"
 const HYPOXIA = "/interactive/ocean/hypoxia"
-const SECTIONS = "/interactive/ocean/sections"
 const CURRENTS = "/interactive/ocean/currents"
-const BLOOM = "/interactive/ocean/bloom"
 const OBSERVATIONS = "/interactive/observationsviewer"
 const STATIONS = "/interactive/stations"
 
@@ -87,7 +81,6 @@ export const evalSet: EvalCase[] = [
     kind: "keyword",
     expect: drifters.slice(0, 2),
   },
-  { query: "marine heatwaves", kind: "keyword", expect: [HEATWAVES] },
   { query: "exchange flow", kind: "keyword", expect: [EXCHANGE] },
   { query: "spring neap cycle", kind: "keyword", expect: [TIDES] },
   { query: "references", kind: "keyword", expect: [REFERENCES] },
@@ -101,7 +94,7 @@ export const evalSet: EvalCase[] = [
   {
     query: "columbia river plume",
     kind: "keyword",
-    expect: ["/docs/gallery/salinity_year", SURFACE, HAB_MOVIE, HEATWAVES],
+    expect: ["/docs/gallery/salinity_year", SURFACE, HAB_MOVIE],
   },
   { query: "phytoplankton", kind: "keyword", expect: phytoplankton },
   { query: "bathymetry", kind: "keyword", expect: [HOW_IT_WORKS] },
@@ -115,15 +108,13 @@ export const evalSet: EvalCase[] = [
     expect: ["/docs/forecastmovies/p5_PS_speed_top", CURRENTS],
   },
   { query: "hypoxia tracker", kind: "keyword", expect: [HYPOXIA] },
-  { query: "cross-sections", kind: "keyword", expect: [SECTIONS] },
   { query: "monthly mean flow", kind: "keyword", expect: [CURRENTS] },
-  { query: "spring bloom timing", kind: "keyword", expect: [BLOOM] },
   {
     query: "parker maccready",
     kind: "keyword",
     expect: ["/", HOW_IT_WORKS, REFERENCES],
   },
-  { query: "the blob", kind: "keyword", expect: [HEATWAVES, SURFACE] },
+  { query: "the blob", kind: "keyword", expect: [SURFACE] },
   { query: "ocean forecast", kind: "keyword", expect: [FORECAST] },
 
   // Misspelt
@@ -139,13 +130,11 @@ export const evalSet: EvalCase[] = [
   {
     query: "Juan de Fucca",
     kind: "typo",
-    expect: [HOW_IT_WORKS, HAB_MOVIE, HEATWAVES, REFERENCES, STATIONS],
+    expect: [HOW_IT_WORKS, HAB_MOVIE, REFERENCES, STATIONS],
   },
   { query: "hypoxai", kind: "typo", expect: oxygen },
   { query: "obsevation viewer", kind: "typo", expect: [OBSERVATIONS] },
-  { query: "heatwavs", kind: "typo", expect: [HEATWAVES] },
   { query: "phytoplanton bloom", kind: "typo", expect: phytoplankton },
-  { query: "tempreature anomaly", kind: "typo", expect: [HEATWAVES] },
   { query: "esturine exchange", kind: "typo", expect: [EXCHANGE] },
   { query: "willapa drfters", kind: "typo", expect: drifters.slice(2) },
 
@@ -153,7 +142,6 @@ export const evalSet: EvalCase[] = [
   { query: "hyp", kind: "prefix", expect: oxygen },
   { query: "forec", kind: "prefix", expect: [FORECAST, HAB_MOVIE] },
   { query: "drif", kind: "prefix", expect: drifters },
-  { query: "heatw", kind: "prefix", expect: [HEATWAVES] },
   { query: "stat", kind: "prefix", expect: [STATIONS] },
   { query: "salin", kind: "prefix", expect: salinity },
 
@@ -185,11 +173,6 @@ export const evalSet: EvalCase[] = [
     expect: [HOW_WE_TEST, STATIONS],
   },
   {
-    query: "when was the sea hotter than normal",
-    kind: "meaning",
-    expect: [HEATWAVES],
-  },
-  {
     query: "does an inlet flush out to sea",
     kind: "meaning",
     expect: [...drifters, EXCHANGE],
@@ -217,8 +200,7 @@ export const evalSet: EvalCase[] = [
   {
     query: "river water mixing with seawater",
     kind: "meaning",
-    // Cross-sections shows the fresh layer over the salt one along a line
-    expect: [EXCHANGE, "/docs/gallery/salinity_year", SECTIONS],
+    expect: [EXCHANGE, "/docs/gallery/salinity_year"],
   },
   {
     query: "corrosive water harming oysters",
@@ -243,17 +225,12 @@ export const evalSet: EvalCase[] = [
   {
     query: "what is the water like deep down",
     kind: "meaning",
-    expect: [SECTIONS, OBSERVATIONS, HYPOXIA],
+    expect: [OBSERVATIONS, HYPOXIA],
   },
   {
     query: "which direction does the sea move in summer",
     kind: "meaning",
     expect: [CURRENTS],
-  },
-  {
-    query: "is the algae season starting sooner",
-    kind: "meaning",
-    expect: [BLOOM],
   },
   {
     query: "dead zones on the sea floor",

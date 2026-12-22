@@ -81,57 +81,61 @@ export const Documents: Paths[] = [
     noLink: true,
 
     items: [
+      // The forecasts first: what the ocean is doing now and next
       {
-        title: "Ocean Forecast: Next Three Days",
-        href: "/ocean/forecast",
+        title: "Forecasts",
+        href: "",
+        noLink: true,
+        items: [
+          {
+            title: "Ocean Forecast: Next Three Days",
+            href: "/ocean/forecast",
+          },
+          {
+            title: "Drifters: Puget Sound",
+            href: "/drifters/pugetsound",
+          },
+          {
+            title: "Drifter Pathways: Puget Sound",
+            href: "/drifters/pugetsoundpathways",
+          },
+          {
+            title: "Drifters: Willapa & Grays",
+            href: "/drifters/willapaandgrays",
+          },
+          {
+            title: "Drifters: Willapa 2025 Custom",
+            href: "/drifters/custom",
+          },
+        ],
       },
+      // Then the past: the model's hindcast, and the measurements
       {
-        title: "Drifters: Puget Sound",
-        href: "/drifters/pugetsound",
-      },
-      {
-        title: "Drifter Pathways: Puget Sound",
-        href: "/drifters/pugetsoundpathways",
-      },
-      {
-        title: "Drifters: Willapa & Grays",
-        href: "/drifters/willapaandgrays",
-      },
-      {
-        title: "Drifters: Willapa 2025 Custom",
-        href: "/drifters/custom",
-      },
-      {
-        title: "Marine Heatwaves: SST Anomalies",
-        href: "/ocean/heatwaves",
-      },
-      {
-        title: "Daily Ocean Surface Explorer",
-        href: "/ocean/surface",
-      },
-      {
-        title: "Hypoxia Tracker: Bottom Oxygen",
-        href: "/ocean/hypoxia",
-      },
-      {
-        title: "Cross-sections: Water Column",
-        href: "/ocean/sections",
-      },
-      {
-        title: "Surface Currents: Monthly Mean Flow",
-        href: "/ocean/currents",
-      },
-      {
-        title: "Spring Bloom Timing",
-        href: "/ocean/bloom",
-      },
-      {
-        title: "Observation Viewer",
-        href: "/observationsviewer",
-      },
-      {
-        title: "Stations",
-        href: "/stations",
+        title: "Hindcasts and observations",
+        href: "",
+        noLink: true,
+        items: [
+          {
+            title: "Daily Ocean Surface Explorer",
+            href: "/ocean/surface",
+          },
+          {
+            title: "Surface Currents: Monthly Mean Flow",
+            href: "/ocean/currents",
+          },
+          {
+            title: "Hypoxia Tracker: Bottom Oxygen",
+            href: "/ocean/hypoxia",
+          },
+          {
+            title: "Observation Viewer",
+            href: "/observationsviewer",
+          },
+          {
+            title: "Stations",
+            href: "/stations",
+          },
+        ],
       },
     ],
   },

@@ -28,6 +28,7 @@ export default function TimelineStrip({
   marker,
   bands,
   ticks: givenTicks,
+  minSpan,
 }: {
   /** UTC milliseconds for each index */
   times: number[]
@@ -50,6 +51,11 @@ export default function TimelineStrip({
   bands?: [number, number][]
   /** labels along the bottom, instead of the strip's own (which are UTC) */
   ticks?: { time: number; label: string }[]
+  /**
+   * The least range of values the strip's height spans, so a series that
+   * hardly changes is drawn nearly flat rather than stretched to fill it
+   */
+  minSpan?: number
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -87,6 +93,10 @@ export default function TimelineStrip({
       hi = Math.max(hi, baseline)
     }
     if (!Number.isFinite(lo)) [lo, hi] = [0, 1]
+    if (minSpan && hi - lo < minSpan) {
+      const mid = (lo + hi) / 2
+      ;[lo, hi] = [mid - minSpan / 2, mid + minSpan / 2]
+    }
     if (lo === hi) [lo, hi] = [lo - 1, hi + 1]
     const y = scaleLinear().domain([lo, hi]).range([PLOT.bottom, PLOT.top])
     if (!values) return { y, linePath: "", above: "", below: "" }
@@ -114,7 +124,7 @@ export default function TimelineStrip({
       above: fill((v) => Math.max(v, floor)),
       below: baseline === undefined ? "" : fill((v) => Math.min(v, floor)),
     }
-  }, [values, i0, i1, baseline, width, x, times])
+  }, [values, i0, i1, baseline, width, x, times, minSpan])
 
   const indexAt = (clientX: number) => {
     const el = ref.current

@@ -1,12 +1,12 @@
+import { interpolatePuOr } from "d3"
+
 import {
-  divergingBlueRed,
   haline,
   reversed,
   sequential,
   thermal,
   type Interpolator,
 } from "@/lib/ocean/colormap"
-import { interpolatePuOr } from "d3"
 
 export interface ForecastVariable {
   id: string
@@ -56,18 +56,6 @@ export const FORECAST_VARIABLES: ForecastVariable[] = [
     transform: "linear",
     digits: 1,
     hint: "Hourly at the surface: river water is fresh",
-  },
-  {
-    id: "zeta",
-    label: "Sea level",
-    short: "Tide",
-    units: "m",
-    ramp: divergingBlueRed,
-    range: [-2, 2],
-    transform: "linear",
-    digits: 2,
-    hint: "Hourly: the tide, above or below mean sea level",
-    extra: (v) => ` (${(v * 3.281).toFixed(1)} ft)`,
   },
   {
     id: "phytoplankton",
@@ -136,11 +124,7 @@ export const variableById = (id: string) =>
 
 /** "surface", "bottom" or metres, as the pipeline names levels */
 export const levelLabel = (level: string) =>
-  level === "surface"
-    ? "Surface"
-    : level === "bottom"
-      ? "Bottom"
-      : `${level} m`
+  level === "surface" ? "Surface" : level === "bottom" ? "Bottom" : `${level} m`
 
 export const formatValue = (v: ForecastVariable, x: number) =>
   `${x.toFixed(v.digits)}${v.units ? ` ${v.units}` : ""}${v.extra ? v.extra(x) : ""}`

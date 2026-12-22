@@ -94,7 +94,13 @@ export default function SubLink(
                 isSheet,
               }
 
-              return <SubLink key={modifiedItems.href} {...modifiedItems} />
+              // (a group of pages shares its section's address: the title too)
+              return (
+                <SubLink
+                  key={`${modifiedItems.href}|${innerLink.title}`}
+                  {...modifiedItems}
+                />
+              )
             })}
           </div>
         </CollapsibleContent>

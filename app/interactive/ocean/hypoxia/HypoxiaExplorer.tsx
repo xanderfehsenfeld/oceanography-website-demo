@@ -61,7 +61,7 @@ const URL_STATE = {
 // in Hood Canal in this record
 const DEFAULT_MONTH = "2021-08"
 /** Where the map opens on a phone */
-const NARROW_CAMERA = [47.6, -124.9, 7]
+const NARROW_CAMERA = [47.6, -124.6, 7.5]
 const OXYGEN_RANGE: [number, number] = [0, 10]
 /** Playback: how long each month takes. Frames in between are blends. */
 const MONTH_MS = 600

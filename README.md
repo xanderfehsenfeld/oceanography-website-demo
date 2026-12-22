@@ -116,7 +116,7 @@ they exist, and whole days where they do not.
 |---|---|---|
 | `BACKEND_URL` | the deployed Cloud Run service | Backend that `/api/forecast/drifters/…` is proxied to |
 | `NEXT_PUBLIC_OCEAN_DATA_BASE` | the `oceanography-gis-ocean-data` bucket | Where the ocean pipeline's output is read from; `/data/ocean` for output generated locally |
-| `NEXT_PUBLIC_TERRAIN_TILES_URL` | self-hosted bare-earth tiles | Another copy of our own elevation tiles (`…/{z}/{x}/{y}.png`; the tile set's `manifest.json` names its real files), such as a local build from `tiles/terrain`; a production build ignores other hosts |
+| `NEXT_PUBLIC_TERRAIN_TILES_URL` | self-hosted bare-earth tiles | Another copy of our own elevation tiles (`…/{z}/{x}/{y}.bin`; the tile set's `manifest.json` names its real files), such as a local build from `tiles/terrain`; a production build ignores other hosts |
 
 ### Tests
 
@@ -160,7 +160,6 @@ pnpm run storybook      # Storybook on http://localhost:6006
 - Drifter forecasts for Puget Sound and for Willapa Bay & Grays Harbor: simulated drifters moving with the forecast currents, with a time slider, playback, and a 2D/3D map
 - Drifter pathways: where the water passing through a chosen spot comes from and goes to
 - Stations: model output at mooring and tide-gauge locations
-- Marine Heatwaves: monthly sea surface temperature anomalies, 2014–2024
 - Daily Ocean Surface Explorer: daily surface temperature, salinity, oxygen, phytoplankton and nitrate, 2013–2024
 - Observation Viewer: bottle observations compared with the model
 

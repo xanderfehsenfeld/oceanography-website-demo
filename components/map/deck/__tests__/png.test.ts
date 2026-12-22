@@ -1,5 +1,3 @@
-import { readdirSync, readFileSync, existsSync } from "node:fs"
-import path from "node:path"
 import { deflateSync } from "node:zlib"
 import { describe, expect, test } from "vitest"
 
@@ -77,20 +75,5 @@ describe("decodePng", () => {
   test("refuses what it cannot read", async () => {
     await expect(decodePng(new Uint8Array([1, 2, 3]))).rejects.toThrow()
     expect(() => unfilter(new Uint8Array([9, 0, 0, 0]), 1, 1, 3)).toThrow()
-  })
-
-  // The real tile set, when it is checked out next to this repository
-  const tiles = path.resolve(__dirname, "../../../../../terrain-tiles/tiles/13")
-  test.skipIf(!existsSync(tiles))("reads the real tiles", async () => {
-    const x = readdirSync(tiles)[0]
-    const file = path.join(tiles, x, readdirSync(path.join(tiles, x))[0])
-    const png = await decodePng(new Uint8Array(readFileSync(file)))
-    expect(png).toMatchObject({ width: 256, height: 256, channels: 3 })
-    // every height on the tile set's 0.25 m grid, and on Earth
-    const heights = decodeTerrarium(png.data, png.channels)
-    for (const h of heights) {
-      expect(h * 4).toBe(Math.round(h * 4))
-      expect(Math.abs(h)).toBeLessThan(12000)
-    }
   })
 })

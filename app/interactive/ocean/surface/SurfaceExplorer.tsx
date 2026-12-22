@@ -39,7 +39,7 @@ const INITIAL_DATE = "2015-08-15"
 /** The region whose average is the line in the time strip */
 const STRIP_REGION = "pugetsound"
 /** Where the map opens on a phone */
-const NARROW_CAMERA = [47.4, -123.6, 7]
+const NARROW_CAMERA = [47.4, -123.4, 7.5]
 
 type Window = "all" | "year" | "season"
 

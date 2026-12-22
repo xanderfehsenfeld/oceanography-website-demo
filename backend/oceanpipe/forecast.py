@@ -22,6 +22,12 @@ grid's full resolution, quantized to a byte like the hindcast (common.py):
   forecast/<YYYY-MM-DD>/manifest.json
   forecast/<YYYY-MM-DD>/<region>/grid.json
   forecast/<YYYY-MM-DD>/<region>/<var>/<level>/<step>.bin.gz
+  forecast/<YYYY-MM-DD>/full/<var>/<level>/day<n>.bin.gz
+                                each forecast day's mean, for the outlook
+                                (outlook.py, DAILY below)
+  forecast/<YYYY-MM-DD>/moorings.json
+                                sea level and wind at the forecast movies'
+                                moorings (moorings.py)
   forecast/latest.json          which forecast is newest (written last)
 
 Forecasts older than --keep days are deleted. A forecast whose manifest
@@ -52,6 +58,7 @@ import numpy as np
 import requests
 
 from .common import FILL_THRESHOLD, OUT_DIR, Encoding, Grid, human, load_grid, write_gz, write_json
+from .outlook import daily_means
 from .regions import REGIONS, region_masks, regions_json
 from .surface import VARIABLES as SURFACE_VARIABLES
 
@@ -75,6 +82,19 @@ LAYERED = ("temp", "salt", "oxygen", "phytoplankton", "NO3", "PH", "ARAG")
 
 # Colour ranges centred on a value, so that value is the neutral colour
 CENTRED = {"zeta": 0.0}
+
+# Daily mean fields for the outlook: the surface variables it ranks against
+# the hindcast and the ones it judges by a threshold (corrosive water,
+# hypoxic bottom water)
+DAILY = {
+    "temp": ("surface",),
+    "salt": ("surface",),
+    "oxygen": ("surface", "bottom"),
+    "phytoplankton": ("surface",),
+    "NO3": ("surface",),
+    "PH": ("surface",),
+    "ARAG": ("surface",),
+}
 
 # Tide gauges whose sea level is drawn along the time strip
 TIDE_STATIONS = [
@@ -208,6 +228,10 @@ def frame_path(out: Path, region: str, var: str, level: str, step: int) -> Path:
     return out / region / var / level / f"{step:02d}.bin.gz"
 
 
+def daily_path(out: Path, region: str, var: str, level: str, day: int) -> Path:
+    return out / region / var / level / f"day{day}.bin.gz"
+
+
 def nearest_water(grid: Grid, lat: float, lon: float) -> tuple[int, int]:
     """The water cell whose centre is nearest a point (in degrees, with
     longitude scaled for latitude)."""
@@ -276,6 +300,7 @@ def build(
     start = None
     total_bytes = 0
     tide_grid = None
+    daily: dict = {}
 
     with ThreadPoolExecutor(workers) as pool:
         for rid in region_ids:
@@ -307,6 +332,12 @@ def build(
                 results = list(pool.map(one, steps))
                 frames = [v for v, _ in results]
                 size = sum(s for _, s in results)
+                # Each day's mean field, for the outlook (outlook.py)
+                if rid == "full" and level in DAILY.get(var, ()):
+                    for d, mean in enumerate(daily_means(hours_since(ftimes[steps], start), frames)):
+                        if mean is not None:
+                            size += write_gz(daily_path(day, rid, var, level, d), enc.encode(mean).tobytes())
+                            daily.setdefault(var, {}).setdefault(level, []).append(d)
                 total_bytes += size
                 series.setdefault(var, {})[level] = {
                     "hours": hours_since(ftimes[steps], start),
@@ -341,6 +372,8 @@ def build(
             manifest["tides"].append({**st, "values": [round(float(v), 3) for v in col]})
 
     manifest["start"] = dt.datetime.fromtimestamp(start, dt.timezone.utc).isoformat().replace("+00:00", "Z")
+    # Daily means for the outlook: which exist, and the path
+    manifest["daily"] = {"path": "{region}/{var}/{level}/day{day}.bin.gz", "region": "full", "series": daily}
     manifest["bytes"] = total_bytes
     # Last: a forecast with a manifest is complete
     write_json(day / "manifest.json", manifest)
@@ -393,6 +426,15 @@ def main() -> None:
         print(f"forecast {date} is already there")
     else:
         build(date, region_ids, args.vars.split(","), args.workers, args.out, args.steps)
+    # Sea level and wind at the movies' moorings (moorings.py). Not needed
+    # for the rest, so a weather service that is down fails only this.
+    if args.force or not (args.out / date.isoformat() / "moorings.json").exists():
+        from . import moorings
+
+        try:
+            moorings.build(date, moorings.start_of(args.out, date), args.out)
+        except Exception as e:  # noqa: BLE001
+            print(f"no moorings for {date}: {e}", flush=True)
     # Point at it only if it is complete and newer than what is there
     latest = args.out / "latest.json"
     current = None

@@ -12,7 +12,7 @@ vi.mock(import("@/app/interactive/fetchData"), async (importOriginal) => ({
 
 beforeEach(() => {
   vi.mocked(fetchData).mockReturnValue(
-    Promise.resolve({ times: ["time"], tracks: EMPTY_TRACKS })
+    Promise.resolve({ times: ["time"], moments: [0], tracks: EMPTY_TRACKS })
   )
 })
 

@@ -232,8 +232,10 @@ export type TerrainMode =
 const PENDING: TerrainMode = { status: "pending", manifest: null }
 const LEGACY: TerrainMode = { status: "legacy", manifest: null }
 
-/** Give up on the manifest after this long, so a stalled request can't hold the terrain back */
+/** Give up on one manifest request after this long, so a stalled one can't hold the terrain back */
 const MANIFEST_TIMEOUT_MS = 4000
+/** Requests for the manifest before giving up on it (network errors, timeouts, 5xx) */
+const MANIFEST_ATTEMPTS = 3
 
 export const manifestUrl = (tilesUrl: string) =>
   tilesUrl.replace(/\{z\}.*$/, "manifest.json")
@@ -245,25 +247,63 @@ export const manifestUrl = (tilesUrl: string) =>
 export const tileTemplate = (tilesUrl: string, manifest: TerrainManifest | null) =>
   manifest?.tiles ? tilesUrl.replace(/\{z\}.*$/, manifest.tiles) : tilesUrl
 
-export async function fetchTerrainMode(
+/**
+ * How tiles hold heights when there is no manifest to say: by the address's
+ * extension. Our own tile set's default address ends in .bin, so a manifest
+ * that cannot be loaded still leaves real tiles to draw, not 404s taken for
+ * open water.
+ */
+export const encodingOf = (tilesUrl: string): TileEncoding =>
+  /\.bin$/i.test(tilesUrl) ? "hq16" : "terrarium"
+
+/** Worth asking again: the server or the network failed, not the file */
+class Transient extends Error {}
+
+async function fetchManifestOnce(
   tilesUrl: string,
-  fetcher: typeof fetch = fetch,
-  timeoutMs = MANIFEST_TIMEOUT_MS
+  fetcher: typeof fetch,
+  timeoutMs: number
 ): Promise<TerrainMode> {
   const abort = new AbortController()
   const timer = setTimeout(() => abort.abort(), timeoutMs)
+  let response: Response
   try {
-    const response = await fetcher(manifestUrl(tilesUrl), {
-      signal: abort.signal,
-    })
+    response = await fetcher(manifestUrl(tilesUrl), { signal: abort.signal })
+  } catch {
+    // network error or timeout
+    throw new Transient()
+  }
+  try {
+    if (response.status >= 500) throw new Transient()
     if (!response.ok) return LEGACY
     const manifest = parseManifest(await response.json())
     return manifest ? { status: "v2", manifest } : LEGACY
-  } catch {
-    // 404 page that isn't JSON, network error, timeout: all mean "no manifest"
+  } catch (error) {
+    if (error instanceof Transient) throw error
+    // a 404 page that isn't JSON: there is no manifest
     return LEGACY
   } finally {
     clearTimeout(timer)
+  }
+}
+
+/**
+ * The tile set's mode. A missing or unusable manifest means a tile set
+ * without one; a failed or stalled request is tried again before the map
+ * settles for that (see encodingOf for what it then draws).
+ */
+export async function fetchTerrainMode(
+  tilesUrl: string,
+  fetcher: typeof fetch = fetch,
+  timeoutMs = MANIFEST_TIMEOUT_MS,
+  attempts = MANIFEST_ATTEMPTS
+): Promise<TerrainMode> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetchManifestOnce(tilesUrl, fetcher, timeoutMs)
+    } catch {
+      if (attempt >= attempts) return LEGACY
+    }
   }
 }
 

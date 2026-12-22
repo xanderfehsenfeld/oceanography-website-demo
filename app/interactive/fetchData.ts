@@ -60,13 +60,14 @@ function pacificOffsetHours(time: number): number {
  * Interpolates the forecast's hourly time labels (e.g. "01/11/2026 - 04PM
  * PST") to one per frame, formatted in Pacific time.
  */
-export const interpolateTimes = (timeStrings: string[]): string[] => {
-  const dateTimes = timeStrings.map(parseForecastLabel)
+export const interpolateTimes = (timeStrings: string[]): string[] =>
+  interpolateMoments(timeStrings).map((time) => timeFormat.format(time))
 
-  return interpolateDateSegments(dateTimes).map((date) =>
-    timeFormat.format(date)
+/** The same, as UTC milliseconds */
+export const interpolateMoments = (timeStrings: string[]): number[] =>
+  interpolateDateSegments(timeStrings.map(parseForecastLabel)).map((date) =>
+    date.getTime()
   )
-}
 
 interface ILiveoceanDataEndpointResponse {
   name: string
@@ -95,5 +96,6 @@ export const fetchData = async (
   return {
     tracks: await buildTracks(driftersForecast),
     times: interpolateTimes(times[0].t),
+    moments: interpolateMoments(times[0].t),
   }
 }

@@ -3,18 +3,20 @@ import type { PageSearchMeta } from "@/lib/search/types"
 export const searchMeta: PageSearchMeta = {
   title: "Ocean Forecast: Next Three Days",
   description:
-    "LiveOcean's latest three-day forecast, hour by hour: salinity, temperature, the tide, phytoplankton blooms, oxygen, nitrate, pH and aragonite, from the surface to the sea floor, with a high-resolution view of Willapa Bay and Grays Harbor.",
+    "LiveOcean's latest three-day forecast, hour by hour: salinity, temperature, phytoplankton blooms, oxygen, nitrate, pH and aragonite, from the surface to the sea floor, with a high-resolution view of Willapa Bay and Grays Harbor.",
   keywords: [
     "forecast",
     "three-day forecast",
     "hourly",
     "now",
-    "tide",
-    "sea level",
     "salinity",
     "surface temperature",
     "phytoplankton",
     "harmful algal bloom",
+    "unusual",
+    "anomaly",
+    "compared with past years",
+    "climatology",
     "dissolved oxygen",
     "hypoxia",
     "nitrate",
@@ -32,5 +34,5 @@ export const searchMeta: PageSearchMeta = {
     "map",
     "download CSV",
   ],
-  body: "The map shows the latest LiveOcean forecast for the coastal ocean from Oregon to Vancouver Island and the Salish Sea, hour by hour for three days. It opens at the present hour and plays forward. Choose what to show in the legend. Salinity, temperature and sea level are forecast every hour at the surface; phytoplankton, dissolved oxygen, nitrate, pH and aragonite saturation every four hours, at the surface, at 10, 30 and 100 m and at the sea floor, and the map blends smoothly between them. Sea level shows the tide: watch high water travel in from the Pacific through the Strait of Juan de Fuca and down Puget Sound. Salinity shows the river plumes, the Columbia on the coast and the Fraser in the Strait of Georgia, swinging with the wind. Phytoplankton shows blooms. Bottom oxygen shows hypoxic water, below 2 mg/L. Aragonite saturation below 1 is corrosive to the shells of oysters, clams and pteropods; pH and aragonite are lowest in upwelled and deep water. Willapa Bay and Grays Harbor: switch to the high-resolution model of these two estuaries, among the most important shellfish-growing waters on the West Coast, with cells about 200 m across. Exploring the map: the strip at the bottom shows the three days with the nights shaded, a line for now, and the tide at Seattle or Toke Point. Pause, drag the strip or step an hour at a time. Point at the water to read the value. Click the water to pin up to three places and chart the forecast there beside an area average, and download the numbers as CSV. About the data: the forecast is run every morning by the University of Washington's LiveOcean model, cas7_t2_x11b, driven by a weather forecast, rivers and the global ocean, and its extractions are published on the LiveOcean share. This site copies the newest one each afternoon. A forecast is a model: it can be wrong, especially far ahead and for the biology.",
+  body: "The map shows the latest LiveOcean forecast for the coastal ocean from Oregon to Vancouver Island and the Salish Sea, hour by hour for three days. It opens at the present hour and plays forward. Choose what to show in the legend. Salinity and temperature are forecast every hour at the surface; phytoplankton, dissolved oxygen, nitrate, pH and aragonite saturation every four hours, at the surface, at 10, 30 and 100 m and at the sea floor, and the map blends smoothly between them. Salinity shows the river plumes, the Columbia on the coast and the Fraser in the Strait of Georgia, swinging with the wind. Phytoplankton shows blooms. Bottom oxygen shows hypoxic water, below 2 mg/L. Aragonite saturation below 1 is corrosive to the shells of oysters, clams and pteropods; pH and aragonite are lowest in upwelled and deep water. Willapa Bay and Grays Harbor: switch to the high-resolution model of these two estuaries, among the most important shellfish-growing waters on the West Coast, with cells about 200 m across. Exploring the map: the strip at the bottom shows the three days with the nights shaded, and a line for now. Pause, drag the strip or step an hour at a time. Point at the water to read the value. Click the water to pin up to three places and chart the forecast there beside an area average, and download the numbers as CSV. Is this unusual: a card says whether the forecast is unusual for the time of year for the water on screen or around a pin, ranked among daily averages of the 2013–2024 hindcast within 15 days of the date; unusual is outside the 10th to 90th percentile. Nitrate is not compared, because the forecast model differs from the hindcast model; pH and aragonite have no long record, so the card gives the share of corrosive water and of hypoxic sea floor. About the data: the forecast is run every morning by the University of Washington's LiveOcean model, cas7_t2_x11b, driven by a weather forecast, rivers and the global ocean, and its extractions are published on the LiveOcean share. This site copies the newest one each afternoon. A forecast is a model: it can be wrong, especially far ahead and for the biology.",
 }

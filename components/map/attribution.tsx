@@ -1,3 +1,7 @@
+"use client"
+
+import { useState } from "react"
+
 import { ELEVATION_SOURCE } from "./deck/terrain"
 import { TerrainAttribution } from "./deck/terrain-manifest"
 
@@ -6,8 +10,7 @@ import { TerrainAttribution } from "./deck/terrain-manifest"
  * bracket, comma or colon ("NOAA National Centers for Environmental
  * Information: coastal digital elevation models (…)" is a paragraph).
  */
-export const shortSourceName = (name: string) =>
-  name.split(/[(,:]/)[0].trim()
+export const shortSourceName = (name: string) => name.split(/[(,:]/)[0].trim()
 
 /**
  * The terrain's sources as the tile set's manifest lists them, one link per
@@ -48,13 +51,40 @@ const PLACE_NAME_SOURCES = [
 export const Attribution = ({
   sources,
   placeNames = false,
+  compact = false,
 }: {
   /** From the terrain tile set's manifest; without it, the built-in credit */
   sources?: TerrainAttribution[]
   /** Whether the map can show place names, whose sources are then credited */
   placeNames?: boolean
+  /**
+   * One short line (the OpenStreetMap credit) and a button that shows the
+   * rest: for small maps, which the full credits would half cover
+   */
+  compact?: boolean
 }) => {
+  const [open, setOpen] = useState(false)
   const listed = sources ? terrainSources(sources) : []
+  if (compact && !open)
+    return (
+      <div className="flex justify-end">
+        <div className="map-surface flex items-center gap-1 rounded-tl px-1.5 text-[11px] leading-5 [&_a]:underline [&_a]:underline-offset-2">
+          &copy;{" "}
+          <a href="https://www.openstreetmap.org/copyright" target="_blank">
+            OpenStreetMap
+          </a>
+          <button
+            type="button"
+            aria-label="All map credits"
+            aria-expanded={false}
+            className="ml-0.5 inline-flex size-4 cursor-pointer items-center justify-center rounded-full border border-current text-[10px] leading-none font-semibold opacity-70 hover:opacity-100"
+            onClick={() => setOpen(true)}
+          >
+            i
+          </button>
+        </div>
+      </div>
+    )
   return (
     <div className="flex justify-end">
       <div className="map-surface rounded-tl px-1.5 text-right text-[11px] leading-5 [&_a]:underline [&_a]:underline-offset-2">
@@ -101,6 +131,17 @@ export const Attribution = ({
               </span>
             ))}
           </>
+        )}
+        {compact && (
+          <button
+            type="button"
+            aria-label="Fewer map credits"
+            aria-expanded
+            className="ml-1.5 cursor-pointer no-underline opacity-70 hover:opacity-100"
+            onClick={() => setOpen(false)}
+          >
+            ×
+          </button>
         )}
       </div>
     </div>

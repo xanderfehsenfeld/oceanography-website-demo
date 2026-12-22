@@ -1,9 +1,17 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import { useTheme } from "next-themes"
 import useSWR from "swr"
 
+import { whenIdle } from "@/lib/idle"
 import { makeColorScale } from "@/lib/ocean/colormap"
 import {
   bracket,
@@ -15,19 +23,32 @@ import {
   peekFrame,
   type ForecastManifest,
 } from "@/lib/ocean/forecast"
-import { cellIndex, cellsInBox, formatLatLng, type Cell, type OceanGrid } from "@/lib/ocean/grid"
+import { mooringInView } from "@/lib/ocean/forecast-timeline"
+import { cellIndex, formatLatLng, type Cell } from "@/lib/ocean/grid"
 import { hold } from "@/lib/ocean/held"
 import { nights } from "@/lib/ocean/sun"
+import { FEET, signedFeet } from "@/lib/ocean/tide"
 import type { Box } from "@/lib/ocean/types"
+import { windAt, windText } from "@/lib/ocean/wind"
+import { useUrlState } from "@/lib/url-state"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
-import TimeSeriesChart, { type ChartSeries } from "@/components/charts/time-series-chart"
+import HoverStrip from "@/components/charts/hover-strip"
+import TideLine from "@/components/charts/tide-line"
+import TimeSeriesChart, {
+  type ChartSeries,
+} from "@/components/charts/time-series-chart"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientFieldMap from "@/components/map/client-field-map"
+import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
+import { fillingCamera } from "@/components/map/deck/land/map-frame"
 
 import DataNotice from "../_shared/DataNotice"
-import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout"
+import ExplorerLayout, {
+  EXPLORER_MAP_HEIGHT,
+  type PageAbout,
+} from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins"
@@ -35,41 +56,69 @@ import { placeRegions } from "../_shared/regionPlaces"
 import TimeDock from "../_shared/TimeDock"
 import { useReducedMotion } from "../_shared/useReducedMotion"
 import { useStartCamera } from "../_shared/useStartCamera"
+import {
+  hourOf as hourOfSeries,
+  useTideAndWind,
+} from "../_shared/useTideAndWind"
+import { playRange } from "./auto-range"
+import { blurbsFor, seasonOf, summaryOf } from "./outlook-text"
+import OutlookPanel from "./OutlookPanel"
+import { FORECAST_URL_STATE } from "./url-state"
 import { useForecastClock, useForecastFrames } from "./useForecastPlayback"
-import { defaultRange, FORECAST_VARIABLES, formatValue, levelLabel, variableById } from "./variables"
+import { useOutlook, type OutlookTarget } from "./useOutlook"
+import {
+  defaultRange,
+  FORECAST_VARIABLES,
+  formatValue,
+  levelLabel,
+  variableById,
+} from "./variables"
 
 const HOUR_MS = 3_600_000
 /** Where the whole coast opens on a phone */
-const NARROW_CAMERA = [47.4, -123.6, 7]
+const NARROW_CAMERA = [47.4, -123.4, 7.5]
 const PACIFIC = "America/Los_Angeles"
 
-/** Each region: where its map opens, its tide gauge and the area charted with the pins */
+/** Each region: where its map opens, where its nights are reckoned and the area charted with the pins */
 const REGION_SETTINGS: Record<
   string,
   {
     short: string
     /** where the map opens; the whole coast opens where the other explorers do */
     camera?: number[]
-    tide: string
+    /** where sunrise and sunset are computed, for the night shading */
+    sun: [number, number]
     area: string
+    /** the moorings (moorings.json) in it, for the tide and wind */
+    moorings: string[]
+    /** those that speak for a small area, for a view of only that */
+    localMoorings?: string[]
   }
 > = {
   full: {
     short: "Whole coast",
-    tide: "seattle",
+    sun: [47.6, -122.34],
     area: "pugetsound",
+    moorings: ["pugetsound", "westport", "willapa"],
+    localMoorings: ["southsound"],
   },
   wgh: {
     short: "Willapa & Grays",
     camera: [46.72, -123.98, 9.6],
-    tide: "tokepoint",
+    sun: [46.71, -123.97],
     area: "willapa",
+    moorings: ["wgh"],
   },
 }
 
 const pacific = (options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("en-US", { timeZone: PACIFIC, ...options })
-const dayHourFormat = pacific({ weekday: "short", month: "short", day: "numeric", hour: "numeric" })
+const dayHourFormat = pacific({
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+})
 const longFormat = pacific({
   weekday: "long",
   month: "long",
@@ -79,6 +128,11 @@ const longFormat = pacific({
   timeZoneName: "short",
 })
 const weekdayFormat = pacific({ weekday: "short", day: "numeric" })
+const dayNameFormat = pacific({ weekday: "long" })
+/** How long the map rests before the outlook follows it */
+const VIEW_SETTLE_MS = 500
+/** How long it rests before the colours fit the view: as the cards move */
+const COLOUR_SETTLE_MS = 180
 const dockTime = pacific({ weekday: "short", hour: "numeric" })
 const dockDate = pacific({ month: "short", day: "numeric" })
 const hourOfDay = pacific({ hour: "numeric", hourCycle: "h23" })
@@ -92,24 +146,6 @@ function relative(t: number, now: number) {
   return h > 0 ? `In ${span}` : `${span} ago`
 }
 
-/** 2nd-98th percentile of the values in view, for "fit colours to view". */
-function percentileRange(values: Float32Array, grid: OceanGrid, view: Box): [number, number] | null {
-  const { r0, r1, c0, c1 } = cellsInBox(grid, view)
-  const sample: number[] = []
-  const stride = Math.max(1, Math.floor(Math.sqrt(((r1 - r0 + 1) * (c1 - c0 + 1)) / 40000)))
-  for (let r = r0; r <= r1; r += stride) {
-    for (let c = c0; c <= c1; c += stride) {
-      const v = values[r * grid.cols + c]
-      if (v === v) sample.push(v)
-    }
-  }
-  if (sample.length < 10) return null
-  sample.sort((a, b) => a - b)
-  const lo = sample[Math.floor(sample.length * 0.02)]
-  const hi = sample[Math.floor(sample.length * 0.98)]
-  return hi > lo ? [lo, hi] : null
-}
-
 interface Shown {
   /** region/variable/level: a field is only held for the same one */
   key: string
@@ -117,36 +153,66 @@ interface Shown {
   valuesNext: Float32Array | null
 }
 
-export default function ForecastExplorer({ children, about }: { children: ReactNode; about: PageAbout }) {
+export default function ForecastExplorer({
+  children,
+  about,
+}: {
+  children: ReactNode
+  about: PageAbout
+}) {
   const { resolvedTheme } = useTheme()
   const mapIsDark = resolvedTheme === "dark"
 
-  const { data: manifest, error: manifestError } = useSWR<ForecastManifest>(
+  // What is shown is in the address, so a link can ask for it
+  const {
+    values: url,
+    set,
+    record,
+    ready: urlRead,
+  } = useUrlState(FORECAST_URL_STATE)
+
+  const { data: latest, error: manifestError } = useSWR<ForecastManifest>(
     "forecast/latest",
     fetchLatestForecast,
     { revalidateOnFocus: false, refreshInterval: 30 * 60_000 }
   )
+  // Nothing is fetched for the defaults before the address has been read
+  const manifest = urlRead ? latest : undefined
 
-  const [regionId, setRegionId] = useState("full")
+  const regionId = url.region
   const region = manifest?.regions[regionId]
   const settings = REGION_SETTINGS[regionId] ?? REGION_SETTINGS.full
-  const { data: grid } = useSWR(manifest ? ["forecast-grid", manifest.date, regionId] : null, () =>
-    fetchForecastGrid(manifest!, regionId)
+  const { data: grid } = useSWR(
+    manifest ? ["forecast-grid", manifest.date, regionId] : null,
+    () => fetchForecastGrid(manifest!, regionId)
   )
 
   // What there is to show in this region: variables in the page's order, and
   // the levels each has
-  const variables = FORECAST_VARIABLES.filter((v) => !region || region.series[v.id])
-  const [variableId, setVariableId] = useState("salt")
-  const variable = variableById(variables.some((v) => v.id === variableId) ? variableId : (variables[0]?.id ?? "salt"))
+  const variables = FORECAST_VARIABLES.filter(
+    (v) => !region || region.series[v.id]
+  )
+  const variableId = url.variable
+  const variable = variableById(
+    variables.some((v) => v.id === variableId)
+      ? variableId
+      : (variables[0]?.id ?? "salt")
+  )
   const levels = region
-    ? region.levels.filter((l) => region.series[variable.id]?.[l]).concat(
-        // Sea level is at the surface only, and in no level list
-        region.series[variable.id]?.surface && !region.levels.includes("surface") ? ["surface"] : []
-      )
+    ? region.levels
+        .filter((l) => region.series[variable.id]?.[l])
+        .concat(
+          // Sea level is at the surface only, and in no level list
+          region.series[variable.id]?.surface &&
+            !region.levels.includes("surface")
+            ? ["surface"]
+            : []
+        )
     : ["surface"]
-  const [levelChoice, setLevelChoice] = useState("surface")
-  const level = levels.includes(levelChoice) ? levelChoice : (levels[0] ?? "surface")
+  const levelChoice = url.level
+  const level = levels.includes(levelChoice)
+    ? levelChoice
+    : (levels[0] ?? "surface")
   const series = region?.series[variable.id]?.[level]
   const hours = series?.hours
   const encoding = manifest?.variables[variable.id]?.encoding
@@ -156,7 +222,8 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
     if (!region) return 72
     let last = 0
     for (const byLevel of Object.values(region.series))
-      for (const s of Object.values(byLevel)) last = Math.max(last, s.hours[s.hours.length - 1] ?? 0)
+      for (const s of Object.values(byLevel))
+        last = Math.max(last, s.hours[s.hours.length - 1] ?? 0)
     return last
   }, [region])
 
@@ -187,7 +254,8 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
     const { step, next, blend } = bracket(hours, h)
     const a = peekFrame(manifest, { ...sel, step })
     const b = blend > 0 ? peekFrame(manifest, { ...sel, step: next }) : null
-    if (!(a instanceof Uint8Array) || (blend > 0 && !(b instanceof Uint8Array))) return null
+    if (!(a instanceof Uint8Array) || (blend > 0 && !(b instanceof Uint8Array)))
+      return null
     return { a, b: b instanceof Uint8Array ? b : null, blend }
   }
   const ready = (h: number) => framesAt(h) !== null
@@ -204,7 +272,10 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
   // While the next frames load, the last ones stay on the map. Not those of
   // another region (another grid) or variable (other colours).
   const [held, setHeld] = useState<Shown | null>(null)
-  if (fresh && (fresh.values !== held?.values || fresh.valuesNext !== held?.valuesNext)) {
+  if (
+    fresh &&
+    (fresh.values !== held?.values || fresh.valuesNext !== held?.valuesNext)
+  ) {
     setHeld(fresh)
   }
   const shown = fresh ?? (held?.key === selKey ? held : null)
@@ -228,15 +299,38 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
     setPlaying(true)
   }, [shown, reducedMotion])
 
-  const [ranges, setRanges] = useState<Record<string, [number, number]>>({})
-  const rangeKey = selKey
-  const range = ranges[rangeKey] ?? defaultRange(variable, series?.range)
+  // The colours fit the water in view, over every hour that plays, once the
+  // map has come to rest; aragonite keeps 0-2, so that corrosive water (below
+  // 1) always has the same colours
+  const [colourView, setColourView] = useState<Box | null>(null)
+  const framesIn = loaded === 0 ? 0 : loaded < (hours?.length ?? 0) ? 1 : 2
+  // Counted when the browser is idle, never while it draws a frame
+  const [fitted, setFitted] = useState<{
+    key: string
+    range: [number, number] | null
+  } | null>(null)
+  useEffect(() => {
+    if (!manifest || !hours || !grid || !encoding || !colourView) return
+    if (variable.id === "ARAG" || framesIn === 0) return
+    return whenIdle(() => {
+      const frames = hours
+        .map((_, step) => peekFrame(manifest, { ...sel, step }))
+        .filter((b): b is Uint8Array => b instanceof Uint8Array)
+      setFitted({
+        key: selKey,
+        range: playRange(frames, encoding, grid, colourView),
+      })
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- recounted when the frames are first in, and all in
+  }, [manifest, hours, grid, encoding, colourView, selKey, framesIn])
+  const range =
+    (variable.id !== "ARAG" && fitted?.key === selKey && fitted.range) ||
+    defaultRange(variable, series?.range)
   const scale = useMemo(
     () => makeColorScale(variable.ramp(), range, variable.transform),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the range's values, not its identity
     [variable, range[0], range[1]]
   )
-  const viewRef = useRef<Box | null>(null)
 
   const valueAtCell = useCallback(
     (cell: Cell) => {
@@ -249,16 +343,66 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
     [grid, shown, blend]
   )
   const hasData = useCallback(
-    (cell: Cell) => !!grid && !!shown && shown.values[cellIndex(grid, cell)] === shown.values[cellIndex(grid, cell)],
+    (cell: Cell) =>
+      !!grid &&
+      !!shown &&
+      shown.values[cellIndex(grid, cell)] ===
+        shown.values[cellIndex(grid, cell)],
     [grid, shown]
   )
-  const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData)
+  const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData, {
+    isReady: urlRead && !!grid && !!shown,
+    pins: url.pins,
+    record,
+  })
+
+  // ---------------------------------------------------------------- outlook
+  // The water the words describe: what is on screen, or a pin (the newest
+  // one, when one is dropped)
+  const [viewBox, setViewBox] = useState<Box | null>(null)
+  const settleRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const colourRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const followView = (view: Box) => {
+    if (settleRef.current) clearTimeout(settleRef.current)
+    settleRef.current = setTimeout(() => setViewBox(view), VIEW_SETTLE_MS)
+    if (colourRef.current) clearTimeout(colourRef.current)
+    colourRef.current = setTimeout(() => setColourView(view), COLOUR_SETTLE_MS)
+  }
+  useEffect(
+    () => () => {
+      if (settleRef.current) clearTimeout(settleRef.current)
+      if (colourRef.current) clearTimeout(colourRef.current)
+    },
+    []
+  )
+  const [chosenTarget, setChosenTarget] = useState("view")
+  const [pinCount, setPinCount] = useState(0)
+  if (pins.length !== pinCount) {
+    setPinCount(pins.length)
+    if (pins.length > pinCount)
+      setChosenTarget(`pin-${pins[pins.length - 1].id}`)
+  }
+  const targetPin = pins.find((p) => `pin-${p.id}` === chosenTarget)
+  const outlookTarget: OutlookTarget | null = targetPin
+    ? {
+        kind: "pin",
+        id: targetPin.id,
+        slot: targetPin.slot,
+        lat: targetPin.lat,
+        lng: targetPin.lng,
+      }
+    : viewBox
+      ? { kind: "view", box: viewBox }
+      : null
+  const outlookState = useOutlook(manifest, outlookTarget)
 
   // Changing region starts the pins again: they belong to a grid
   const changeRegion = (id: string) => {
-    if (!id || id === regionId) return
+    const next = FORECAST_URL_STATE.region.parse(id)
+    if (!next || next === regionId) return
     for (const p of pins) remove(p.id)
-    setRegionId(id)
+    // Each region's map opens where that region is
+    set({ region: next, camera: null, pins: [] })
   }
 
   const hoverValue = hover?.cell ? valueAtCell(hover.cell) : null
@@ -266,10 +410,13 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
 
   // ---------------------------------------------------------------- time
   const times = useMemo(
-    () => Array.from({ length: Math.round(lastHour) + 1 }, (_, h) => start + h * HOUR_MS),
+    () =>
+      Array.from(
+        { length: Math.round(lastHour) + 1 },
+        (_, h) => start + h * HOUR_MS
+      ),
     [lastHour, start]
   )
-  const tide = manifest?.tides?.find((t) => t.id === settings.tide)
   const ticks = useMemo(
     () =>
       times
@@ -278,16 +425,39 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
     [times]
   )
   const nightBands = useMemo(
-    () => (times.length > 1 && tide ? nights(times[0], times[times.length - 1], tide.lat, tide.lon) : []),
-    [times, tide]
+    () =>
+      times.length > 1
+        ? nights(times[0], times[times.length - 1], ...settings.sun)
+        : [],
+    [times, settings.sun]
   )
   const shownTime = start + shownHour * HOUR_MS
 
-  const setHourClamped = (h: number) => setHour(Math.min(lastHour, Math.max(0, h)))
+  const setHourClamped = (h: number) =>
+    setHour(Math.min(lastHour, Math.max(0, h)))
   const step = (delta: number) => {
     setPlaying(false)
     setHourClamped(Math.round(shownHour) + delta)
   }
+
+  // -------------------------------------------------------- tide and wind
+  // At the region's mooring nearest the middle of the map. The sea level is
+  // the whole water's; the wind says nothing of the water under the surface
+  const tideAndWind = useTideAndWind(manifest ? start : null)
+  const mooringsOf = (ids: string[] = []) =>
+    ids.flatMap((id) => tideAndWind?.moorings[id] ?? [])
+  const mooring = mooringInView(
+    mooringsOf(settings.moorings),
+    mooringsOf(settings.localMoorings),
+    viewBox
+  )
+  const showWind = level === "surface"
+  const seaLevel = useMemo(() => mooring?.zeta.map((z) => z * FEET), [mooring])
+  const tideHour = tideAndWind ? hourOfSeries(tideAndWind, shownTime) : 0
+  const mapWind =
+    mooring && showWind
+      ? { mooring, wind: windAt(mooring.wind, tideHour) }
+      : null
 
   // ---------------------------------------------------------------- pins
   // Read from the frames in memory; filled in as they arrive (`loaded`)
@@ -301,11 +471,24 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
       })
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `loaded` changes as frames arrive
-  }, [manifest, hours, grid, encoding, pins, loaded, regionId, variable.id, level])
+  }, [
+    manifest,
+    hours,
+    grid,
+    encoding,
+    pins,
+    loaded,
+    regionId,
+    variable.id,
+    level,
+  ])
 
   const areaId = settings.area
   const areaLabel = grid?.regions.find((r) => r.id === areaId)?.label ?? "Area"
-  const chartTimes = useMemo(() => (hours ?? []).map((h) => start + h * HOUR_MS), [hours, start])
+  const chartTimes = useMemo(
+    () => (hours ?? []).map((h) => start + h * HOUR_MS),
+    [hours, start]
+  )
   const chartSeries: ChartSeries[] = [
     ...(series?.regions[areaId]
       ? [
@@ -327,19 +510,23 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
   ]
 
   const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
+  const [outlookHome, setOutlookHome] = useState<HTMLElement | null>(null)
   const hourly = hours && hours.length > 1 && hours[1] - hours[0] <= 1
   const pinChart = pins.length > 0 && hours && (
     <div className="space-y-2">
       <PinList pins={pins} onRemove={remove} />
       <div className="text-sm font-medium in-data-[land-panel]:text-xs">
         {levelLabel(level)} {variable.label.toLowerCase()}
-        {variable.units ? ` (${variable.units})` : ""}, {hourly ? "hourly" : "every 4 hours"}
+        {variable.units ? ` (${variable.units})` : ""},{" "}
+        {hourly ? "hourly" : "every 4 hours"}
         {loaded < hours.length && " · loading…"}
       </div>
       <TimeSeriesChart
         times={chartTimes}
         series={chartSeries}
-        selectedIndex={Math.round(bracket(hours, shownHour).step + bracket(hours, shownHour).blend)}
+        selectedIndex={Math.round(
+          bracket(hours, shownHour).step + bracket(hours, shownHour).blend
+        )}
         onSelectIndex={(i) => {
           setPlaying(false)
           setHourClamped(hours[i])
@@ -351,7 +538,8 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
         csvName={`forecast-${manifest?.date}-${regionId}-${variable.id}-${level}`}
       />
       <p className="mt-1 text-xs text-[#666666] in-data-[land-panel]:hidden dark:text-[#9c9c9c]">
-        Dashed: the {areaLabel} average. Pin values are the model cell under the pin.
+        Dashed: the {areaLabel} average. Pin values are the model cell under the
+        pin.
       </p>
     </div>
   )
@@ -362,80 +550,88 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
       <ColorLegend
         scale={scale}
         units={variable.units}
-        format={(v) => v.toFixed(range[1] - range[0] < 2 ? 2 : range[1] - range[0] < 10 ? 1 : 0)}
+        format={(v) =>
+          v.toFixed(
+            range[1] - range[0] < 2 ? 2 : range[1] - range[0] < 10 ? 1 : 0
+          )
+        }
         marker={hoverKnown ? hoverValue : null}
         marks={variable.threshold ? [variable.threshold.value] : undefined}
       />
       <p className="mt-0.5 text-[11px] opacity-75">
-        {variable.hint}
-        {variable.threshold && ` · notch: ${variable.threshold.label.toLowerCase()}`}
+        {
+          // The hints are for the surface: say which depth this is instead
+          level === "surface"
+            ? variable.hint
+            : variable.hint.replace(
+                "at the surface",
+                level === "bottom" ? "at the bottom" : `at ${level} m`
+              )
+        }
+        {variable.threshold &&
+          ` · notch: ${variable.threshold.label.toLowerCase()}`}
       </p>
-      <ToggleGroup
-        className="mt-1.5 grid w-full min-w-0 grid-flow-row grid-cols-4"
-        aria-label="Variable"
-        value={variable.id}
-        onValueChange={(v) => v && setVariableId(v)}
-      >
-        {variables.map((v) => (
-          <ToggleGroupItem key={v.id} value={v.id} title={v.label} className="px-1">
-            {v.short}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      {levels.length > 1 && (
+      {/* four to a row, or three on a narrow card */}
+      <div className="@container mt-1.5">
         <ToggleGroup
-          className="mt-1 w-full min-w-0 auto-cols-auto"
-          aria-label="Depth"
-          value={level}
-          onValueChange={(l) => l && setLevelChoice(l)}
+          className="grid w-full min-w-0 grid-flow-row grid-cols-3 @[15rem]:grid-cols-4"
+          aria-label="Variable"
+          value={variable.id}
+          onValueChange={(v) => v && set({ variable: v })}
         >
-          {levels.map((l) => (
-            <ToggleGroupItem key={l} value={l} className="px-1">
-              {levelLabel(l)}
+          {variables.map((v) => (
+            <ToggleGroupItem
+              key={v.id}
+              value={v.id}
+              title={v.label}
+              className="px-1"
+            >
+              {v.short}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+      </div>
+      {levels.length > 1 && (
+        // One row when the card is wide enough, and when it is drawn narrow,
+        // three to a row: never wider than the card
+        <div className="@container mt-1">
+          <ToggleGroup
+            className="flex w-full min-w-0 flex-wrap"
+            aria-label="Depth"
+            value={level}
+            onValueChange={(l) =>
+              l && set({ level: FORECAST_URL_STATE.level.parse(l) })
+            }
+          >
+            {levels.map((l) => (
+              <ToggleGroupItem
+                key={l}
+                value={l}
+                className="flex-auto basis-[30%] px-1 @[15rem]:basis-auto"
+              >
+                {levelLabel(l)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
       )}
       <ToggleGroup
-        className="mt-1 w-full min-w-0 auto-cols-auto"
+        className="mt-1 flex w-full min-w-0 flex-wrap"
         aria-label="Model"
         value={regionId}
         onValueChange={changeRegion}
       >
         {Object.keys(manifest?.regions ?? REGION_SETTINGS).map((id) => (
-          <ToggleGroupItem key={id} value={id} className="px-1" title={manifest?.regions[id]?.label}>
+          <ToggleGroupItem
+            key={id}
+            value={id}
+            className="flex-auto px-1"
+            title={manifest?.regions[id]?.label}
+          >
             {REGION_SETTINGS[id]?.short ?? id}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <div className="mt-1 flex gap-2 text-[11px]">
-        <button
-          type="button"
-          className="cursor-pointer underline underline-offset-2 disabled:opacity-50"
-          disabled={!shown || !grid}
-          onClick={() => {
-            const r = shown && grid && viewRef.current && percentileRange(shown.values, grid, viewRef.current)
-            if (r) setRanges((prev) => ({ ...prev, [rangeKey]: r }))
-          }}
-        >
-          Fit colours to view
-        </button>
-        {ranges[rangeKey] && (
-          <button
-            type="button"
-            className="cursor-pointer underline underline-offset-2"
-            onClick={() =>
-              setRanges((prev) => {
-                const next = { ...prev }
-                delete next[rangeKey]
-                return next
-              })
-            }
-          >
-            Reset
-          </button>
-        )}
-      </div>
     </MapLegend>
   )
 
@@ -458,27 +654,112 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
       onStep={(d) => step(d)}
       unit="hour"
     >
-      <TimelineStrip
-        times={times.length > 1 ? times : [0, 1]}
-        values={tide?.values}
-        selectedIndex={Math.round(shownHour)}
-        onSelectIndex={(i) => {
-          setPlaying(false)
-          setHourClamped(i)
+      {mooring && (
+        <TideLine mooring={mooring} hour={tideHour} withWind={showWind} />
+      )}
+      <HoverStrip
+        range={[0, times.length - 1]}
+        describe={(i) => {
+          const z = seaLevel?.[i]
+          const w = mooring && showWind ? windAt(mooring.wind, i) : null
+          return (
+            <>
+              <strong className="block">{longFormat.format(times[i])}</strong>
+              {z !== undefined && z === z && (
+                <span className="block">Sea level {signedFeet(z)}</span>
+              )}
+              {w && <span className="block">Wind {windText(w)}</span>}
+            </>
+          )
         }}
-        baseline={0}
-        marker={nowHour >= 0 && nowHour <= lastHour ? { time: now, label: "Now" } : undefined}
-        bands={nightBands}
-        ticks={ticks}
-        label={`Hour of the forecast, with the tide at ${tide?.label ?? "a gauge"}`}
-        formatValue={(v) => `tide ${v >= 0 ? "+" : ""}${v.toFixed(2)} m`}
-        formatTime={(t) => longFormat.format(t)}
-      />
+      >
+        <TimelineStrip
+          times={times.length > 1 ? times : [0, 1]}
+          values={seaLevel}
+          selectedIndex={Math.round(shownHour)}
+          onSelectIndex={(i) => {
+            setPlaying(false)
+            setHourClamped(i)
+          }}
+          marker={
+            nowHour >= 0 && nowHour <= lastHour
+              ? { time: now, label: "Now" }
+              : undefined
+          }
+          bands={nightBands}
+          ticks={ticks}
+          label="Hour of the forecast"
+          formatValue={(v) => `sea level ${signedFeet(v)}`}
+          formatTime={(t) => longFormat.format(t)}
+        />
+      </HoverStrip>
     </TimeDock>
+  )
+
+  const outlook = outlookState.data
+  const focusDay = outlook
+    ? Math.min(
+        outlook.dayStarts.length - 1,
+        Math.max(0, Math.floor(nowHour / 24))
+      )
+    : 0
+  const where = targetPin ? `Pin ${targetPin.slot + 1}` : "the water on screen"
+  const blurbContext = outlook && {
+    where,
+    dayName: (d: number) =>
+      dayNameFormat.format(outlook.dayStarts[d] + 12 * HOUR_MS),
+    focus: focusDay,
+    season: seasonOf(outlook.dayStarts[focusDay] + 12 * HOUR_MS),
+  }
+  const blurbs =
+    outlook && blurbContext
+      ? blurbsFor(outlook, blurbContext)
+      : outlookState.data === null
+        ? []
+        : null
+  const summary =
+    blurbs?.length && blurbContext ? summaryOf(blurbs, blurbContext) : null
+  // A blurb's id is its variable, or its variable and level for those
+  // judged by a threshold: the row of what is on the map is the one explained
+  const selectedBlurb =
+    blurbs?.find((b) => b.id === `${variable.id}-${level}`) ??
+    blurbs?.find((b) => b.id === variable.id) ??
+    blurbs?.find((b) => b.id.startsWith(`${variable.id}-`))
+  const selectBlurb = (id: string) => {
+    const [v, l = "surface"] = id.split("-")
+    if (!variables.some((x) => x.id === v)) return null
+    return () => {
+      set({ variable: v, level: FORECAST_URL_STATE.level.parse(l) })
+    }
+  }
+  const outlookPanel = manifest?.daily && (
+    <OutlookPanel
+      summary={summary}
+      blurbs={blurbs}
+      selected={selectedBlurb?.id ?? null}
+      onSelect={selectBlurb}
+      loading={outlookState.isValidating}
+      failed={!!outlookState.error && !outlook}
+      targets={[
+        { value: "view", label: "On screen" },
+        ...pins.map((p) => ({
+          value: `pin-${p.id}`,
+          label: `Pin ${p.slot + 1}`,
+        })),
+      ]}
+      target={targetPin ? chosenTarget : "view"}
+      onTarget={setChosenTarget}
+      footnote={
+        outlook
+          ? `Each day's forecast mean over ${targetPin ? "the pin's block of 8 × 8 model cells" : "the water on screen"}, ranked among the same water's daily means on every day within ${outlook.baseline.window} days of the date in ${outlook.baseline.from}–${outlook.baseline.to} (LiveOcean's ${outlook.baseline.model} hindcast). Bars: the usual range (10th–90th percentile), its middle half darker, the median, and a dot per forecast day.`
+          : ""
+      }
+    />
   )
 
   const panel = (
     <section className="not-prose space-y-3" aria-label="Investigate">
+      <div ref={setOutlookHome} />
       <h3 className="text-lg font-semibold">Compare places</h3>
       {pins.length === 0 && <PinList pins={[]} onRemove={remove} />}
       <div ref={setChartHome} />
@@ -490,29 +771,55 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
     </section>
   )
 
-  const opening = useStartCamera(true, null, NARROW_CAMERA)!
-  const camera = settings.camera ?? opening.initial
+  const camera = useStartCamera(
+    urlRead,
+    url.camera,
+    settings.camera ?? NARROW_CAMERA,
+    () => settings.camera ?? fillingCamera(),
+    regionId
+  )
 
   const regionValue = (id: string) => {
     const values = series?.regions[id]
     if (!values || !hours) return null
     const v = interpolateAt(hours, values, shownHour)
-    return v === v ? { value: `${v.toFixed(variable.digits)}${variable.units ? ` ${variable.units}` : ""}` } : null
+    return v === v
+      ? {
+          value: `${v.toFixed(variable.digits)}${variable.units ? ` ${variable.units}` : ""}`,
+        }
+      : null
   }
 
-  const landPanels: LandPanel[] = pinChart
-    ? [
-        {
-          id: "pinChart",
-          title: "Pins",
-          priority: 2,
-          content: pinChart,
-          home: chartHome,
-          size: { width: 300, height: 340 },
-          narrow: 246,
-        },
-      ]
-    : []
+  const landPanels: LandPanel[] = [
+    ...(pinChart
+      ? [
+          {
+            id: "pinChart",
+            title: "Pins",
+            priority: 2,
+            content: pinChart,
+            home: chartHome,
+            size: { width: 300, height: 340 },
+            narrow: 246,
+          },
+        ]
+      : []),
+    ...(outlookPanel
+      ? [
+          {
+            id: "outlook",
+            title: "Is this unusual?",
+            // what the page is for: on the map, like the legend
+            priority: 1,
+            content: outlookPanel,
+            home: outlookHome,
+            // wide enough for a row's name, bar and longest badge
+            size: { width: 340, height: 330 },
+            narrow: 300,
+          },
+        ]
+      : []),
+  ]
 
   return (
     <ExplorerLayout
@@ -523,52 +830,64 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
         <>
           {manifestError && (
             <DataNotice>
-              The forecast could not be loaded. It is published once a day; try again later.
+              The forecast could not be loaded. It is published once a day; try
+              again later.
             </DataNotice>
           )}
-          <ClientFieldMap
-            // A region is its own map, opening where that region is
-            key={regionId}
-            initialLat={camera[0]}
-            initialLong={camera[1]}
-            zoom={camera[2]}
-            heightClassName={EXPLORER_MAP_HEIGHT}
-            grid={grid}
-            values={hold(shown?.values)}
-            valuesNext={hold(shown?.valuesNext)}
-            blend={blend}
-            scale={scale}
-            pins={toMapPins(pins, mapIsDark)}
-            onMovePin={move}
-            regionBox={null}
-            onHover={onHover}
-            onClick={pinAt}
-            onViewChange={(view) => {
-              viewRef.current = view
-            }}
-            regions={placeRegions(grid?.regions, regionValue)}
-            legend={legend}
-            landPanels={landPanels}
-            readout={
-              hover && hoverKnown
-                ? {
-                    lat: hover.lat,
-                    lng: hover.lng,
-                    content: (
-                      <>
-                        <strong>{formatValue(variable, hoverValue)}</strong>
-                        <br />
-                        {dayHourFormat.format(shownTime)}
-                        <br />
-                        <span className="opacity-75">{formatLatLng(hover.lat, hover.lng)}</span>
-                      </>
-                    ),
-                  }
-                : null
-            }
-            controls={controls}
-            surface={level === "bottom" ? "sea-floor" : "sea-level"}
-          />
+          {camera ? (
+            <ClientFieldMap
+              // A region is its own map, opening where that region is
+              key={regionId}
+              initialLat={camera.initial[0]}
+              initialLong={camera.initial[1]}
+              zoom={camera.initial[2]}
+              heightClassName={EXPLORER_MAP_HEIGHT}
+              grid={grid}
+              values={hold(shown?.values)}
+              valuesNext={hold(shown?.valuesNext)}
+              blend={blend}
+              scale={scale}
+              pins={toMapPins(pins, mapIsDark)}
+              onMovePin={move}
+              regionBox={null}
+              onHover={onHover}
+              onClick={pinAt}
+              onViewChange={(view) => {
+                followView(view)
+              }}
+              onCameraChange={(at) => record({ camera: camera.toLink(at) })}
+              wind={mapWind}
+              regions={placeRegions(grid?.regions, regionValue)}
+              legend={legend}
+              landPanels={landPanels}
+              readout={
+                hover && hoverKnown
+                  ? {
+                      lat: hover.lat,
+                      lng: hover.lng,
+                      content: (
+                        <>
+                          <strong>{formatValue(variable, hoverValue)}</strong>
+                          <br />
+                          {dayHourFormat.format(shownTime)}
+                          <br />
+                          <span className="opacity-75">
+                            {formatLatLng(hover.lat, hover.lng)}
+                          </span>
+                        </>
+                      ),
+                    }
+                  : null
+              }
+              controls={controls}
+              // A depth below the surface, like the bottom, is drawn on the
+              // sea floor, and only where the floor is deeper than it
+              surface={level === "surface" ? "sea-level" : "sea-floor"}
+              depth={Number(level) || undefined}
+            />
+          ) : (
+            <ClientMapViewLoadingSkeleton />
+          )}
         </>
       }
     >

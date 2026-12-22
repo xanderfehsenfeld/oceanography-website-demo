@@ -16,6 +16,11 @@ export interface LandGrid {
   taken: Uint8Array
   /** 1 where there is water: panels keep a little clear of it if they can */
   water: Uint8Array
+  /**
+   * 1 where nothing may ever go, not even a panel that must be shown: the
+   * map's edge and its controls. Without it, taken cells that are not water.
+   */
+  blocked?: Uint8Array
 }
 
 export interface PanelSize {
@@ -34,6 +39,17 @@ export interface PanelRequest {
   priority?: number
   /** The reader has just asked for it: not held to the budget either */
   asked?: boolean
+  /**
+   * Never left without a spot: when no free land fits it, it goes where it
+   * covers the least water, toward the right (`Spot.over`)
+   */
+  always?: boolean
+  /**
+   * Its size in the map's home column (`PlaceOptions.home`), where it is
+   * drawn when it gets no spot: a panel that `always` has keeps clear of it.
+   * A request with no `sizes` is only that.
+   */
+  home?: PanelSize
 }
 
 export interface Spot {
@@ -44,6 +60,18 @@ export interface Spot {
   height: number
   /** Which of the request's sizes this is */
   size: number
+  /** Over the water: there was no free land for a panel that `always` has */
+  over?: boolean
+}
+
+export interface PlaceOptions {
+  /**
+   * The most of the free land the panels may cover together, 0 to 1, so
+   * that they do not wall the land up
+   */
+  budget?: number
+  /** Top-left of the column of panels at home on the map, and its gap, px */
+  home?: { x: number; y: number; gap: number }
 }
 
 /** Rank of a panel that does not say */
@@ -62,6 +90,19 @@ const WORTH_MOVING_PX = 40
 export const PANEL_GAP_PX = 8
 /** Cells a panel stays away from the water when there is room to */
 const SHORE_CLEARANCE = [1, 0]
+
+/**
+ * For a panel put over the water: what a column further from the map's
+ * right edge, and a row further from its top, cost, in cells of water
+ * covered. The panel goes where it hides the least, and between places
+ * that hide about the same, to the top right.
+ */
+const RIGHT_BIAS = 2
+const TOP_BIAS = 0.5
+/** What a cell of another panel covered costs, in cells of water */
+const OVERLAP_COST = 20
+/** It stays where it was over the water unless a place hides this much less */
+const OVER_STICKINESS = 1.15
 
 /** Summed-area table of a 0/1 grid: (cols + 1) x (rows + 1) */
 function sums(bits: Uint8Array, cols: number, rows: number) {
@@ -150,19 +191,34 @@ const priorityOf = ({ priority = DEFAULT_PRIORITY }: PanelRequest) => priority
  *   - When the same panels can all stay where they were (`previous`) they
  *     do, unless a new arrangement has room for more of them or is clearly
  *     neater: panels do not wander when the map moves a little.
+ *   - A panel that `always` has a spot, if there is room on the map at all:
+ *     with no free land for it, it goes over the water, where it covers the
+ *     least, toward the top right, and clear of the panels in the home
+ *     column (`home`).
  */
 export function placePanels(
   grid: LandGrid,
   requests: PanelRequest[],
   previous: ReadonlyMap<string, Spot | null> = new Map(),
-  { budget = Infinity }: { budget?: number } = {}
+  { budget = Infinity, home }: PlaceOptions = {}
 ): Map<string, Spot | null> {
   const ranked = [...requests].sort((a, b) => priorityOf(a) - priorityOf(b))
   let free = 0
   for (const t of grid.taken) if (!t) free++
   const allowed = free * grid.cell ** 2 * budget
 
-  const fresh = arrange(grid, ranked, allowed)
+  const tables = tablesOf(grid)
+  const layOut = (column?: number, overWater = true) =>
+    arrange(grid, tables, ranked, allowed, previous, requests, home, {
+      column,
+      overWater,
+    })
+  // Columns are tried without looking over the water, which is slow: only
+  // the arrangement chosen is laid out again with it
+  const column = oneColumn(grid, layOut(undefined, false), (right) =>
+    layOut(right, false)
+  )
+  const fresh = layOut(column)
   const kept = stillGood(grid, ranked, previous, allowed * BUDGET_SLACK)
   if (!kept) return fresh
 
@@ -177,6 +233,40 @@ export function placePanels(
     slack(old) - slack(now) > WORTH_MOVING_PX * old.length
     ? fresh
     : kept
+}
+
+/** Cells between the columns first tried for one column of panels */
+const COLUMN_STEP = 4
+
+/** The panels on the land (not over the water) */
+const landed = (spots: ReadonlyMap<string, Spot | null>) =>
+  [...spots.values()].filter((spot): spot is Spot => !!spot && !spot.over)
+
+/**
+ * The right edge of one column for all the panels, rather than side by
+ * side, when one, as far right as it can be, has room for as many of them
+ * on the land as `spread` has: a column reads better than a row and keeps
+ * more of the map clear in one piece. Undefined to keep `spread`.
+ */
+function oneColumn(
+  grid: LandGrid,
+  spread: Map<string, Spot | null>,
+  inColumn: (right: number) => Map<string, Spot | null>
+): number | undefined {
+  const onLand = landed(spread)
+  if (new Set(onLand.map(rightOf)).size < 2) return undefined
+  const narrowest = Math.min(...onLand.map((spot) => spot.width))
+  const fits = (c: number) =>
+    landed(inColumn(c * grid.cell)).length >= onLand.length
+  // Every few cells from the right, then cell by cell back towards it
+  for (let c = grid.cols; c * grid.cell >= narrowest; c -= COLUMN_STEP)
+    if (fits(c)) {
+      let best = c
+      for (let k = c + 1; k < Math.min(grid.cols + 1, c + COLUMN_STEP); k++)
+        if (fits(k)) best = k
+      return best * grid.cell
+    }
+  return undefined
 }
 
 /** The spots the panels had, if they are for the same panels and still free. */
@@ -201,6 +291,8 @@ function stillGood(
     }
     const size = request.sizes[spot.size]
     if (size?.width !== spot.width || size.height !== spot.height) return null
+    // Over the water: perhaps there is land for it now
+    if (spot.over) return null
     const { c0, r0, c1, r1 } = cellsOf(grid, spot)
     if (!inside(grid, spot) || count(c0, r0, c1, r1) !== 0) return null
     covered += spot.width * spot.height
@@ -210,18 +302,20 @@ function stillGood(
   return kept
 }
 
-/** The panels laid out from nothing, the most important first. */
-function arrange(
-  grid: LandGrid,
-  ranked: PanelRequest[],
-  allowed: number
-): Map<string, Spot | null> {
-  const { cols, rows, cell } = grid
-  const placed = new Map<string, Spot | null>()
-  const spots: Spot[] = []
-  let covered = 0
+type Count = ReturnType<typeof sums>
 
-  // Free cells, first keeping off the shore, then right up to it
+interface Tables {
+  /** Free cells, first keeping off the shore, then right up to it */
+  counts: Count[]
+  /** Cells nothing may cover: the map's edge and controls */
+  hard: Count
+  /** Water cells */
+  wet: Count
+}
+
+/** What every arrangement on a grid counts with: made once per placing */
+function tablesOf(grid: LandGrid): Tables {
+  const { cols, rows } = grid
   const counts = SHORE_CLEARANCE.map((by) => {
     const shore = grow(grid.water, cols, rows, by)
     return sums(
@@ -230,12 +324,48 @@ function arrange(
       rows
     )
   })
+  const blocked =
+    grid.blocked ?? grid.taken.map((t, i) => (t && !grid.water[i] ? 1 : 0))
+  return {
+    counts,
+    hard: sums(blocked, cols, rows),
+    wet: sums(grid.water, cols, rows),
+  }
+}
+
+/** The panels laid out from nothing, the most important first. */
+function arrange(
+  grid: LandGrid,
+  { counts, hard, wet }: Tables,
+  ranked: PanelRequest[],
+  allowed: number,
+  previous: ReadonlyMap<string, Spot | null>,
+  given: PanelRequest[],
+  home: PlaceOptions["home"],
+  {
+    column,
+    overWater,
+  }: {
+    /** The right edge of the one column all panels must be in, px */
+    column?: number
+    /** Whether a panel that `always` has one gets a spot over the water */
+    overWater: boolean
+  }
+): Map<string, Spot | null> {
+  const { cols, rows, cell } = grid
+  const placed = new Map<string, Spot | null>()
+  const spots: Spot[] = []
+  let covered = 0
+
+  /** The panels in the home column, as they are for the panel being placed */
+  let homes: Box[] = []
   const isFree = (count: (typeof counts)[number], box: Box) => {
     const { c0, r0, c1, r1 } = cellsOf(grid, box)
     return (
       inside(grid, box) &&
       count(c0, r0, c1, r1) === 0 &&
-      !spots.some((other) => tooClose(box, other))
+      !spots.some((other) => tooClose(box, other)) &&
+      !homes.some((other) => tooClose(box, other))
     )
   }
 
@@ -245,14 +375,40 @@ function arrange(
     size: PanelSize,
     right: number
   ): Box | null => {
-    const at = (y: number): Box => ({ ...size, x: right - size.width, y })
-    // Just under each panel, so that the gaps are even, or on any row
-    const tops = [
-      ...spots.map((spot) => bottomOf(spot) + PANEL_GAP_PX),
-      ...Array.from({ length: rows }, (_, r) => r * cell),
-    ].sort((a, b) => a - b)
-    const top = tops.find((y) => isFree(count, at(y)))
-    return top === undefined ? null : at(top)
+    const x = right - size.width
+    if (x < 0 || size.height > rows * cell) return null
+    const at = (y: number): Box => ({ ...size, x, y })
+    // Just under each panel, so that the gaps are even, or on any row: the
+    // highest of those that is free
+    let top = Infinity
+    for (const spot of spots) {
+      const y = bottomOf(spot) + PANEL_GAP_PX
+      if (y < top && isFree(count, at(y))) top = y
+    }
+    let r = 0
+    while (r * cell < top && r * cell + size.height <= rows * cell) {
+      const box = at(r * cell)
+      if (isFree(count, box)) {
+        top = r * cell
+        break
+      }
+      // Past the lowest taken row the box covers, at once: no row above it
+      // can be free either
+      const { c0, r0, c1, r1 } = cellsOf(grid, box)
+      if (count(c0, r0, c1, r1) === 0) {
+        r++
+        continue
+      }
+      let lo = r0
+      let hi = r1 - 1
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1
+        if (count(c0, mid, c1, r1) > 0) lo = mid
+        else hi = mid - 1
+      }
+      r = Math.max(r + 1, lo + 1)
+    }
+    return top === Infinity ? null : at(top)
   }
 
   const find = (request: PanelRequest): Spot | null => {
@@ -264,12 +420,14 @@ function arrange(
       .map((size, i) => ({ ...size, size: i }))
       .filter((s) => s.width > 0 && s.height > 0 && affordable(s))
 
-    if (spots.length > 0)
+    const columnAt = column ?? (spots.length > 0 ? rightOf(spots[0]) : null)
+    if (columnAt !== null)
       for (const { size, ...box } of sizes)
         for (const count of counts) {
-          const spot = highest(count, box, rightOf(spots[0]))
+          const spot = highest(count, box, columnAt)
           if (spot) return { ...spot, size }
         }
+    if (column !== undefined) return null
     // Just left of each panel, so that columns are one gap apart, or on any
     // cell, from the right
     const rights = [
@@ -285,12 +443,129 @@ function arrange(
     return null
   }
 
+  /** The panels in the home column: those without a spot, so far */
+  const homeBoxes = (): Box[] => {
+    if (!home) return []
+    const boxes: Box[] = []
+    let y = home.y
+    for (const request of given) {
+      const spot = placed.get(request.id)
+      const atHome =
+        spot === null || (spot === undefined && request.sizes.length === 0)
+      if (!request.home || !atHome) continue
+      boxes.push({ ...request.home, x: home.x, y })
+      y += request.home.height + home.gap
+    }
+    return boxes
+  }
+
   for (const request of ranked) {
-    const spot = find(request)
+    homes = homeBoxes()
+    const spot =
+      find(request) ??
+      (request.always && overWater
+        ? over(
+            grid,
+            hard,
+            wet,
+            request,
+            [...spots, ...homes],
+            previous.get(request.id)
+          )
+        : null)
     placed.set(request.id, spot)
     if (!spot) continue
     spots.push(spot)
     covered += spot.width * spot.height
   }
   return placed
+}
+
+/**
+ * A place for a panel that must be shown and has no free land: the one that
+ * covers the least water, toward the top right, clear of the map's edge, its
+ * controls and the `others`. With no such place, it may cover others, as
+ * little as it can, and on a map too small even for that it goes to the
+ * top right corner. Where it was (`before`) it stays, unless that is now
+ * clearly worse.
+ */
+function over(
+  grid: LandGrid,
+  hard: Count,
+  wet: Count,
+  request: PanelRequest,
+  others: Box[],
+  before: Spot | null | undefined
+): Spot | null {
+  const { cols, rows, cell } = grid
+  /** How much of `box` other panels cover, in cells */
+  const covering = (box: Box) =>
+    others.reduce((sum, other) => {
+      const w =
+        Math.min(rightOf(box), rightOf(other)) - Math.max(box.x, other.x)
+      const h =
+        Math.min(bottomOf(box), bottomOf(other)) - Math.max(box.y, other.y)
+      return w > 0 && h > 0 ? sum + (w * h) / cell ** 2 : sum
+    }, 0)
+  /**
+   * What a place costs: the water it hides, and how far it is from the top
+   * right. `overlap` lets it cover other panels, at a high price, for a map
+   * with no room for it beside them.
+   */
+  const cost = (box: Box, size: number, overlap = false) => {
+    if (!inside(grid, box)) return Infinity
+    if (!overlap && others.some((other) => tooClose(box, other)))
+      return Infinity
+    const { c0, r0, c1, r1 } = cellsOf(grid, box)
+    if (hard(c0, r0, c1, r1) > 0) return Infinity
+    return (
+      wet(c0, r0, c1, r1) +
+      (overlap ? OVERLAP_COST * covering(box) : 0) +
+      RIGHT_BIAS * ((cols * cell - rightOf(box)) / cell) +
+      TOP_BIAS * (box.y / cell) +
+      // the larger size, when it hides no more
+      size
+    )
+  }
+
+  let best: Spot | null = null
+  let bestCost = Infinity
+  for (const overlap of [false, true]) {
+    for (const [size, { width, height }] of request.sizes.entries()) {
+      if (width <= 0 || height <= 0) continue
+      for (let c = cols; c * cell - width >= 0; c--)
+        for (let r = 0; r * cell + height <= rows * cell; r++) {
+          const box = { x: c * cell - width, y: r * cell, width, height }
+          const value = cost(box, size, overlap)
+          if (value < bestCost) {
+            bestCost = value
+            best = { ...box, size, over: true }
+          }
+        }
+    }
+    if (best) break
+  }
+  // A map too small for it anywhere: the top right corner, at its smallest
+  if (!best) {
+    const size = request.sizes.length - 1
+    const { width, height } = request.sizes[size] ?? {}
+    if (!width || !height) return null
+    return {
+      x: Math.max(0, cols * cell - width),
+      y: 0,
+      width,
+      height,
+      size,
+      over: true,
+    }
+  }
+  if (!best || !before) return best
+
+  // Where it was: the same top right corner, at the size it has now
+  const { width, height } = request.sizes[before.size] ?? {}
+  if (!width || !height) return best
+  const stay = { x: rightOf(before) - width, y: before.y, width, height }
+  return cost(stay, before.size, true) <= bestCost * OVER_STICKINESS + 10
+    ? { ...stay, size: before.size, over: true }
+    : best
 }

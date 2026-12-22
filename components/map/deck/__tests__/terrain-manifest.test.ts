@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from "vitest"
 
 import {
+  encodingOf,
   fetchTerrainMode,
   LAND_RULES,
   manifestUrl,
@@ -268,6 +269,34 @@ describe("fetchTerrainMode", () => {
     })
   })
 
+  test("asks again after a network error or a server error", async () => {
+    for (const failure of [
+      async () => { throw new TypeError("failed") },
+      async () => ({ ok: false, status: 503, json: async () => ({}) }),
+    ]) {
+      const fetcher = vi
+        .fn()
+        .mockImplementationOnce(failure)
+        .mockImplementationOnce(async () => ({ ok: true, status: 200, json: async () => ({ ...manifest }) }))
+      const mode = await fetchTerrainMode(tiles, fetcher as unknown as typeof fetch)
+      expect(mode.status).toBe("v2")
+      expect(fetcher).toHaveBeenCalledTimes(2)
+    }
+  })
+
+  test("gives up after a few failed requests", async () => {
+    const fetcher = vi.fn(async () => { throw new TypeError("failed") })
+    const mode = await fetchTerrainMode(tiles, fetcher as unknown as typeof fetch, 10, 3)
+    expect(mode.status).toBe("legacy")
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
+  test("does not ask again when there is no manifest", async () => {
+    const fetcher = vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) }))
+    await fetchTerrainMode(tiles, fetcher as unknown as typeof fetch)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
   test("legacy when the manifest does not arrive in time", async () => {
     const never = ((_: string, init: RequestInit) =>
       new Promise((_, reject) =>
@@ -286,5 +315,12 @@ describe("tileTemplate", () => {
   test("the manifest's own files, beside it, for version 3", () => {
     const v3 = { ...manifest, version: 3, tiles: "{z}/{x}/{y}.bin" } as TerrainManifest
     expect(tileTemplate(tiles, v3)).toBe("https://example.com/terrain/{z}/{x}/{y}.bin")
+  })
+})
+
+describe("encodingOf", () => {
+  test("without a manifest the address says how tiles hold heights", () => {
+    expect(encodingOf("https://example.com/t/{z}/{x}/{y}.bin")).toBe("hq16")
+    expect(encodingOf("https://example.com/t/{z}/{x}/{y}.png")).toBe("terrarium")
   })
 })

@@ -24,9 +24,9 @@ export default async function Pages() {
           tracks: "wgh0_tracks.json",
           times: "wgh0_times.json",
         }}
-        initialLat={46.725}
-        initialLong={-124.05}
-        initialZoomLevel={9}
+        initialLat={46.6}
+        initialLong={-124.15}
+        initialZoomLevel={9.8}
         showAllLines
       >
         <h3> Willapa Bay & Grays Harbor Drifter Tracks</h3>

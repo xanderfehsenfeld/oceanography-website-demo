@@ -38,6 +38,7 @@ import {
 } from "./drifter-style"
 import type { LandPanel } from "./land/land-overlay"
 import { reticuleAt, reticuleLayers, ReticuleState } from "./reticule"
+import { ExplorerWindMark, type MapWind } from "./wind-mark"
 
 /** Cap on simultaneous trails, nearest first, to keep drawing smooth */
 const MAX_TRAILS = 200
@@ -131,6 +132,7 @@ export default function PathwaysMap({
   zoom,
   controls,
   landPanels,
+  wind,
 }: {
   /** Every drifter's position at every frame */
   tracks: TrackBuffer
@@ -147,6 +149,8 @@ export default function PathwaysMap({
   controls?: ReactNode
   /** Legend, switches, charts: on the land when there is room (see DeckMap) */
   landPanels?: LandPanel[]
+  /** The wind, drawn at the mooring it is for */
+  wind?: MapWind | null
 }) {
   const index = useMemo(() => buildTrailIndex(tracks), [tracks])
   const endFrame = pathEndFrame(index, startFrame, durationFrames)
@@ -386,6 +390,9 @@ export default function PathwaysMap({
       }}
       controls={controls}
       landPanels={landPanels}
+      overlay={({ viewport }) => (
+        <ExplorerWindMark viewport={viewport} at={wind} />
+      )}
       layers={({ viewState }) => {
         const line = lineStyle(trails.length)
         const radius = drifterRadiusPx(

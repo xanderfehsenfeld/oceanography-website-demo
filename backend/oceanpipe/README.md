@@ -37,12 +37,16 @@ uv run --group pipeline python -m oceanpipe.currents
 # needs `surface index` to have run
 uv run --group pipeline python -m oceanpipe.bloom
 
+# The forecast outlook's record: daily surface means of 32 x 32-cell blocks, every second day
+# (~10 s, writes ~1.8 MB; needs `surface series` to have run)
+uv run --group pipeline python -m oceanpipe.outlook blocks
+
 # Daily surface fields at half resolution, a file per variable and month, for playback
 # (~35 min, ~24 GB streamed, writes ~0.5 GB; needs `surface index` to have run)
 uv run --group pipeline python -m oceanpipe.surface_frames
 ```
 
-`pnpm run ocean:data` at the repository root runs all eight.
+`pnpm run ocean:data` at the repository root runs all nine.
 
 `series`, `hypoxia`, `sections`, `currents` and `bloom` cache their progress in `backend/.cache/oceanpipe/`
 (git-ignored) and pick up where they left off if interrupted. Use
@@ -80,7 +84,7 @@ The deployed site's data is produced by a Cloud Run job in the
 
 | | |
 |---|---|
-| Job | `ocean-pipeline` (region `us-west1`), running `python -m oceanpipe` (all eight steps) |
+| Job | `ocean-pipeline` (region `us-west1`), running `python -m oceanpipe` (all nine steps) |
 | Image | the data service's image; every deploy points the job at the new image (`backend/cloudmigrate.yaml`) |
 | Output | bucket `oceanography-gis-ocean-data`, mounted in the job at `/mnt/ocean-data` (`OCEAN_DATA_OUT=/mnt/ocean-data/ocean`) |
 | Served from | `https://storage.googleapis.com/oceanography-gis-ocean-data/ocean` (public read) |
@@ -95,7 +99,7 @@ gcloud run jobs executions list --job ocean-pipeline --region us-west1 --project
 gcloud beta run jobs executions logs read <EXECUTION> --region us-west1 --project oceanography-gis
 ```
 
-The first seven steps take about 30 minutes. Their work files are in the
+The first eight steps take about 30 minutes. Their work files are in the
 job's memory, so an interrupted run starts them again from the beginning.
 
 `surface_frames` runs last and is expected to take about as long again
@@ -183,6 +187,210 @@ gcloud run jobs execute ocean-forecast --region us-west1 --project oceanography-
 
 To try the page with a forecast on your machine, run the step locally and
 start the site with `NEXT_PUBLIC_OCEAN_DATA_BASE=/data/ocean`.
+
+### The forecast movies' moorings
+
+The docs pages under `/docs/forecastmovies` and `/docs/highresolutionsubmodels`
+remake LiveOcean's forecast movies (`daymovie/` in parkermac/LO) as
+interactive figures (`components/forecast-movie/`), drawn from the frames
+above. Each movie marks a "mooring" on its map and shows the sea level and
+the wind there. `moorings.py` writes them, after the frames, into
+`forecast/<YYYY-MM-DD>/moorings.json`:
+
+- **Sea level**, hourly, from `surface.nc` at the water cell nearest each
+  mooring.
+- **Wind.** The movies' wind is the model's forcing (the UW WRF forecast),
+  which LiveOcean does not publish (its bucket answers 403), so this is the
+  National Weather Service's: its gridded forecast at the mooring
+  (`api.weather.gov/gridpoints`), and for the forecast's first hours, already
+  past when the NWS forecast is fetched, the wind measured at a nearby
+  station (a buoy, a NOAA tide station or an airport; each hour says which).
+  Gaps of up to 2 hours are filled linearly.
+
+The forecast step writes the file when it writes a forecast, or when the
+forecast is there without one; the NWS being down fails only this file.
+Write it again by hand with
+
+```bash
+uv run --group pipeline python -m oceanpipe.moorings --date 2026-12-22
+```
+
+Other parts of the movies come from elsewhere or are left out:
+
+- **Drifters** (the surface currents movies): LiveOcean's own forecast
+  drifters, `PS_tracks.json` and `wgh0_tracks.json` in its web bucket (the
+  same as the Drifters pages); the currents themselves are not published.
+  The Willapa drifters are posted later in the day than the forecast, so the
+  movie follows whichever forecast they are from.
+- **The South Sound movies** are drawn from the main grid: LiveOcean's
+  150 m South Sound model is not published.
+- **The bloom bulletin movie's drifters** (released off the Juan de Fuca
+  Eddy and Heceta Bank) are not published, and the site's grid stops at
+  44.2°N, so its close-ups show the salinity there, north of 44.2°N.
+- **The 200 m depth contour** is drawn in the browser from the hypoxia
+  step's sea-floor depth (`hypoxia/depth.bin.gz`).
+
+## The forecast outlook
+
+The Ocean Forecast page has a card, "Is this unusual?", that says whether
+the forecast is unusual for the time of year, in words, for the water the
+reader is looking at: what is on screen or, once a pin is dropped, the
+block of 8 × 8 model cells around it (2-4 km in Puget Sound, wider on the
+coast). It is computed in the browser (`app/interactive/ocean/forecast/useOutlook.ts`,
+`lib/ocean/outlook.ts`), because the water changes as the map moves.
+`outlook.py` writes its inputs.
+
+### The method
+
+For each variable and forecast day:
+
+1. **The forecast's daily mean** over the water: the mean of the 24 hourly
+   (salinity, temperature) or 6 four-hourly frames of each 24 hours from
+   the forecast's start (`daily_means`, written by the forecast step as
+   `forecast/<date>/full/<var>/<level>/day<n>.bin.gz`). The hindcast it is
+   compared with is tidally averaged daily output; a 24-hour mean takes
+   most of the tide out the same way.
+2. **The record:** the same water's daily means in the 2013-2024 hindcast
+   (`cas7_t0_x4b`), on every day within **15 days** of the same calendar
+   date in every year (about 370 days; 29 February counts as the 28th).
+3. **The rank:** the forecast's percentile among them (ties count half).
+   Outside the 10th-90th percentile is **unusual**, outside the 25th-75th
+   **a little** high or low, beyond the lowest or highest in the record is
+   said so.
+
+Why this way:
+
+- **A day-of-year percentile climatology is the standard for "unusual for
+  the time of year"**. It is how marine heatwaves are defined (Hobday et
+  al. 2016, *Progress in Oceanography* 141: the 90th percentile of a
+  baseline, from an 11-day window around each calendar day), and how
+  weather services class conditions as below, near or above normal. It
+  compares like with like: late December with late December.
+- **Percentiles, not standard deviations.** Phytoplankton and nitrate are
+  skewed, and percentiles need no assumption about the shape of the
+  distribution. A rank also reads plainly: "warmer than 90% of days at
+  this time of year".
+- **A 31-day window**, wider than Hobday's 11 days, because the record is
+  12 years instead of 30: 12 × 31 days gives a sample of about 370, though
+  the days within a year are not independent, so the 10th and 90th
+  percentiles rest mostly on the 12 years.
+- **The same water on both sides.** The view's water is a set of blocks;
+  each block's value is the mean of all its water cells and its weight the
+  water cells it has on screen, in the forecast and in the record alike
+  (`footprintMean`, `footprintSeries`). The view uses 32 × 32-cell blocks
+  (`outlook/blocks/`, from `surface series`' 8 × 8 blocks; over the whole
+  map they reproduce the exact mean to 0.006 °C and 0.013 psu), a pin its
+  own 8 × 8-cell block (`surface/series/`, which the Surface Explorer's
+  pins already use).
+- **The model's own climate.** The record is model output, not
+  observations, so a model bias is in both sides and cancels, as long as
+  the two runs are the same model (see the check).
+
+### The check: can the forecast model be compared with the hindcast at all?
+
+The forecast runs on `cas7_t2_x11b`, a newer version of the model than the
+hindcast. A difference between the two versions would read as an unusual
+ocean. LiveOcean keeps past forecasts back to July 2025, so
+`python -m oceanpipe.outlook check` ranks each archived forecast's
+first-day surface means over the preset regions against the hindcast in
+the same way. If the models agree, about 10% of days fall below the 10th
+percentile and 10% above the 90th, and the median rank is about 50.
+(2025-26 need not be typical years, and the days are not independent, so
+only large departures mean much.) Run on 21 December 2026, one forecast a
+week (74 forecasts):
+
+| Variable | Region | Below 10th | Above 90th | Median rank |
+| --- | --- | ---: | ---: | ---: |
+| temp | all | 3% | 4% | 58 |
+| temp | offshore | 4% | 0% | 57 |
+| temp | shelf | 4% | 4% | 58 |
+| temp | columbia | 5% | 4% | 57 |
+| temp | juandefuca | 1% | 11% | 64 |
+| temp | pugetsound | 3% | 9% | 60 |
+| temp | georgia | 1% | 14% | 59 |
+| salt | all | 9% | 4% | 52 |
+| salt | offshore | 23% | 1% | 38 |
+| salt | shelf | 7% | 16% | 55 |
+| salt | columbia | 4% | 14% | 54 |
+| salt | juandefuca | 5% | 12% | 59 |
+| salt | pugetsound | 8% | 4% | 57 |
+| salt | georgia | 4% | 0% | 44 |
+| oxygen | all | 9% | 14% | 56 |
+| oxygen | offshore | 12% | 4% | 52 |
+| oxygen | shelf | 11% | 12% | 53 |
+| oxygen | columbia | 12% | 11% | 52 |
+| oxygen | juandefuca | 9% | 7% | 51 |
+| oxygen | pugetsound | 0% | 30% | 73 |
+| oxygen | georgia | 5% | 14% | 59 |
+| phytoplankton | all | 11% | 4% | 39 |
+| phytoplankton | offshore | 35% | 1% | 22 |
+| phytoplankton | shelf | 11% | 9% | 47 |
+| phytoplankton | columbia | 11% | 7% | 47 |
+| phytoplankton | juandefuca | 3% | 4% | 53 |
+| phytoplankton | pugetsound | 7% | 3% | 41 |
+| phytoplankton | georgia | 7% | 7% | 55 |
+| NO3 | all | 27% | 4% | 26 |
+| NO3 | offshore | 26% | 5% | 23 |
+| NO3 | shelf | 32% | 8% | 35 |
+| NO3 | columbia | 26% | 9% | 34 |
+| NO3 | juandefuca | 7% | 1% | 49 |
+| NO3 | pugetsound | 38% | 0% | 16 |
+| NO3 | georgia | 8% | 1% | 36 |
+
+The rule, and what the page does (`COMPARABLE` in `outlook.py`): a
+variable is not compared in a region where its median rank is outside
+30-70, or more than 25% of days are beyond the 10th or the 90th
+percentile. The rule was set after looking at this table, not before. It
+draws the line at two and a half times the 10% expected: if the 74 weeks
+were independent, 25% or more beyond one percentile would happen by chance
+far less than once in a thousand times. They are not quite independent
+(an anomaly can last weeks), which is why the line is set wide.
+
+- **Temperature and salinity agree** everywhere. The forecasts run a
+  little warm (median rank about 60), as 2025-26 may simply have been.
+- **Oxygen agrees except in Puget Sound**, where the newer model's
+  surface oxygen runs higher (30% of days above the 90th percentile). It
+  is not compared where most of the water is in the Puget Sound region.
+- **Phytoplankton agrees except in the open ocean**, where the newer
+  model's winter surface is far poorer (35% of days below the 10th
+  percentile). It is not compared where most of the water is there.
+  (The blocks of both are listed in `outlook/manifest.json`.)
+- **Nitrate does not agree**: the newer model's is lower in five of the
+  seven regions, most of all in Puget Sound (38% of days below the 10th
+  percentile). LiveOcean documents the hindcast's nitrate as biased high
+  inside the Salish Sea (Data Access page), so this is the models, not
+  the ocean. It is shown, but never compared.
+- **pH and aragonite saturation** have no daily hindcast (they are not in
+  the surface files, and the monthly means have no pH). The card reports
+  them by what matters for shells: the share of the water (by area) whose
+  daily mean aragonite saturation is below 1. Bottom oxygen is reported
+  the same way, as the share of the sea floor below 2 mg/L.
+
+### Limitations
+
+- **The check is per region, the card is per view.** A view or pin in a
+  place the regions do not cover well (a small inlet) has not been checked
+  on its own.
+- **A pin's block mixes water.** A block of 8 × 8 cells around a pin in a
+  narrow inlet takes in the water next to it; the forecast side averages
+  the same block, so the comparison is fair, but it is not the single
+  point the pin marks.
+- **The record is every second day** in the view's blocks (to keep the
+  download at 1.8 MB); the pin's is every day. Neighbouring days are
+  nearly the same, so the percentiles barely move.
+- **A 24-hour mean is not the hindcast's tidal filter.** The hindcast's
+  daily files are low-pass filtered, which removes the tides more fully
+  than the forecast's plain mean of 24 hourly (or 6 four-hourly) frames.
+  What is left of the tide in a 24-hour mean (the difference between the
+  day's two tides, and for the four-hourly variables the few times of day
+  sampled) is small offshore but can matter where the tide moves sharp
+  fronts back and forth: river plumes, inlets and the mouths of the
+  Columbia and Juan de Fuca. There a day near the edge of "unusual" may be
+  the filter, not the water.
+- **Words come from templates**, not a language model
+  (`app/interactive/ocean/forecast/outlook-text.ts`). If a model writes
+  them one day, it should be given only these numbers, its output checked
+  against them, and the templates kept as the fallback.
 
 ## Known limitations
 
@@ -313,7 +521,9 @@ that does not last, a bloom outside the search window) the playback
 frames (the calendar, the half-resolution means, the month file's layout,
 the manifest listing the files that exist) and the forecast (which
 forecast to take, which file each frame comes from, masking and the files
-the site reads), and need no network.
+the site reads) and the outlook's inputs (the calendar and rank the site
+mirrors, the coarse blocks, the forecast's daily means), and need no
+network.
 
 ## What it produces
 
@@ -328,7 +538,8 @@ the site reads), and need no network.
 | `hypoxia/` | 132 monthly maps of bottom oxygen in mg/L (one file per year), bottom depth, and `areas.json`: the area below 2, 3 and 5 mg/L in each of the Hypoxia Tracker's regions, each month |
 | `bloom/` | Day of the year the spring bloom starts in each cell, one map per year 2013-2024 (`start/`), each cell's median over the years, the same detection on 8 × 8-cell block averages with its thresholds (`blocks/`), and `regions.json`: median, quartiles and trend per region, for the Spring Bloom Timing page |
 | `currents/` | Monthly mean surface currents, eastward and northward, at every grid cell: 132 months (one file per year) and the 12 climatological months, for the Surface Currents page |
-| `forecast/` | The newest three-day forecasts (see "The daily forecast"): `latest.json`, and per forecast `manifest.json`, each region's `grid.json` and full-resolution frames of 8 variables at up to 5 levels, hourly or every 4 hours, with area averages and sea level at two tide gauges in the manifest, for the Ocean Forecast page |
+| `outlook/` | The forecast outlook's record (see "The forecast outlook"): daily surface means of temperature, salinity, oxygen and phytoplankton over 32 × 32-cell blocks, every second day of 2013-2024, block-major and delta-encoded like `surface/series/`, and `manifest.json` with each block's water cells, which variables can be compared and where not |
+| `forecast/` | The newest three-day forecasts (see "The daily forecast"): `latest.json`, and per forecast `manifest.json`, each region's `grid.json` and full-resolution frames of 8 variables at up to 5 levels, hourly or every 4 hours, with area averages and sea level at two tide gauges in the manifest, each day's mean field of the outlook's variables (`day<n>.bin.gz`), for the Ocean Forecast page, and sea level and wind at the forecast movies' moorings (`moorings.json`) |
 | `sections/` | Temperature, salinity, oxygen (mg/L) and along-line velocity in all 30 layers at stations ~1 km apart along three lines (Juan de Fuca to South Sound, Hood Canal, the shelf at 46.5°N): 132 months and 12 climatological months per file, with each station's layer depths and sea-floor depth, for the Cross-sections page |
 
 ## Format

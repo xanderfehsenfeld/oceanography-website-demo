@@ -27,6 +27,7 @@ import {
   TerrainMode,
   tileKind,
   TileIndex,
+  encodingOf,
   tileTemplate,
 } from "./terrain-manifest"
 import {
@@ -73,8 +74,12 @@ const LEGACY_MAX_ZOOM = 11
 export const TILE_HOSTS = ["xanderfehsenfeld.github.io"]
 const LOCAL_HOSTS = ["localhost", "127.0.0.1"]
 
+/**
+ * Our tile set's own files (version 3, hq16). Its manifest names them too;
+ * the address matters when the manifest cannot be loaded (encodingOf).
+ */
 const DEFAULT_TILES_URL =
-  "https://xanderfehsenfeld.github.io/terrain-tiles/{z}/{x}/{y}.png"
+  "https://xanderfehsenfeld.github.io/terrain-tiles/{z}/{x}/{y}.bin"
 
 /**
  * NEXT_PUBLIC_TERRAIN_TILES_URL can point the terrain at another copy of
@@ -348,6 +353,12 @@ export interface SeaFloorLook {
   /** The water's colour as it is on screen (it is not lit again) */
   waterColor: RGB
   tint: WaterTint
+  /**
+   * For a field of one depth (100 m, say): drawn only where the floor is at
+   * least this deep, m, so its edge is the floor's own and not the model's
+   * coarse cells. The bare floor shows where it is shallower. 0: everywhere.
+   */
+  fieldMinDepth?: number
 }
 
 /** How much of the floor's shading falls on a field drawn on it, 0 - 1 */
@@ -440,6 +451,7 @@ if (!bool(picking.isActive)) {
 const fieldPlaceBlock = `\
 layout(std140) uniform fieldPlaceUniforms {
   vec4 extent;
+  float minDepth;
 } fieldPlace;
 `
 
@@ -447,7 +459,7 @@ const fieldPlaceUniforms = {
   name: "fieldPlace",
   vs: fieldPlaceBlock,
   fs: fieldPlaceBlock,
-  uniformTypes: { extent: "vec4<f32>" },
+  uniformTypes: { extent: "vec4<f32>", minDepth: "f32" },
 } as const
 
 /** A field for the sea floor to wear, and where its grid lies */
@@ -507,7 +519,7 @@ if (!bool(picking.isActive)) {
 
   vec4 data;
   bool inside = vFieldUv.x >= 0.0 && vFieldUv.x <= 1.0 && vFieldUv.y >= 0.0 && vFieldUv.y <= 1.0;
-  if (inside && fieldColor(vFieldUv, data)) {
+  if (inside && depth >= fieldPlace.minDepth && fieldColor(vFieldUv, data)) {
     // Brightness of this slope relative to level ground
     float lit = lighting_getLightColor(vec3(1.0), cameraPosition, position_commonspace.xyz, steep).g;
     float level = lighting_getLightColor(vec3(1.0), cameraPosition, position_commonspace.xyz, vec3(0.0, 0.0, 1.0)).g;
@@ -546,7 +558,7 @@ if (!bool(picking.isActive)) {
         field.spec,
         this.context.device.canvasContext?.cssToDeviceRatio() ?? 1
       ),
-      fieldPlace: { extent: field.extent },
+      fieldPlace: { extent: field.extent, minDepth: look.fieldMinDepth ?? 0 },
     })
     super.draw(opts)
   }
@@ -750,14 +762,16 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
     const [minX, minY] = viewport.projectFlat([tile.bbox.west, tile.bbox.south])
     const [maxX, maxY] = viewport.projectFlat([tile.bbox.east, tile.bbox.north])
     const bounds: [number, number, number, number] = [minX, minY, maxX, maxY]
+    const encoding = mode.manifest?.encoding ?? encodingOf(elevationData)
     const mesh = await loadTerrainTile(
       {
         url: exists
           ? tileUrl(tileTemplate(elevationData, mode.manifest), tile.index)
           : null,
-        encoding: mode.manifest?.encoding,
+        encoding,
         bounds,
-        legacy: mode.status === "legacy",
+        // The first tile set's PNGs need despiking; hq16 tiles are clean
+        legacy: mode.status === "legacy" && encoding === "terrarium",
         meshMaxError:
           meshErrorForZoom(tile.index.z) / (seaFloor ? FLOOR_ERROR_DIVISOR : 1),
         surface: seaFloor ? "floor" : "land",

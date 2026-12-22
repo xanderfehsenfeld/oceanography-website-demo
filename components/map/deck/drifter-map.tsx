@@ -1,17 +1,11 @@
 "use client"
 
-import { useWaterRegions, waterName } from "@/components/map/water-name"
-import {
-  ReactNode,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useState,
-} from "react"
+import { ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react"
 import { PickingInfo } from "@deck.gl/core"
 import { TripsLayer } from "@deck.gl/geo-layers"
 import { PathLayer, ScatterplotLayer } from "@deck.gl/layers"
 
+import { useWaterRegions, waterName } from "@/components/map/water-name"
 import { EMPTY_TRACKS, TrackBuffer } from "@/app/interactive/fetchData"
 
 import { Tooltip } from "../../ui/tooltip"
@@ -34,10 +28,10 @@ import {
   drifterRadiusPx,
   lineStyle,
   MAX_START_DOTS,
-  type RGBA,
   rimColor,
   rimWidthPx,
   withAlpha,
+  type RGBA,
 } from "./drifter-style"
 import type { LandPanel } from "./land/land-overlay"
 import {
@@ -47,6 +41,7 @@ import {
   ReticuleState,
 } from "./reticule"
 import { useAnimationSeconds } from "./use-animation-seconds"
+import { ExplorerWindMark, type MapWind } from "./wind-mark"
 
 /** The drifters that are not selected step back when some are */
 const UNSELECTED_ALPHA = 0.4
@@ -144,6 +139,8 @@ export interface DrifterMapProps {
   heightClassName?: string
   /** Legend, switches, charts: on the land when there is room (see DeckMap) */
   landPanels?: LandPanel[]
+  /** The wind, drawn at the mooring it is for */
+  wind?: MapWind | null
 }
 
 function DrifterMap({
@@ -159,6 +156,7 @@ function DrifterMap({
   controls,
   heightClassName,
   landPanels,
+  wind,
 }: DrifterMapProps) {
   const buffers = useDrifterBuffers(tracks)
   const { frames, frameCount, drifterCount } = buffers
@@ -289,8 +287,7 @@ function DrifterMap({
 
     const mpp = metersPerPixel(viewState.zoom, viewState.latitude)
     const antsPeriodPx = ANTS_DASH_PX + ANTS_GAP_PX
-    const antsOffsetM =
-      ((ANTS_SPEED_PX_PER_S * seconds) % antsPeriodPx) * mpp
+    const antsOffsetM = ((ANTS_SPEED_PX_PER_S * seconds) % antsPeriodPx) * mpp
     const antsPeriodM = antsPeriodPx * mpp
 
     const colors = drifterColors(isDark)
@@ -387,8 +384,7 @@ function DrifterMap({
         positionFormat: "XY",
         getPath: (d) => d.path as unknown as number[],
         getTimestamps: (d) => d.times as unknown as number[],
-        getColor: (d) =>
-          withAlpha(colors.active, line.alpha * strength(d.id)),
+        getColor: (d) => withAlpha(colors.active, line.alpha * strength(d.id)),
         getWidth: line.width,
         widthUnits: "pixels",
         capRounded: true,
@@ -484,26 +480,29 @@ function DrifterMap({
       controls={controls}
       heightClassName={heightClassName}
       landPanels={landPanels}
-      overlay={
-        hovered && (
-          <Tooltip x={hovered.x} y={hovered.y}>
-            {/* Where the drifter is now: positions are lng, lat */}
-            {positions &&
-              (() => {
-                const name = waterName(
-                  waterRegions,
-                  positions[hovered.id * 2 + 1],
-                  positions[hovered.id * 2]
-                )
-                return name && <p className="font-medium">{name}</p>
-              })()}
-            <p>
-              id: {hovered.id} , speed: {hoveredSpeedMph} mph, frame:{" "}
-              {safeFrame}/{frameCount}
-            </p>
-          </Tooltip>
-        )
-      }
+      overlay={({ viewport }) => (
+        <>
+          <ExplorerWindMark viewport={viewport} at={wind} />
+          {hovered && (
+            <Tooltip x={hovered.x} y={hovered.y}>
+              {/* Where the drifter is now: positions are lng, lat */}
+              {positions &&
+                (() => {
+                  const name = waterName(
+                    waterRegions,
+                    positions[hovered.id * 2 + 1],
+                    positions[hovered.id * 2]
+                  )
+                  return name && <p className="font-medium">{name}</p>
+                })()}
+              <p>
+                id: {hovered.id} , speed: {hoveredSpeedMph} mph, frame:{" "}
+                {safeFrame}/{frameCount}
+              </p>
+            </Tooltip>
+          )}
+        </>
+      )}
     />
   )
 }
