@@ -1,0 +1,106 @@
+"use client"
+
+import { useId, useRef, useState, type KeyboardEvent } from "react"
+import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react"
+
+import { MAX_QUESTION_LENGTH } from "./askApi"
+
+/** The first suggestion that goes on from what is typed */
+const completionOf = (suggestions: string[], typed: string) =>
+  typed
+    ? suggestions.find(
+        (text) =>
+          text.length > typed.length &&
+          text.toLowerCase().startsWith(typed.toLowerCase())
+      )
+    : undefined
+
+/**
+ * The question's box. A suggestion that goes on from what is typed is in it
+ * as pale text; Tab or the right arrow completes it, and so does a tap on
+ * "Tab".
+ */
+export default function QuestionInput({
+  suggestions,
+}: {
+  suggestions: string[]
+}) {
+  const aui = useAui()
+  const typed = useAuiState(({ composer }) => composer.text)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const hintId = useId()
+
+  // What was typed when the reader sent the suggestion away
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  const suggestion =
+    dismissed === typed ? undefined : completionOf(suggestions, typed)
+  const rest = suggestion?.slice(typed.length) ?? ""
+
+  const accept = () => {
+    if (!suggestion) return
+    aui.composer().setText(suggestion)
+    input.current?.focus()
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (
+      !suggestion ||
+      event.nativeEvent.isComposing ||
+      event.shiftKey ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return
+    const { selectionStart, selectionEnd, value } = event.currentTarget
+    const isAtEnd =
+      selectionStart === value.length && selectionEnd === value.length
+    if (event.key === "Tab" || (event.key === "ArrowRight" && isAtEnd)) {
+      event.preventDefault()
+      accept()
+    }
+    // Then Tab leaves the box, as anywhere else
+    if (event.key === "Escape") setDismissed(typed)
+  }
+
+  return (
+    <div className="relative min-w-40 flex-1">
+      <ComposerPrimitive.Input
+        ref={input}
+        aria-label="Your question"
+        aria-describedby={rest ? hintId : undefined}
+        placeholder="Ask anything about these waters"
+        autoFocus={false}
+        minRows={1}
+        maxRows={4}
+        maxLength={MAX_QUESTION_LENGTH}
+        onKeyDown={onKeyDown}
+        className="block min-h-17 w-full resize-none rounded-md border border-input bg-background px-3 py-1.5 text-sm break-words outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      />
+      {/* The same text in the same place, to put the rest after it */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 overflow-hidden border border-transparent px-3 py-1.5 text-sm break-words whitespace-pre-wrap"
+      >
+        <span className="invisible">{typed}</span>
+        {rest && (
+          <span className="text-muted-foreground">
+            {rest}
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={accept}
+              className="pointer-events-auto ml-2 cursor-pointer rounded border px-1.5 align-middle text-[11px] leading-4"
+            >
+              Tab
+            </button>
+          </span>
+        )}
+      </div>
+      {rest && (
+        <span id={hintId} className="sr-only">
+          Suggestion: {suggestion} Press Tab to use it, Escape to dismiss it.
+        </span>
+      )}
+    </div>
+  )
+}
