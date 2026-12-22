@@ -69,6 +69,11 @@ The ocean explorers: `FieldMap` (`field-map.tsx`; heatwaves, surface, hypoxia, b
 - Colours: `placeLabelColors(isDark)`; contrast against the water is about 3:1 by design (tested). Theme changes reach the glyphs through `updateTriggers.getColor`.
 - Camera links: `DeckMap` reads `?lat=&lng=&zoom=` (zoom in the site scale) for its initial view and flies there if the query changes while mounted (`linkedView`). Search results for places are such links (`scripts/search/sources.ts`). Pages that keep their own camera in the URL (`mapCamera("c")` in `lib/url-state.ts`: the hypoxia, cross-sections, currents and bloom explorers) drop `lat`/`lng`/`zoom` from the address once they have recorded theirs, so a reload returns to where the reader left the map and not to where the link pointed.
 
+## Tile sets (`tiles/`)
+
+- Both tile sets the maps load (terrain and basemap) are built by code in `tiles/` and published to their own GitHub Pages repositories (`terrain-tiles`, `openmap-tiles-demo`) by `tiles/publish.sh`, which force-pushes a single history-less commit. Those repositories hold no code. Each Pages site is capped at 1 GB. See `tiles/README.md`.
+- The terrain tile set is version 3: `{z}/{x}/{y}.bin` files in the `hq16` encoding (`components/map/deck/hq16.ts`), named by its `manifest.json` (`tileTemplate` in `terrain-manifest.ts`). Zoom 12 covers all land, zoom 13 the US side where it adds most within the 1 GB budget. Inland tiles refine as far as the manifest has them (`LAND_RULES`); the sea floor to zoom 12 (`FLOOR_RULES`). The paragraphs below about Terrarium PNGs and a max zoom of 11 describe the first tile set.
+
 ## Terrain (`components/map/deck/terrain.ts`)
 
 - Elevation is **Terrarium-encoded PNG tiles**. Default source: the project's own bare-earth tiles, `https://xanderfehsenfeld.github.io/terrain-tiles/{z}/{x}/{y}.png` (max zoom 11; a 404 is treated as open water).

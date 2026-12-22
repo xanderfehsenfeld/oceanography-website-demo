@@ -27,6 +27,7 @@ import {
   TerrainMode,
   tileKind,
   TileIndex,
+  tileTemplate,
 } from "./terrain-manifest"
 import {
   TERRAIN_EXAGGERATION,
@@ -37,10 +38,11 @@ import {
 /**
  * Terrain for the deck.gl maps.
  *
- * Elevation comes as Terrarium-encoded PNG tiles from our own tile set
- * (github.com/xanderfehsenfeld/terrain-tiles: USGS 3DEP + NRCan MRDEM, and
- * from version 2 the sea floor from NOAA NCEI). The vector basemap (see
- * basemap.ts) is draped over it.
+ * Elevation comes from our own tile set (built by tiles/terrain in this
+ * repository, served from github.com/xanderfehsenfeld/terrain-tiles: USGS
+ * 3DEP + NRCan MRDEM, and from version 2 the sea floor from NOAA NCEI), as
+ * Terrarium PNGs up to version 2 and hq16 files from version 3 (hq16.ts).
+ * The vector basemap (see basemap.ts) is draped over it.
  *
  * This layer draws the land. Each tile is fetched, cleaned and meshed in a
  * worker (terrain-pipeline.ts), with everything below SEA_LEVEL_CLAMP_M
@@ -750,7 +752,10 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
     const bounds: [number, number, number, number] = [minX, minY, maxX, maxY]
     const mesh = await loadTerrainTile(
       {
-        url: exists ? tileUrl(elevationData, tile.index) : null,
+        url: exists
+          ? tileUrl(tileTemplate(elevationData, mode.manifest), tile.index)
+          : null,
+        encoding: mode.manifest?.encoding,
         bounds,
         legacy: mode.status === "legacy",
         meshMaxError:
