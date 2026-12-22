@@ -18,7 +18,9 @@ import {
   projectToLayer,
   queryDriftersAt,
 } from "@/app/interactive/drifters/_pathways/trailIndex"
+import { reachableByWater } from "@/app/interactive/drifters/_pathways/waterReach"
 import { positionIndex, TrackBuffer } from "@/app/interactive/fetchData"
+import { loadLandMask, type LandMask } from "@/app/interactive/landMask"
 
 import { pathwaysRadiusPx } from "../map-utils"
 import { metersPerPixel } from "./ants-layer"
@@ -44,6 +46,11 @@ const MAX_TRAILS = 200
  * pointer may hold one or none, and then the nearest ones are taken.
  */
 const MIN_TRAILS = 5
+/**
+ * When the ring and the nearest few hold too few drifters joined by water,
+ * this many of the nearest are looked through for them.
+ */
+const NEAREST_LOOKED_AT = 60
 /** Forecast frames revealed per second of animation */
 const FRAMES_PER_SECOND = 150
 /** Cursor must move this far (screen px) before trails restart */
@@ -67,6 +74,10 @@ export interface PathwaysSelection {
   elapsedFrames: number
   /** True once every path has reached its full drift duration */
   isComplete: boolean
+  /** Held where the reader clicked, not following the pointer */
+  isLocked: boolean
+  /** Only drifters joined to the spot by water (false: no land mask) */
+  isByWater: boolean
 }
 
 /**
@@ -103,10 +114,11 @@ interface Trail {
 
 /**
  * Hover-driven drifter pathways. Hovering the map finds the drifters that are
- * near the cursor at `startFrame`, then animates their paths forward for
- * `durationFrames`. Moving the cursor, or changing the start time or
- * duration, clears the paths and starts again. Tapping does the same on touch
- * screens.
+ * near the cursor at `startFrame` and in water joined to it (not across a
+ * peninsula), then animates their paths forward for `durationFrames`. Moving
+ * the cursor, or changing the start time or duration, clears the paths and
+ * starts again. A click holds the spot until the next click; on a touch
+ * screen each tap picks a spot and holds it.
  */
 export default function PathwaysMap({
   tracks,
@@ -146,6 +158,16 @@ export default function PathwaysMap({
   }, [index])
 
   const [origin, setOrigin] = useState<Origin | null>(null)
+  const [isLocked, setIsLocked] = useState(false)
+  // Without it (still loading, or failed) drifters are taken from all round
+  const [landMask, setLandMask] = useState<LandMask | null>(null)
+  useEffect(() => {
+    let current = true
+    loadLandMask().then((mask) => current && setLandMask(mask))
+    return () => {
+      current = false
+    }
+  }, [])
   // The ring follows the pointer on every move; `origin` (which restarts the
   // trails) only follows once the pointer has moved MOVE_THRESHOLD_PX.
   const [reticule, setReticule] = useState<ReticuleState | null>(null)
@@ -154,25 +176,65 @@ export default function PathwaysMap({
   const isInteractingRef = useRef(false)
 
   // ── which drifters ────────────────────────────────────────────────────────
-  const { hits, reachMiles } = useMemo(() => {
-    if (!origin || !index.frameCount) return { hits: [], reachMiles: 0 }
+  const { hits, reachMiles, isByWater } = useMemo(() => {
+    if (!origin || !index.frameCount)
+      return { hits: [], reachMiles: 0, isByWater: false }
     // trailIndex works in Leaflet layer units at PROJECTION_ZOOM
     const { x, y } = projectToLayer(origin.latitude, origin.longitude)
     const metersPerLayerUnit =
       (40075016.686 * Math.cos((origin.latitude * Math.PI) / 180)) /
       (256 * 2 ** PROJECTION_ZOOM)
-    const hits = queryDriftersAt(
+    const radius = origin.radiusMeters / metersPerLayerUnit
+    // Only those the pointer reaches by water, within the ring or out to the
+    // furthest drifter looked at. The trail index's units at PROJECTION_ZOOM
+    // are the land mask's cells.
+    const byWater = (candidates: { id: number; distance: number }[]) => {
+      const joined =
+        landMask &&
+        reachableByWater(
+          landMask,
+          x,
+          y,
+          Math.max(radius, candidates[candidates.length - 1]?.distance ?? 0),
+          candidates.map(({ id }) => {
+            const i = id * index.frameCount + startFrame
+            return { id, x: index.xs[i], y: index.ys[i] }
+          })
+        )
+      return joined && candidates.filter(({ id }) => joined.has(id))
+    }
+    const nearby = queryDriftersAt(
       index,
       startFrame,
       x,
       y,
-      origin.radiusMeters / metersPerLayerUnit,
+      radius,
       Infinity,
       MIN_TRAILS
     )
+    let hits = byWater(nearby)
+    // Too few on this side: the nearest that are, from further off
+    if (hits && hits.length < MIN_TRAILS) {
+      const wider = queryDriftersAt(
+        index,
+        startFrame,
+        x,
+        y,
+        0,
+        Infinity,
+        NEAREST_LOOKED_AT
+      )
+      hits = (byWater(wider) ?? []).slice(0, Math.max(MIN_TRAILS, hits.length))
+    }
+    const isByWater = hits !== null
+    hits ??= nearby
     const reach = hits[Math.min(hits.length, MAX_TRAILS) - 1]?.distance ?? 0
-    return { hits, reachMiles: (reach * metersPerLayerUnit) / 1609.344 }
-  }, [origin, index, startFrame])
+    return {
+      hits,
+      reachMiles: (reach * metersPerLayerUnit) / 1609.344,
+      isByWater,
+    }
+  }, [origin, index, startFrame, landMask])
   const totalHits = hits.length
   // Nearest first, so the cap keeps the ones closest to the pointer
   const hitIds = useMemo(
@@ -239,10 +301,14 @@ export default function PathwaysMap({
             reachMiles,
             elapsedFrames,
             isComplete,
+            isLocked,
+            isByWater,
           }
         : null
     )
   }, [
+    isLocked,
+    isByWater,
     origin,
     hitIds,
     trails.length,
@@ -266,6 +332,7 @@ export default function PathwaysMap({
   }
 
   const onHover = (info: PickingInfo) => {
+    if (isLocked) return
     if (isInteractingRef.current || !info.viewport || info.x < 0) return
     const moved =
       !origin ||
@@ -273,11 +340,17 @@ export default function PathwaysMap({
     pickAt(info.viewport, info.x, info.y, moved)
   }
 
-  // Tap support for touch devices, where there is no hover: the ring and the
-  // selection stay where they were tapped until the next tap
-  const onClick = (info: PickingInfo) => {
-    if (info.viewport && info.x >= 0)
-      pickAt(info.viewport, info.x, info.y, true)
+  // A click holds the drifters where it was made, and the next click lets
+  // them follow the pointer again. A tap, with no hover after it, picks a
+  // spot and holds it, so on a touch screen each tap moves the selection.
+  const onClick = (
+    info: PickingInfo,
+    event?: { srcEvent?: { pointerType?: string } }
+  ) => {
+    if (!info.viewport || info.x < 0) return
+    const isTouch = event?.srcEvent?.pointerType === "touch"
+    pickAt(info.viewport, info.x, info.y, true)
+    setIsLocked(isTouch || !isLocked)
   }
 
   // ── layers ────────────────────────────────────────────────────────────────
@@ -303,6 +376,7 @@ export default function PathwaysMap({
       onHover={onHover}
       onClick={onClick}
       onPointerLeave={() => {
+        if (isLocked) return
         setOrigin(null)
         setReticule(null)
       }}
