@@ -12,6 +12,7 @@
     "places:build": "tsx scripts/places/build-places.ts",
     "landmask:build": "tsx scripts/drifters/build-land-mask.ts",
     "regions:build": "tsx scripts/places/build-regions.ts",
+    "home:media": "tsx scripts/home-media/build.ts",
     "start": "next start",
     "test": "vitest",
     "lint": "eslint --quiet",

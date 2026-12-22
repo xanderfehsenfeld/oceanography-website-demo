@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { Inter } from "next/font/google"
+import { Gelasio, Inter } from "next/font/google"
 import { Providers } from "@/providers"
 import { GoogleTagManager } from "@next/third-parties/google"
 
@@ -12,6 +12,12 @@ import "@/styles/globals.css"
 
 const inter = Inter({
   variable: "--font-inter",
+  subsets: ["latin"],
+})
+
+// The home page's titles: like Georgia, which letters the maps
+const gelasio = Gelasio({
+  variable: "--font-gelasio",
   subsets: ["latin"],
 })
 
@@ -48,10 +54,10 @@ export default async function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       {Settings.gtmconnected && <GoogleTagManager gtmId={Settings.gtm} />}
-      <body className={`${inter.variable} font-regular`}>
+      <body className={`${inter.variable} ${gelasio.variable} font-regular`}>
         <Providers>
           <Navbar />
-          <main className="h-auto px-5 sm:px-8 md:has-[[data-map-frame]]:px-0">
+          <main className="h-auto px-5 sm:px-8 has-[[data-full-width]]:px-0 md:has-[[data-map-frame]]:px-0">
             <SidebarFrame>{children}</SidebarFrame>
           </main>
           <Footer />
