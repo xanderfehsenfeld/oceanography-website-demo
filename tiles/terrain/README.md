@@ -71,7 +71,9 @@ would show road cuts and field edges, more than these maps are meant to.
 **Older clients.** Version 3 changed the tile files (`.bin` in `hq16`, not
 `.png`); a client that knows only version 2 reads no tiles at all. The site
 reads the address and encoding from the manifest, so deploy a site that does
-before publishing a new version of the tile set.
+before publishing a new version of the tile set. If the manifest cannot be
+loaded, the site retries it, then draws zooms 5-11 from its default address,
+which ends in `.bin`: those tiles exist wherever there is land.
 
 **Edges.** All tiles of a zoom are cut from one continuous raster, and every
 cleaning step is local, so neighbouring tiles continue each other exactly.

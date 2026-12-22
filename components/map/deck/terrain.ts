@@ -27,6 +27,7 @@ import {
   TerrainMode,
   tileKind,
   TileIndex,
+  encodingOf,
   tileTemplate,
 } from "./terrain-manifest"
 import {
@@ -73,8 +74,12 @@ const LEGACY_MAX_ZOOM = 11
 export const TILE_HOSTS = ["xanderfehsenfeld.github.io"]
 const LOCAL_HOSTS = ["localhost", "127.0.0.1"]
 
+/**
+ * Our tile set's own files (version 3, hq16). Its manifest names them too;
+ * the address matters when the manifest cannot be loaded (encodingOf).
+ */
 const DEFAULT_TILES_URL =
-  "https://xanderfehsenfeld.github.io/terrain-tiles/{z}/{x}/{y}.png"
+  "https://xanderfehsenfeld.github.io/terrain-tiles/{z}/{x}/{y}.bin"
 
 /**
  * NEXT_PUBLIC_TERRAIN_TILES_URL can point the terrain at another copy of
@@ -750,14 +755,16 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
     const [minX, minY] = viewport.projectFlat([tile.bbox.west, tile.bbox.south])
     const [maxX, maxY] = viewport.projectFlat([tile.bbox.east, tile.bbox.north])
     const bounds: [number, number, number, number] = [minX, minY, maxX, maxY]
+    const encoding = mode.manifest?.encoding ?? encodingOf(elevationData)
     const mesh = await loadTerrainTile(
       {
         url: exists
           ? tileUrl(tileTemplate(elevationData, mode.manifest), tile.index)
           : null,
-        encoding: mode.manifest?.encoding,
+        encoding,
         bounds,
-        legacy: mode.status === "legacy",
+        // The first tile set's PNGs need despiking; hq16 tiles are clean
+        legacy: mode.status === "legacy" && encoding === "terrarium",
         meshMaxError:
           meshErrorForZoom(tile.index.z) / (seaFloor ? FLOOR_ERROR_DIVISOR : 1),
         surface: seaFloor ? "floor" : "land",
