@@ -17,7 +17,7 @@ export default async function Pages() {
         about={{
           title: "The next three days",
           summary:
-            "LiveOcean's newest forecast, hour by hour: the tide, salinity and temperature, blooms, oxygen and corrosive water, from the surface to the sea floor. It opens at the present hour. Click the water to chart the forecast there.",
+            "LiveOcean's newest forecast, hour by hour: salinity and temperature, blooms, oxygen and corrosive water, from the surface to the sea floor. It opens at the present hour. Click the water to chart the forecast there.",
         }}
       >
         <h3>About this visualization</h3>
@@ -34,27 +34,17 @@ export default async function Pages() {
         <ul>
           <li>
             <strong>Salinity</strong> (every hour) shows fresh river water on
-            top of the sea: the Columbia River plume on the coast, the Fraser
-            in the Strait of Georgia, and the Skagit and other rivers in Puget
+            top of the sea: the Columbia River plume on the coast, the Fraser in
+            the Strait of Georgia, and the Skagit and other rivers in Puget
             Sound. Watch the plumes swing as the wind and tide change.
           </li>
           <li>
             <strong>Temperature</strong> (every hour) at the surface.
           </li>
           <li>
-            <strong>Sea level</strong> (every hour) is the tide. High water
-            arrives from the Pacific, runs in through the Strait of Juan de
-            Fuca and reaches the far end of Puget Sound hours later, where the
-            range is largest. See{" "}
-            <Link href="/docs/background/tides_background">
-              How Tides Work in Puget Sound
-            </Link>
-            .
-          </li>
-          <li>
             <strong>Phytoplankton</strong>, the microscopic algae at the base of
-            the food web: blooms are dark green. The model does not tell
-            harmful species from others.
+            the food web: blooms are dark green. The model does not tell harmful
+            species from others.
           </li>
           <li>
             <strong>Oxygen</strong>: choose <strong>Bottom</strong> to see
@@ -65,10 +55,10 @@ export default async function Pages() {
           </li>
           <li>
             <strong>pH</strong> and <strong>aragonite saturation</strong> are
-            measures of ocean acidification. Where aragonite saturation is
-            below 1 (orange-brown), the water is corrosive to the shells of
-            oysters, clams and the tiny swimming snails called pteropods.
-            Upwelled and deep water is often corrosive.
+            measures of ocean acidification. Where aragonite saturation is below
+            1 (orange-brown), the water is corrosive to the shells of oysters,
+            clams and the tiny swimming snails called pteropods. Upwelled and
+            deep water is often corrosive.
           </li>
         </ul>
 
@@ -84,21 +74,45 @@ export default async function Pages() {
           Switch to <strong>Willapa &amp; Grays</strong> for a second, finer
           model of these two estuaries, nested inside the first, with cells
           about 200 m across. They are among the most productive
-          shellfish-growing waters on the West Coast, and growers watch their
-          pH and aragonite saturation closely.
+          shellfish-growing waters on the West Coast, and growers watch their pH
+          and aragonite saturation closely.
         </p>
 
         <h4>Exploring the map</h4>
 
         <p>
           Pause, drag the strip at the bottom of the map or step an hour at a
-          time with the arrow buttons. The line in the strip is the tide at
-          Seattle (or Toke Point, in Willapa Bay). Point at the water to read
-          the value there. The colours are fitted to each forecast; zoom in and
-          press <strong>Fit colours to view</strong> to bring out detail. Click
-          the water to drop up to three pins and chart the forecast there,
-          beside an area average, and use <strong>Download CSV</strong> for the
-          numbers.
+          time with the arrow buttons. Point at the water to read the value
+          there. The colours are fitted to each forecast; zoom in and press{" "}
+          <strong>Fit colours to view</strong> to bring out detail. Click the
+          water to drop up to three pins and chart the forecast there, beside an
+          area average, and use <strong>Download CSV</strong> for the numbers.
+        </p>
+
+        <h4>Is this unusual?</h4>
+
+        <p>
+          The card beside the legend says whether the forecast is unusual for
+          the time of year, for the water you are looking at: what is on screen,
+          or, once you drop a pin, the few kilometres around it. Each day&apos;s
+          forecast average over that water is ranked among the same water&apos;s
+          daily averages in LiveOcean&apos;s 2013–2024 hindcast, on every day
+          within 15 days of the date. Outside the 10th to 90th percentile is{" "}
+          <strong>unusual</strong>; outside the middle half,{" "}
+          <strong>a little</strong> high or low. Each bar shows that range, the
+          median and a dot per forecast day.
+        </p>
+
+        <p>
+          The forecast runs on a newer version of the model than the hindcast,
+          so before comparing the two we checked them against each other with a
+          year and a half of past forecasts. Temperature and salinity agree.
+          Oxygen does too, except in Puget Sound, and phytoplankton except in
+          the open ocean; there they are not compared. The newer model&apos;s
+          nitrate is systematically lower, so nitrate is not compared at all.
+          There is no long record of pH, so pH and aragonite are reported as
+          they are, with the share of water corrosive to shells and of sea floor
+          that is hypoxic.
         </p>
 
         <h4>About the data</h4>
@@ -111,8 +125,8 @@ export default async function Pages() {
           <a href="https://s3.kopah.uw.edu/liveocean-share/">
             s3.kopah.uw.edu/liveocean-share
           </a>
-          ), and this site copies the newest one every afternoon, Pacific
-          time. The code that runs the model is{" "}
+          ), and this site copies the newest one every afternoon, Pacific time.
+          The code that runs the model is{" "}
           <a href="https://github.com/parkermac/LO">github.com/parkermac/LO</a>.
           Values are rounded to one of 255 steps for the web. A forecast is a
           model, not a measurement: it can be wrong, more so further ahead and

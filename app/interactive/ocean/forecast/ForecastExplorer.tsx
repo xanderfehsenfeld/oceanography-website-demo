@@ -1,6 +1,13 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import { useTheme } from "next-themes"
 import useSWR from "swr"
 
@@ -15,19 +22,30 @@ import {
   peekFrame,
   type ForecastManifest,
 } from "@/lib/ocean/forecast"
-import { cellIndex, cellsInBox, formatLatLng, type Cell, type OceanGrid } from "@/lib/ocean/grid"
+import {
+  cellIndex,
+  cellsInBox,
+  formatLatLng,
+  type Cell,
+  type OceanGrid,
+} from "@/lib/ocean/grid"
 import { hold } from "@/lib/ocean/held"
 import { nights } from "@/lib/ocean/sun"
 import type { Box } from "@/lib/ocean/types"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
-import TimeSeriesChart, { type ChartSeries } from "@/components/charts/time-series-chart"
+import TimeSeriesChart, {
+  type ChartSeries,
+} from "@/components/charts/time-series-chart"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientFieldMap from "@/components/map/client-field-map"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 
 import DataNotice from "../_shared/DataNotice"
-import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout"
+import ExplorerLayout, {
+  EXPLORER_MAP_HEIGHT,
+  type PageAbout,
+} from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins"
@@ -35,41 +53,56 @@ import { placeRegions } from "../_shared/regionPlaces"
 import TimeDock from "../_shared/TimeDock"
 import { useReducedMotion } from "../_shared/useReducedMotion"
 import { useStartCamera } from "../_shared/useStartCamera"
+import { blurbsFor, seasonOf, summaryOf } from "./outlook-text"
+import OutlookPanel from "./OutlookPanel"
 import { useForecastClock, useForecastFrames } from "./useForecastPlayback"
-import { defaultRange, FORECAST_VARIABLES, formatValue, levelLabel, variableById } from "./variables"
+import { useOutlook, type OutlookTarget } from "./useOutlook"
+import {
+  defaultRange,
+  FORECAST_VARIABLES,
+  formatValue,
+  levelLabel,
+  variableById,
+} from "./variables"
 
 const HOUR_MS = 3_600_000
 /** Where the whole coast opens on a phone */
 const NARROW_CAMERA = [47.4, -123.6, 7]
 const PACIFIC = "America/Los_Angeles"
 
-/** Each region: where its map opens, its tide gauge and the area charted with the pins */
+/** Each region: where its map opens, where its nights are reckoned and the area charted with the pins */
 const REGION_SETTINGS: Record<
   string,
   {
     short: string
     /** where the map opens; the whole coast opens where the other explorers do */
     camera?: number[]
-    tide: string
+    /** where sunrise and sunset are computed, for the night shading */
+    sun: [number, number]
     area: string
   }
 > = {
   full: {
     short: "Whole coast",
-    tide: "seattle",
+    sun: [47.6, -122.34],
     area: "pugetsound",
   },
   wgh: {
     short: "Willapa & Grays",
     camera: [46.72, -123.98, 9.6],
-    tide: "tokepoint",
+    sun: [46.71, -123.97],
     area: "willapa",
   },
 }
 
 const pacific = (options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("en-US", { timeZone: PACIFIC, ...options })
-const dayHourFormat = pacific({ weekday: "short", month: "short", day: "numeric", hour: "numeric" })
+const dayHourFormat = pacific({
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+})
 const longFormat = pacific({
   weekday: "long",
   month: "long",
@@ -79,6 +112,9 @@ const longFormat = pacific({
   timeZoneName: "short",
 })
 const weekdayFormat = pacific({ weekday: "short", day: "numeric" })
+const dayNameFormat = pacific({ weekday: "long" })
+/** How long the map rests before the outlook follows it */
+const VIEW_SETTLE_MS = 500
 const dockTime = pacific({ weekday: "short", hour: "numeric" })
 const dockDate = pacific({ month: "short", day: "numeric" })
 const hourOfDay = pacific({ hour: "numeric", hourCycle: "h23" })
@@ -93,10 +129,17 @@ function relative(t: number, now: number) {
 }
 
 /** 2nd-98th percentile of the values in view, for "fit colours to view". */
-function percentileRange(values: Float32Array, grid: OceanGrid, view: Box): [number, number] | null {
+function percentileRange(
+  values: Float32Array,
+  grid: OceanGrid,
+  view: Box
+): [number, number] | null {
   const { r0, r1, c0, c1 } = cellsInBox(grid, view)
   const sample: number[] = []
-  const stride = Math.max(1, Math.floor(Math.sqrt(((r1 - r0 + 1) * (c1 - c0 + 1)) / 40000)))
+  const stride = Math.max(
+    1,
+    Math.floor(Math.sqrt(((r1 - r0 + 1) * (c1 - c0 + 1)) / 40000))
+  )
   for (let r = r0; r <= r1; r += stride) {
     for (let c = c0; c <= c1; c += stride) {
       const v = values[r * grid.cols + c]
@@ -117,7 +160,13 @@ interface Shown {
   valuesNext: Float32Array | null
 }
 
-export default function ForecastExplorer({ children, about }: { children: ReactNode; about: PageAbout }) {
+export default function ForecastExplorer({
+  children,
+  about,
+}: {
+  children: ReactNode
+  about: PageAbout
+}) {
   const { resolvedTheme } = useTheme()
   const mapIsDark = resolvedTheme === "dark"
 
@@ -130,23 +179,37 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
   const [regionId, setRegionId] = useState("full")
   const region = manifest?.regions[regionId]
   const settings = REGION_SETTINGS[regionId] ?? REGION_SETTINGS.full
-  const { data: grid } = useSWR(manifest ? ["forecast-grid", manifest.date, regionId] : null, () =>
-    fetchForecastGrid(manifest!, regionId)
+  const { data: grid } = useSWR(
+    manifest ? ["forecast-grid", manifest.date, regionId] : null,
+    () => fetchForecastGrid(manifest!, regionId)
   )
 
   // What there is to show in this region: variables in the page's order, and
   // the levels each has
-  const variables = FORECAST_VARIABLES.filter((v) => !region || region.series[v.id])
+  const variables = FORECAST_VARIABLES.filter(
+    (v) => !region || region.series[v.id]
+  )
   const [variableId, setVariableId] = useState("salt")
-  const variable = variableById(variables.some((v) => v.id === variableId) ? variableId : (variables[0]?.id ?? "salt"))
+  const variable = variableById(
+    variables.some((v) => v.id === variableId)
+      ? variableId
+      : (variables[0]?.id ?? "salt")
+  )
   const levels = region
-    ? region.levels.filter((l) => region.series[variable.id]?.[l]).concat(
-        // Sea level is at the surface only, and in no level list
-        region.series[variable.id]?.surface && !region.levels.includes("surface") ? ["surface"] : []
-      )
+    ? region.levels
+        .filter((l) => region.series[variable.id]?.[l])
+        .concat(
+          // Sea level is at the surface only, and in no level list
+          region.series[variable.id]?.surface &&
+            !region.levels.includes("surface")
+            ? ["surface"]
+            : []
+        )
     : ["surface"]
   const [levelChoice, setLevelChoice] = useState("surface")
-  const level = levels.includes(levelChoice) ? levelChoice : (levels[0] ?? "surface")
+  const level = levels.includes(levelChoice)
+    ? levelChoice
+    : (levels[0] ?? "surface")
   const series = region?.series[variable.id]?.[level]
   const hours = series?.hours
   const encoding = manifest?.variables[variable.id]?.encoding
@@ -156,7 +219,8 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
     if (!region) return 72
     let last = 0
     for (const byLevel of Object.values(region.series))
-      for (const s of Object.values(byLevel)) last = Math.max(last, s.hours[s.hours.length - 1] ?? 0)
+      for (const s of Object.values(byLevel))
+        last = Math.max(last, s.hours[s.hours.length - 1] ?? 0)
     return last
   }, [region])
 
@@ -187,7 +251,8 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
     const { step, next, blend } = bracket(hours, h)
     const a = peekFrame(manifest, { ...sel, step })
     const b = blend > 0 ? peekFrame(manifest, { ...sel, step: next }) : null
-    if (!(a instanceof Uint8Array) || (blend > 0 && !(b instanceof Uint8Array))) return null
+    if (!(a instanceof Uint8Array) || (blend > 0 && !(b instanceof Uint8Array)))
+      return null
     return { a, b: b instanceof Uint8Array ? b : null, blend }
   }
   const ready = (h: number) => framesAt(h) !== null
@@ -204,7 +269,10 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
   // While the next frames load, the last ones stay on the map. Not those of
   // another region (another grid) or variable (other colours).
   const [held, setHeld] = useState<Shown | null>(null)
-  if (fresh && (fresh.values !== held?.values || fresh.valuesNext !== held?.valuesNext)) {
+  if (
+    fresh &&
+    (fresh.values !== held?.values || fresh.valuesNext !== held?.valuesNext)
+  ) {
     setHeld(fresh)
   }
   const shown = fresh ?? (held?.key === selKey ? held : null)
@@ -249,10 +317,50 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
     [grid, shown, blend]
   )
   const hasData = useCallback(
-    (cell: Cell) => !!grid && !!shown && shown.values[cellIndex(grid, cell)] === shown.values[cellIndex(grid, cell)],
+    (cell: Cell) =>
+      !!grid &&
+      !!shown &&
+      shown.values[cellIndex(grid, cell)] ===
+        shown.values[cellIndex(grid, cell)],
     [grid, shown]
   )
   const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData)
+
+  // ---------------------------------------------------------------- outlook
+  // The water the words describe: what is on screen, or a pin (the newest
+  // one, when one is dropped)
+  const [viewBox, setViewBox] = useState<Box | null>(null)
+  const settleRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const followView = (view: Box) => {
+    if (settleRef.current) clearTimeout(settleRef.current)
+    settleRef.current = setTimeout(() => setViewBox(view), VIEW_SETTLE_MS)
+  }
+  useEffect(
+    () => () => {
+      if (settleRef.current) clearTimeout(settleRef.current)
+    },
+    []
+  )
+  const [chosenTarget, setChosenTarget] = useState("view")
+  const [pinCount, setPinCount] = useState(0)
+  if (pins.length !== pinCount) {
+    setPinCount(pins.length)
+    if (pins.length > pinCount)
+      setChosenTarget(`pin-${pins[pins.length - 1].id}`)
+  }
+  const targetPin = pins.find((p) => `pin-${p.id}` === chosenTarget)
+  const outlookTarget: OutlookTarget | null = targetPin
+    ? {
+        kind: "pin",
+        id: targetPin.id,
+        slot: targetPin.slot,
+        lat: targetPin.lat,
+        lng: targetPin.lng,
+      }
+    : viewBox
+      ? { kind: "view", box: viewBox }
+      : null
+  const outlookState = useOutlook(manifest, outlookTarget)
 
   // Changing region starts the pins again: they belong to a grid
   const changeRegion = (id: string) => {
@@ -266,10 +374,13 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
 
   // ---------------------------------------------------------------- time
   const times = useMemo(
-    () => Array.from({ length: Math.round(lastHour) + 1 }, (_, h) => start + h * HOUR_MS),
+    () =>
+      Array.from(
+        { length: Math.round(lastHour) + 1 },
+        (_, h) => start + h * HOUR_MS
+      ),
     [lastHour, start]
   )
-  const tide = manifest?.tides?.find((t) => t.id === settings.tide)
   const ticks = useMemo(
     () =>
       times
@@ -278,12 +389,16 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
     [times]
   )
   const nightBands = useMemo(
-    () => (times.length > 1 && tide ? nights(times[0], times[times.length - 1], tide.lat, tide.lon) : []),
-    [times, tide]
+    () =>
+      times.length > 1
+        ? nights(times[0], times[times.length - 1], ...settings.sun)
+        : [],
+    [times, settings.sun]
   )
   const shownTime = start + shownHour * HOUR_MS
 
-  const setHourClamped = (h: number) => setHour(Math.min(lastHour, Math.max(0, h)))
+  const setHourClamped = (h: number) =>
+    setHour(Math.min(lastHour, Math.max(0, h)))
   const step = (delta: number) => {
     setPlaying(false)
     setHourClamped(Math.round(shownHour) + delta)
@@ -301,11 +416,24 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
       })
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `loaded` changes as frames arrive
-  }, [manifest, hours, grid, encoding, pins, loaded, regionId, variable.id, level])
+  }, [
+    manifest,
+    hours,
+    grid,
+    encoding,
+    pins,
+    loaded,
+    regionId,
+    variable.id,
+    level,
+  ])
 
   const areaId = settings.area
   const areaLabel = grid?.regions.find((r) => r.id === areaId)?.label ?? "Area"
-  const chartTimes = useMemo(() => (hours ?? []).map((h) => start + h * HOUR_MS), [hours, start])
+  const chartTimes = useMemo(
+    () => (hours ?? []).map((h) => start + h * HOUR_MS),
+    [hours, start]
+  )
   const chartSeries: ChartSeries[] = [
     ...(series?.regions[areaId]
       ? [
@@ -327,19 +455,23 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
   ]
 
   const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
+  const [outlookHome, setOutlookHome] = useState<HTMLElement | null>(null)
   const hourly = hours && hours.length > 1 && hours[1] - hours[0] <= 1
   const pinChart = pins.length > 0 && hours && (
     <div className="space-y-2">
       <PinList pins={pins} onRemove={remove} />
       <div className="text-sm font-medium in-data-[land-panel]:text-xs">
         {levelLabel(level)} {variable.label.toLowerCase()}
-        {variable.units ? ` (${variable.units})` : ""}, {hourly ? "hourly" : "every 4 hours"}
+        {variable.units ? ` (${variable.units})` : ""},{" "}
+        {hourly ? "hourly" : "every 4 hours"}
         {loaded < hours.length && " · loading…"}
       </div>
       <TimeSeriesChart
         times={chartTimes}
         series={chartSeries}
-        selectedIndex={Math.round(bracket(hours, shownHour).step + bracket(hours, shownHour).blend)}
+        selectedIndex={Math.round(
+          bracket(hours, shownHour).step + bracket(hours, shownHour).blend
+        )}
         onSelectIndex={(i) => {
           setPlaying(false)
           setHourClamped(hours[i])
@@ -351,7 +483,8 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
         csvName={`forecast-${manifest?.date}-${regionId}-${variable.id}-${level}`}
       />
       <p className="mt-1 text-xs text-[#666666] in-data-[land-panel]:hidden dark:text-[#9c9c9c]">
-        Dashed: the {areaLabel} average. Pin values are the model cell under the pin.
+        Dashed: the {areaLabel} average. Pin values are the model cell under the
+        pin.
       </p>
     </div>
   )
@@ -362,13 +495,18 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
       <ColorLegend
         scale={scale}
         units={variable.units}
-        format={(v) => v.toFixed(range[1] - range[0] < 2 ? 2 : range[1] - range[0] < 10 ? 1 : 0)}
+        format={(v) =>
+          v.toFixed(
+            range[1] - range[0] < 2 ? 2 : range[1] - range[0] < 10 ? 1 : 0
+          )
+        }
         marker={hoverKnown ? hoverValue : null}
         marks={variable.threshold ? [variable.threshold.value] : undefined}
       />
       <p className="mt-0.5 text-[11px] opacity-75">
         {variable.hint}
-        {variable.threshold && ` · notch: ${variable.threshold.label.toLowerCase()}`}
+        {variable.threshold &&
+          ` · notch: ${variable.threshold.label.toLowerCase()}`}
       </p>
       <ToggleGroup
         className="mt-1.5 grid w-full min-w-0 grid-flow-row grid-cols-4"
@@ -377,7 +515,12 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
         onValueChange={(v) => v && setVariableId(v)}
       >
         {variables.map((v) => (
-          <ToggleGroupItem key={v.id} value={v.id} title={v.label} className="px-1">
+          <ToggleGroupItem
+            key={v.id}
+            value={v.id}
+            title={v.label}
+            className="px-1"
+          >
             {v.short}
           </ToggleGroupItem>
         ))}
@@ -403,7 +546,12 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
         onValueChange={changeRegion}
       >
         {Object.keys(manifest?.regions ?? REGION_SETTINGS).map((id) => (
-          <ToggleGroupItem key={id} value={id} className="px-1" title={manifest?.regions[id]?.label}>
+          <ToggleGroupItem
+            key={id}
+            value={id}
+            className="px-1"
+            title={manifest?.regions[id]?.label}
+          >
             {REGION_SETTINGS[id]?.short ?? id}
           </ToggleGroupItem>
         ))}
@@ -414,7 +562,11 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
           className="cursor-pointer underline underline-offset-2 disabled:opacity-50"
           disabled={!shown || !grid}
           onClick={() => {
-            const r = shown && grid && viewRef.current && percentileRange(shown.values, grid, viewRef.current)
+            const r =
+              shown &&
+              grid &&
+              viewRef.current &&
+              percentileRange(shown.values, grid, viewRef.current)
             if (r) setRanges((prev) => ({ ...prev, [rangeKey]: r }))
           }}
         >
@@ -460,25 +612,74 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
     >
       <TimelineStrip
         times={times.length > 1 ? times : [0, 1]}
-        values={tide?.values}
         selectedIndex={Math.round(shownHour)}
         onSelectIndex={(i) => {
           setPlaying(false)
           setHourClamped(i)
         }}
-        baseline={0}
-        marker={nowHour >= 0 && nowHour <= lastHour ? { time: now, label: "Now" } : undefined}
+        marker={
+          nowHour >= 0 && nowHour <= lastHour
+            ? { time: now, label: "Now" }
+            : undefined
+        }
         bands={nightBands}
         ticks={ticks}
-        label={`Hour of the forecast, with the tide at ${tide?.label ?? "a gauge"}`}
-        formatValue={(v) => `tide ${v >= 0 ? "+" : ""}${v.toFixed(2)} m`}
+        label="Hour of the forecast"
+        formatValue={String}
         formatTime={(t) => longFormat.format(t)}
       />
     </TimeDock>
   )
 
+  const outlook = outlookState.data
+  const focusDay = outlook
+    ? Math.min(
+        outlook.dayStarts.length - 1,
+        Math.max(0, Math.floor(nowHour / 24))
+      )
+    : 0
+  const where = targetPin ? `Pin ${targetPin.slot + 1}` : "the water on screen"
+  const blurbContext = outlook && {
+    where,
+    dayName: (d: number) =>
+      dayNameFormat.format(outlook.dayStarts[d] + 12 * HOUR_MS),
+    focus: focusDay,
+    season: seasonOf(outlook.dayStarts[focusDay] + 12 * HOUR_MS),
+  }
+  const blurbs =
+    outlook && blurbContext
+      ? blurbsFor(outlook, blurbContext)
+      : outlookState.data === null
+        ? []
+        : null
+  const summary =
+    blurbs?.length && blurbContext ? summaryOf(blurbs, blurbContext) : null
+  const outlookPanel = manifest?.daily && (
+    <OutlookPanel
+      summary={summary}
+      blurbs={blurbs}
+      loading={outlookState.isValidating}
+      failed={!!outlookState.error && !outlook}
+      targets={[
+        { value: "view", label: "On screen" },
+        ...pins.map((p) => ({
+          value: `pin-${p.id}`,
+          label: `Pin ${p.slot + 1}`,
+        })),
+      ]}
+      target={targetPin ? chosenTarget : "view"}
+      onTarget={setChosenTarget}
+      footnote={
+        outlook
+          ? `Each day's forecast mean over ${targetPin ? "the pin's block of 8 × 8 model cells" : "the water on screen"}, ranked among the same water's daily means on every day within ${outlook.baseline.window} days of the date in ${outlook.baseline.from}–${outlook.baseline.to} (LiveOcean's ${outlook.baseline.model} hindcast). Bars: the usual range (10th–90th percentile), its middle half darker, the median, and a dot per forecast day.`
+          : ""
+      }
+    />
+  )
+
   const panel = (
     <section className="not-prose space-y-3" aria-label="Investigate">
+      <div ref={setOutlookHome} />
       <h3 className="text-lg font-semibold">Compare places</h3>
       {pins.length === 0 && <PinList pins={[]} onRemove={remove} />}
       <div ref={setChartHome} />
@@ -497,22 +698,42 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
     const values = series?.regions[id]
     if (!values || !hours) return null
     const v = interpolateAt(hours, values, shownHour)
-    return v === v ? { value: `${v.toFixed(variable.digits)}${variable.units ? ` ${variable.units}` : ""}` } : null
+    return v === v
+      ? {
+          value: `${v.toFixed(variable.digits)}${variable.units ? ` ${variable.units}` : ""}`,
+        }
+      : null
   }
 
-  const landPanels: LandPanel[] = pinChart
-    ? [
-        {
-          id: "pinChart",
-          title: "Pins",
-          priority: 2,
-          content: pinChart,
-          home: chartHome,
-          size: { width: 300, height: 340 },
-          narrow: 246,
-        },
-      ]
-    : []
+  const landPanels: LandPanel[] = [
+    ...(pinChart
+      ? [
+          {
+            id: "pinChart",
+            title: "Pins",
+            priority: 2,
+            content: pinChart,
+            home: chartHome,
+            size: { width: 300, height: 340 },
+            narrow: 246,
+          },
+        ]
+      : []),
+    ...(outlookPanel
+      ? [
+          {
+            id: "outlook",
+            title: "Is this unusual?",
+            // what the page is for: on the map, like the legend
+            priority: 1,
+            content: outlookPanel,
+            home: outlookHome,
+            size: { width: 320, height: 330 },
+            narrow: 270,
+          },
+        ]
+      : []),
+  ]
 
   return (
     <ExplorerLayout
@@ -523,7 +744,8 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
         <>
           {manifestError && (
             <DataNotice>
-              The forecast could not be loaded. It is published once a day; try again later.
+              The forecast could not be loaded. It is published once a day; try
+              again later.
             </DataNotice>
           )}
           <ClientFieldMap
@@ -545,6 +767,7 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
             onClick={pinAt}
             onViewChange={(view) => {
               viewRef.current = view
+              followView(view)
             }}
             regions={placeRegions(grid?.regions, regionValue)}
             legend={legend}
@@ -560,7 +783,9 @@ export default function ForecastExplorer({ children, about }: { children: ReactN
                         <br />
                         {dayHourFormat.format(shownTime)}
                         <br />
-                        <span className="opacity-75">{formatLatLng(hover.lat, hover.lng)}</span>
+                        <span className="opacity-75">
+                          {formatLatLng(hover.lat, hover.lng)}
+                        </span>
                       </>
                     ),
                   }
