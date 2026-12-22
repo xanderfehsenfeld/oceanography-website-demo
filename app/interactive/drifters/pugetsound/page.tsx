@@ -18,7 +18,7 @@ export default async function Pages() {
         about={{
           title: "Puget Sound drifter tracks",
           summary:
-            "Where simulated drifters released at the surface go over the three days of the latest LiveOcean forecast. Click a drifter to see its whole path, or the water to follow all the drifters nearby.",
+            "Where simulated drifters released at the surface go over the three days of the latest LiveOcean forecast. Click a drifter to see its whole path, or the water to follow all the drifters nearby; click where there are none to clear.",
         }}
         dataFilenames={{ tracks: "PS_tracks.json", times: "PS_times.json" }}
         initialLat={48}

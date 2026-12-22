@@ -18,7 +18,7 @@ export default async function Pages() {
         about={{
           title: "Willapa Bay & Grays Harbor drifter tracks",
           summary:
-            "Where simulated drifters go over the three days of the latest LiveOcean forecast, about six tidal cycles. Click a drifter to see its path, or the water to follow all the drifters nearby.",
+            "Where simulated drifters go over the three days of the latest LiveOcean forecast, about six tidal cycles. Click a drifter to see its path, or the water to follow all the drifters nearby; click where there are none to clear.",
         }}
         dataFilenames={{
           tracks: "wgh0_tracks.json",
