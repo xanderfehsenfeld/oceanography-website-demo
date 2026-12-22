@@ -1,5 +1,6 @@
 "use client";
 
+import { Where } from "@/components/map/water-name";
 import { ReactNode, useMemo, useState } from "react";
 import { useTheme } from "next-themes";
 
@@ -9,7 +10,7 @@ import { blockIndex, describeDefinition, describeTrend, differenceField, formatD
 import { dateRamp, divergingEarlyLate, makeColorScale } from "@/lib/ocean/colormap";
 import { NO_DATA } from "@/lib/ocean/encoding";
 import { fetchBloomYear } from "@/lib/ocean/fetchers";
-import { cellIndex, formatLatLng, type Cell, type OceanGrid } from "@/lib/ocean/grid";
+import { cellIndex, type Cell, type OceanGrid } from "@/lib/ocean/grid";
 import { hold } from "@/lib/ocean/held";
 import type { BloomManifest, BloomStats, BloomTrend, SurfaceManifest } from "@/lib/ocean/types";
 import { mapCamera, numberLists, oneOf, text, useUrlState } from "@/lib/url-state";
@@ -349,9 +350,7 @@ export default function BloomExplorer({
             <strong>No bloom start found in {shownYear}</strong>
           )}
           <br />
-          <span className="opacity-75">
-            {formatLatLng(hover.lat, hover.lng)}
-          </span>
+          <Where lat={hover.lat} lng={hover.lng} />
         </>
       ) : (
         <>No ocean data here</>

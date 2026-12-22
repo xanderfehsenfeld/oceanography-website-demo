@@ -1,12 +1,13 @@
 "use client";
 
+import { pinLabel, useWaterRegions, Where } from "@/components/map/water-name";
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 
 
 
 import { makeColorScale, sequential } from "@/lib/ocean/colormap";
-import { cellIndex, cellsInBox, formatLatLng, type Cell, type OceanGrid } from "@/lib/ocean/grid";
+import { cellIndex, cellsInBox, type Cell, type OceanGrid } from "@/lib/ocean/grid";
 import { hold } from "@/lib/ocean/held";
 import type { Box, SurfaceManifest } from "@/lib/ocean/types";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -149,6 +150,8 @@ export default function SurfaceExplorer({
       values[cellIndex(grid, cell)] === values[cellIndex(grid, cell)],
     [grid, values]
   )
+  // Names for the pins in the chart's legend
+  const waterRegions = useWaterRegions()
   const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData)
 
   const cellsKey = pins.map((p) => `${p.row},${p.col}`).join(";")
@@ -202,7 +205,7 @@ export default function SurfaceExplorer({
         ? [
             {
               id: `pin-${p.id}`,
-              label: `Pin ${p.slot + 1}`,
+              label: pinLabel(waterRegions, p),
               color: `var(--pin-${p.slot})`,
               values: pinValues[i],
             },
@@ -448,9 +451,7 @@ export default function SurfaceExplorer({
                       <br />
                       {longDate(start + shownDay * DAY_MS)}
                       <br />
-                      <span className="opacity-75">
-                        {formatLatLng(hover.lat, hover.lng)}
-                      </span>
+                      <Where lat={hover.lat} lng={hover.lng} />
                     </>
                   ),
                 }

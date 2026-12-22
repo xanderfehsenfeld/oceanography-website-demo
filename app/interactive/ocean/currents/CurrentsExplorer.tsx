@@ -1,5 +1,6 @@
 "use client"
 
+import { Where } from "@/components/map/water-name"
 import {
   ReactNode,
   useCallback,
@@ -24,7 +25,6 @@ import {
 import { NO_DATA } from "@/lib/ocean/encoding"
 import {
   cellIndex,
-  formatLatLng,
   nearestDataCell,
   type Cell,
   type OceanGrid,
@@ -382,9 +382,7 @@ export default function CurrentsExplorer({
         <br />
         Mean for {timeLabel}
         <br />
-        <span className="opacity-75">
-          {formatLatLng(hover.lat, hover.lng)}
-        </span>
+        <Where lat={hover.lat} lng={hover.lng} />
       </>
     ) : (
       <>No ocean data here</>

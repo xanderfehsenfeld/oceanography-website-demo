@@ -91,7 +91,9 @@ const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
 
 export function reticuleLayers(
   reticule: ReticuleState | null,
-  isDark: boolean
+  isDark: boolean,
+  /** The water's name at the centre, written above the circle */
+  name?: string | null
 ) {
   if (!reticule) return []
 
@@ -130,6 +132,18 @@ export function reticuleLayers(
       anchor: "middle" as const,
       baseline: "bottom" as const,
     },
+    ...(name
+      ? [
+          {
+            // the water's name, just above the top of the circle
+            position: offsetMeters(centre, 0, r + 1.5 * gap),
+            text: name,
+            angle: 0,
+            anchor: "middle" as const,
+            baseline: "bottom" as const,
+          },
+        ]
+      : []),
     {
       // distance scale, just outside the circle on the right
       position: offsetMeters(centre, r + 1.5 * gap, 0),
@@ -182,6 +196,8 @@ export function reticuleLayers(
       getSize: 11 * metersPerPx,
       updateTriggers: { getSize: metersPerPx },
       fontFamily: "Arial, Helvetica, sans-serif",
+      // Water names can hold letters beyond ASCII
+      characterSet: "auto",
       parameters: ON_TOP,
     }),
   ]
