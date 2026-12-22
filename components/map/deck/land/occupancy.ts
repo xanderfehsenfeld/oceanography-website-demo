@@ -218,14 +218,14 @@ export function buildGrid({
   cell?: number
 }): LandGrid {
   const { cols, rows } = gridSize(width, height, cell)
-  const taken = Uint8Array.from(water)
+  const blockedCells = new Uint8Array(cols * rows)
   const fill = (x0: number, y0: number, x1: number, y1: number) => {
     const c0 = Math.max(0, Math.floor(x0 / cell))
     const r0 = Math.max(0, Math.floor(y0 / cell))
     const c1 = Math.min(cols, Math.ceil(x1 / cell))
     const r1 = Math.min(rows, Math.ceil(y1 / cell))
     for (let r = r0; r < r1; r++)
-      if (c0 < c1) taken.fill(1, r * cols + c0, r * cols + c1)
+      if (c0 < c1) blockedCells.fill(1, r * cols + c0, r * cols + c1)
   }
   // The edges: a panel never touches the frame
   fill(0, 0, width, EDGE_MARGIN_PX)
@@ -239,7 +239,8 @@ export function buildGrid({
       x + w + CONTROL_MARGIN_PX,
       y + h + CONTROL_MARGIN_PX
     )
-  return { cols, rows, cell, taken, water }
+  const taken = water.map((wet, i) => wet | blockedCells[i])
+  return { cols, rows, cell, taken, water, blocked: blockedCells }
 }
 
 /** Cells across and down: whole cells only, so every cell is on the map. */

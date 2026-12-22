@@ -160,7 +160,6 @@ pnpm run storybook      # Storybook on http://localhost:6006
 - Drifter forecasts for Puget Sound and for Willapa Bay & Grays Harbor: simulated drifters moving with the forecast currents, with a time slider, playback, and a 2D/3D map
 - Drifter pathways: where the water passing through a chosen spot comes from and goes to
 - Stations: model output at mooring and tide-gauge locations
-- Marine Heatwaves: monthly sea surface temperature anomalies, 2014–2024
 - Daily Ocean Surface Explorer: daily surface temperature, salinity, oxygen, phytoplankton and nitrate, 2013–2024
 - Observation Viewer: bottle observations compared with the model
 

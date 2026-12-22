@@ -23,9 +23,9 @@ export default async function Pages() {
             "Point at the water to see where drifters starting near there go, in the latest three-day LiveOcean forecast. Click to hold a spot. The two handles under the map set when the drift starts and ends.",
         }}
         dataFilenames={{ tracks: "PS_tracks.json", times: "PS_times.json" }}
-        initialLat={48}
-        initialLong={-123}
-        initialZoomLevel={8}
+        initialLat={47.8}
+        initialLong={-122.75}
+        initialZoomLevel={9.2}
       >
         <h3>Puget Sound Drifter Pathways</h3>
 

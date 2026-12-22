@@ -76,9 +76,7 @@ export default async function Pages() {
             the estuarine exchange flow
           </Link>
           ; the same pattern, weaker, runs through Admiralty Inlet and Puget
-          Sound. The{" "}
-          <Link href="/interactive/ocean/sections">Cross-sections</Link> page
-          shows the inflow below.
+          Sound.
         </p>
 
         <p>

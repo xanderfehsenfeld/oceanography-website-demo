@@ -21,9 +21,9 @@ export default async function Pages() {
           tracks: "willapa25_tracks.json",
           times: "willapa25_times.json",
         }}
-        initialLat={46.725}
-        initialLong={-124.05}
-        initialZoomLevel={9}
+        initialLat={46.5}
+        initialLong={-124.15}
+        initialZoomLevel={10}
         showAllLines
       >
         <h3> Willapa Bay Customized Drifter Tracks</h3>

@@ -13,6 +13,7 @@ import { MapViewState, WebMercatorViewport } from "@deck.gl/core"
 import { createPortal } from "react-dom"
 import { RxCross2 } from "react-icons/rx"
 
+import { idle } from "@/lib/idle"
 import { cn } from "@/lib/utils"
 
 import { holdsData, waterFeaturesIn } from "../water-mask"
@@ -128,6 +129,8 @@ const variantsOf = (hasNarrow: boolean): Variant[] =>
       ]
 
 interface Layout {
+  /** Whether the panels were on the land then, or only those always shown */
+  active: boolean
   /** The view the spots were found for */
   view: string
   /** The map's size then: on a map of another size the panels start afresh */
@@ -176,15 +179,27 @@ export default function LandOverlay({
   chips?: { slot: HTMLElement | null; bottom: number } | null
 }) {
   const filling = chips !== null
-  /** The width a panel is drawn at on the land, when it is not its content's */
+  /**
+   * The width a panel is drawn at on the land, when it is not its content's:
+   * a card of rank 1 is as wide as the others, or wider if it asks to be
+   */
   const widthOf = ({ size: given, priority }: LandPanel) =>
-    filling && priority === 1 ? CARD_WIDTH : given?.width
+    filling && priority === 1
+      ? Math.max(CARD_WIDTH, given?.width ?? 0)
+      : given?.width
   const closed = useClosedPanels()
   /** The panel whose chip was clicked last: shown even with no land for it */
   const [openId, setOpenId] = useState<string | null>(null)
   const canClose = ({ priority = DEFAULT_PRIORITY }: LandPanel) =>
     filling && priority > 1
   const isClosed = (panel: LandPanel) => canClose(panel) && closed.has(panel.id)
+  /**
+   * On a map that fills the window, a panel of rank 1 whose home is on the
+   * page has nowhere else to be: it is always on the map, over the water if
+   * it must, and with the panels kept off the land, at the top right
+   */
+  const isAlways = ({ priority, home = "map" }: LandPanel) =>
+    filling && priority === 1 && home !== "map"
 
   // The button pressed goes away when a card opens or closes: the focus
   // goes to what took its place
@@ -267,7 +282,7 @@ export default function LandOverlay({
       typeof window !== "undefined" &&
       new URLSearchParams(window.location.search).has("landdebug")
   )
-  const spots = active && layout ? layout.spots : NO_SPOTS
+  const spots = layout?.active === active ? layout.spots : NO_SPOTS
 
   // What to find room for: each panel at every size it can be drawn at.
   // A size it has been drawn at is known; one it has not is a guess (the
@@ -293,6 +308,8 @@ export default function LandOverlay({
       id,
       priority,
       asked: id === openId,
+      always: isAlways(panel),
+      home: home === "map" ? full : undefined,
       sizes: variantsOf(hasNarrow).map(({ width, scale }) => ({
         width: Math.ceil((width ? slim : full).width * scale),
         height: Math.ceil((width ? slim : full).height * scale),
@@ -301,8 +318,8 @@ export default function LandOverlay({
   }
   const wanted = requests
     .map(
-      ({ id, sizes, asked }) =>
-        `${id}${asked ? "!" : ""}:${sizes.map((s) => `${s.width}x${s.height}`).join("/")}`
+      ({ id, sizes, asked, always }) =>
+        `${id}${asked ? "!" : ""}${always ? "*" : ""}:${sizes.map((s) => `${s.width}x${s.height}`).join("/")}`
     )
     .join(" ")
 
@@ -315,11 +332,14 @@ export default function LandOverlay({
     size.width,
     size.height,
   ].join(" ")
+  // With the panels off the land, only those always shown are placed, and
+  // where does not depend on the view
+  const hasAlways = requests.some((request) => request.always)
+  const placing = active || hasAlways
+  const placedFor = active ? view : `${size.width} ${size.height}`
 
-  const place = useEffectEvent(async (isStale: () => boolean) => {
-    const element = container.current
-    if (!element || !size.width || !size.height) return
-    const frameSize = `${size.width}x${size.height}`
+  /** Which cells of the map show water, or null when that is not known */
+  const waterInView = async (isStale: () => boolean) => {
     const viewport = new WebMercatorViewport({ ...viewState, ...size })
     const bounds = viewport.getBounds()
     let shapes: WaterShape[]
@@ -330,17 +350,17 @@ export default function LandOverlay({
         await waterFeaturesIn(bounds, viewState.zoom - (tilted ? 1 : 0))
       ).filter(holdsData)
     } catch {
-      // No coastline, no land to speak of: the panels stay at home
-      if (!isStale()) setLayout({ view, size: frameSize, spots: NO_SPOTS })
-      return
+      return null
     }
-    if (isStale()) return
+    // Each piece of the work waits for the browser to be idle: the map is
+    // never held up when it has just been let go
+    await idle()
+    if (isStale()) return null
 
     // The sea as a flat picture of everything in view, then, for each
     // cell of the map, whether the ground seen there is sea in the picture
     // (the sea is at sea level, so that is where it is on the screen however
     // the camera is tilted; hills in front of it only hide it)
-    const started = performance.now()
     const picture = pictureSize(bounds, viewState.zoom)
     const sea = rasterizeWater(
       // Past the edge of the basemap's tiles there is nothing: no map and
@@ -350,32 +370,34 @@ export default function LandOverlay({
       picture.width,
       picture.height
     )
+    if (!sea) return null
     const { cols, rows } = gridSize(size.width, size.height)
-    let water: Uint8Array | null = null
-    if (sea) {
-      const mapping = mercatorMapping(bounds, picture.width, picture.height)
-      const lattice = new Float32Array(2 * (cols + 1) * (rows + 1))
-      for (let r = 0, i = 0; r <= rows; r++)
-        for (let c = 0; c <= cols; c++, i += 2) {
-          const [lng, lat] = viewport.unproject([c * CELL_PX, r * CELL_PX], {
-            targetZ: 0,
-          })
-          lattice[i] = mapping.x(lng)
-          lattice[i + 1] = mapping.y(lat)
-        }
-      water = sampleWater(
-        sea,
-        picture.width,
-        picture.height,
-        lattice,
-        cols,
-        rows
-      )
-    }
-    if (!water) {
-      setLayout({ view, size: frameSize, spots: NO_SPOTS })
-      return
-    }
+    const mapping = mercatorMapping(bounds, picture.width, picture.height)
+    const lattice = new Float32Array(2 * (cols + 1) * (rows + 1))
+    for (let r = 0, i = 0; r <= rows; r++)
+      for (let c = 0; c <= cols; c++, i += 2) {
+        const [lng, lat] = viewport.unproject([c * CELL_PX, r * CELL_PX], {
+          targetZ: 0,
+        })
+        lattice[i] = mapping.x(lng)
+        lattice[i + 1] = mapping.y(lat)
+      }
+    return sampleWater(sea, picture.width, picture.height, lattice, cols, rows)
+  }
+
+  const place = useEffectEvent(async (isStale: () => boolean) => {
+    const element = container.current
+    if (!element || !size.width || !size.height) return
+    const frameSize = `${size.width}x${size.height}${active ? "" : " off"}`
+    const { cols, rows } = gridSize(size.width, size.height)
+    const seen = active ? await waterInView(isStale) : null
+    await idle()
+    if (isStale()) return
+    const started = performance.now()
+    // No coastline, no land to speak of: the panels stay at home, all but
+    // those always shown, which go to the top right
+    const onLand = seen !== null
+    const water = seen ?? new Uint8Array(cols * rows)
 
     const frame = element.getBoundingClientRect()
     const blocked: Rect[] = Array.from(
@@ -391,32 +413,45 @@ export default function LandOverlay({
       }
     )
     const grid = buildGrid({ ...size, water, blocked })
-    setLayout((before) => {
-      const spots = placePanels(
-        grid,
-        requests,
-        // Where the panels were only matters on the same map: one that has
-        // grown (fullscreen) or shrunk lays them out again from the corner
-        before?.size === frameSize ? before.spots : undefined,
-        { budget: filling ? LAND_BUDGET : undefined }
+    // Placed here, not in a state updater: React may run those while it
+    // renders, and more than once
+    const spots = placePanels(
+      grid,
+      onLand
+        ? requests
+        : requests.map((request) =>
+            request.always ? request : { ...request, sizes: [] }
+          ),
+      // Where the panels were only matters on the same map: one that has
+      // grown (fullscreen) or shrunk lays them out again from the corner
+      layout?.size === frameSize ? layout.spots : undefined,
+      {
+        budget: filling ? LAND_BUDGET : undefined,
+        home: { x: HOME_LEFT_PX, y: HOME_TOP_PX, gap: HOME_GAP_PX },
+      }
+    )
+    if (debug)
+      console.info(
+        `land panels placed in ${(performance.now() - started).toFixed(0)} ms`
       )
-      if (debug)
-        console.info(
-          `land panels placed in ${(performance.now() - started).toFixed(0)} ms`
-        )
-      return { view, size: frameSize, spots, grid: debug ? grid : undefined }
+    setLayout({
+      active,
+      view: placedFor,
+      size: frameSize,
+      spots,
+      grid: debug ? grid : undefined,
     })
   })
 
   useEffect(() => {
-    if (!active) return
+    if (!placing) return
     let stale = false
     const timer = window.setTimeout(() => place(() => stale), REST_MS)
     return () => {
       stale = true
       window.clearTimeout(timer)
     }
-  }, [active, view, wanted])
+  }, [active, placing, placedFor, wanted])
 
   // The camera has moved since the panels were placed
   const moving = active && layout !== null && layout.view !== view
@@ -425,7 +460,7 @@ export default function LandOverlay({
     isClosed(panel) ? null : (spots.get(panel.id) ?? null)
   // Until the land has been looked at, no chips: most would go at once
   const chipped =
-    !filling || (active && !layout)
+    !filling || (active && !layout?.active)
       ? []
       : panels.filter((panel) => canClose(panel) && !spotOf(panel))
 
@@ -478,7 +513,7 @@ export default function LandOverlay({
             data-land-size={variant.width}
             data-testid="land-panel"
             data-filling={filling || undefined}
-            data-placement={spot ? "land" : "home"}
+            data-placement={spot ? (spot.over ? "over" : "land") : "home"}
             tabIndex={-1}
             // The map under the panel must not read this as hovering it
             onPointerMove={(e) => e.stopPropagation()}

@@ -1,7 +1,5 @@
 "use client"
 
-import { useState } from "react"
-
 import type { Ranked } from "@/lib/ocean/outlook"
 import { cn } from "@/lib/utils"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -97,8 +95,14 @@ export default function OutlookPanel({
   onTarget,
   footnote,
   summary,
+  selected,
+  onSelect,
 }: {
   summary: string | null
+  /** The row of the variable on the map: the only one explained in words */
+  selected: string | null
+  /** Puts a row's variable on the map; null for a row that cannot be */
+  onSelect: (id: string) => (() => void) | null
   blurbs: Blurb[] | null
   loading: boolean
   failed: boolean
@@ -107,7 +111,6 @@ export default function OutlookPanel({
   onTarget: (value: string) => void
   footnote: string
 }) {
-  const [opened, setOpened] = useState<Record<string, boolean>>({})
   return (
     <section
       className="not-prose space-y-2"
@@ -152,9 +155,9 @@ export default function OutlookPanel({
       )}
       {summary && <p className="text-sm leading-snug font-medium">{summary}</p>}
       {blurbs && blurbs.length > 0 && (
-        // A fixed height: opening a row scrolls, and never changes the card's
-        // size (on the map, a card that grows is placed again, or dropped)
-        <div className="md:max-h-[16.5rem] md:overflow-y-auto md:overscroll-contain md:pr-1">
+        // A fixed height at most: a long explanation scrolls rather than
+        // making the card on the map ever taller
+        <div className="md:max-h-[16.5rem] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain md:pr-1">
           <ul
             className={cn(
               "divide-y divide-[#e5e5e5] transition-opacity dark:divide-[#333333]",
@@ -162,38 +165,55 @@ export default function OutlookPanel({
             )}
           >
             {blurbs.map((b) => {
-              const open = opened[b.id] ?? false
-              return (
-                <li key={b.id} className="py-1">
-                  <button
-                    type="button"
-                    className="flex w-full cursor-pointer items-center gap-2 text-left"
-                    aria-expanded={open}
-                    onClick={() => setOpened((o) => ({ ...o, [b.id]: !open }))}
+              const open = b.id === selected
+              const select = onSelect(b.id)
+              const row = (
+                <>
+                  <span className="w-[8.4rem] shrink-0 truncate text-[13px] font-semibold">
+                    {b.title}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    {b.ranked && <RangeBar {...b.ranked} />}
+                  </span>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap",
+                      TONES[b.tone]
+                    )}
                   >
-                    <span className="w-[8.4rem] shrink-0 truncate text-[13px] font-semibold">
-                      <span
-                        aria-hidden="true"
-                        className="mr-1 inline-block w-2 text-[#808080]"
-                      >
-                        {open ? "▾" : "▸"}
-                      </span>
-                      {b.title}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      {b.ranked && <RangeBar {...b.ranked} />}
-                    </span>
-                    <span
+                    {b.status}
+                  </span>
+                </>
+              )
+              const rowClass =
+                "flex w-full items-center gap-2 rounded px-1 py-0.5 text-left"
+              return (
+                <li key={b.id} className="py-0.5">
+                  {select && !open ? (
+                    <button
+                      type="button"
+                      title={`Show ${b.title.toLowerCase()} on the map`}
                       className={cn(
-                        "shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap",
-                        TONES[b.tone]
+                        rowClass,
+                        "cursor-pointer hover:bg-map-panel-foreground/8"
                       )}
+                      onClick={select}
                     >
-                      {b.status}
-                    </span>
-                  </button>
+                      {row}
+                    </button>
+                  ) : (
+                    <div
+                      className={cn(
+                        rowClass,
+                        open && "bg-map-panel-foreground/8"
+                      )}
+                      aria-current={open || undefined}
+                    >
+                      {row}
+                    </div>
+                  )}
                   {open && (
-                    <p className="mt-1 mb-1 text-[13px] leading-snug">
+                    <p className="mx-1 mt-1 mb-1 text-[13px] leading-snug">
                       {b.text}
                     </p>
                   )}

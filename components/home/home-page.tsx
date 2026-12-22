@@ -1,5 +1,10 @@
 import Link from "next/link"
-import { MOVIE_SECTIONS, TOOLS } from "@/settings/home"
+import {
+  FORECAST_TOOLS,
+  HINDCAST_TOOLS,
+  MOVIE_SECTIONS,
+  TOOLS,
+} from "@/settings/home"
 import { LuArrowRight, LuFilm } from "react-icons/lu"
 
 import { Button } from "@/components/ui/button"
@@ -14,10 +19,10 @@ const HEADLINE = "LiveOcean model output"
 /** What this site is: a view of the model's output, not the model */
 const INTRO =
   "This site shows the output of LiveOcean, a computer model of ocean water properties run by the UW Coastal Modeling Group: its 3-day forecasts and past runs, as maps, movies and interactive tools."
-const FORECAST = TOOLS.links.find(
+const FORECAST = TOOLS.find(
   ({ href }) => href === "/interactive/ocean/forecast"
 )!
-const DRIFTERS = TOOLS.links.find(
+const DRIFTERS = TOOLS.find(
   ({ href }) => href === "/interactive/drifters/pugetsound"
 )!
 
@@ -27,7 +32,10 @@ const Content = ({ children }: { children: React.ReactNode }) => (
   </div>
 )
 
-/** Opens on today's forecast, moving; then a card for every tool */
+/**
+ * Opens on today's forecast, moving; then a card for every forecast tool,
+ * the movies, and the tools for the past
+ */
 export function HomePage() {
   return (
     <div data-full-width>
@@ -61,8 +69,10 @@ export function HomePage() {
         </div>
       </DrifterHero>
       <Content>
-        <ToolSections />
+        <ToolSections section={FORECAST_TOOLS} />
         <Movies />
+        {/* The past after the present: the hindcast and the measurements */}
+        <ToolSections section={HINDCAST_TOOLS} />
         <Reading />
         <AboutProject />
       </Content>

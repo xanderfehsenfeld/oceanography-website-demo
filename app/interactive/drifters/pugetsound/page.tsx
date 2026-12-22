@@ -21,9 +21,9 @@ export default async function Pages() {
             "Where simulated drifters released at the surface go over the three days of the latest LiveOcean forecast. Click a drifter to see its whole path, or the water to follow all the drifters nearby; click where there are none to clear.",
         }}
         dataFilenames={{ tracks: "PS_tracks.json", times: "PS_times.json" }}
-        initialLat={48}
-        initialLong={-123}
-        initialZoomLevel={8}
+        initialLat={47.8}
+        initialLong={-122.75}
+        initialZoomLevel={9.2}
         speedMultiplier={4}
       >
         <h3>Puget Sound Drifter Tracks</h3>
