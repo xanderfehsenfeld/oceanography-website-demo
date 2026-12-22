@@ -1,15 +1,12 @@
 ---
 title: Full Region Bottom Oxygen
-description: This is a movie made from the most recent LiveOcean three-day forecast.
+description: An interactive map of the most recent LiveOcean three-day forecast.
 ---
 
-<HorizontalLayout>
-    <Video src={'https://s3.kopah.uw.edu/liveocean-web/P1_full_oxygen_bot.mp4'} className={'max-w-sm w-full'} width={650  } height={1200} />
+<ForecastMovie id="P1_full_oxygen_bot" />
 
-    ### This is a movie made from the most recent LiveOcean three-day forecast.
+### The most recent LiveOcean three-day forecast
 
-    The color shows the amount of dissolved oxygen predicted by the model to be in the water. We model the oxygen at all depths, but the movie is focused on the bottom water, which is where oxygen is often the lowest. When oxygen drops below 2 mg/L (the red part of the colors) that is called "hypoxia" and organisms like crabs begin to be negatively affected. In our region hypoxia typically develops every summer on the continental shelf. In part this is because the water upwelled onto the shelf is already low in oxygen, and in part it is because of phytoplankton blooms near the surface. When these blooms die the organic particles sink to the bottom and when these degrade they use up oxygen.
+The color shows the amount of dissolved oxygen predicted by the model to be in the water. We model the oxygen at all depths, but the map is focused on the bottom water, which is where oxygen is often the lowest. When oxygen drops below 2 mg/L (the darkest colors, outlined on the map) that is called "hypoxia" and organisms like crabs begin to be negatively affected. In our region hypoxia typically develops every summer on the continental shelf. In part this is because the water upwelled onto the shelf is already low in oxygen, and in part it is because of phytoplankton blooms near the surface. When these blooms die the organic particles sink to the bottom and when these degrade they use up oxygen.
 
-    The movie has a panel at the bottom that shows time. The tide is evident in the twice-a-day variation of the sea surface height. Daytimes are shown as the thick yellow lines on the horizontal axis. Winds are shown by an arrow in the middle of the map, with the scale given by the circle. The black line off the coast on the map is the 200 m depth line, which marks the "shelf break" separating the coastal region from the deeper ocean beyond.
-
-</HorizontalLayout>
+The panel under the map shows time. The tide is evident in the twice-a-day rise and fall of the sea surface height at the mooring, the dot on the map, and the nights are shaded. Drag along the panel, or use the arrow keys, to move through the forecast, and point at it to read the sea level and wind at any hour. Point at the map to read the value there. The wind is the arrow in the circle round the mooring: the circle's radius stands for 20 knots. The black line off the coast is the 200 m depth line, which marks the "shelf break" separating the coastal region from the deeper ocean beyond.

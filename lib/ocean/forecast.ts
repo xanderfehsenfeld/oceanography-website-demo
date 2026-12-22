@@ -263,3 +263,56 @@ export function interpolateAt(
   const b = values[next] ?? NaN
   return blend === 0 ? a : a + (b - a) * blend
 }
+
+/**
+ * Sea level and wind at the forecast movies' moorings, hourly from the
+ * forecast's start (backend/oceanpipe/moorings.py).
+ */
+export interface MooringWind {
+  /** towards the east and north, m/s; null for an hour without wind */
+  u: (number | null)[]
+  v: (number | null)[]
+  /** where each hour's wind is from */
+  source: ("forecast" | "observed" | null)[]
+  forecast: { office: string | null; updated: string | null }
+  /** the station that measured the hours before the forecast */
+  station: { id: string; name: string } | null
+}
+
+export interface Mooring {
+  label: string
+  lat: number
+  lon: number
+  /** wind speed drawn as long as the circle's radius, knots */
+  knots: number
+  /** sea level, m */
+  zeta: number[]
+  wind: MooringWind | null
+}
+
+export interface ForecastMoorings {
+  date: string
+  start: string
+  hours: number
+  moorings: Record<string, Mooring>
+}
+
+/** The forecast's moorings, or null for a forecast written without them. */
+export async function fetchMoorings(
+  manifest: ForecastManifest
+): Promise<ForecastMoorings | null> {
+  const res = await fetch(`${FORECAST_BASE}/${manifest.date}/moorings.json`)
+  if (res.status === 404 || res.status === 403) return null
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText} for moorings`)
+  return (await res.json()) as ForecastMoorings
+}
+
+/** The manifest of the forecast of a date ("2026-12-20"), or null if it is gone. */
+export async function fetchForecastManifest(
+  date: string
+): Promise<ForecastManifest | null> {
+  const res = await fetch(`${FORECAST_BASE}/${date}/manifest.json`)
+  if (res.status === 404 || res.status === 403) return null
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText} for ${date}`)
+  return (await res.json()) as ForecastManifest
+}

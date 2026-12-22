@@ -1,19 +1,12 @@
 ---
 title: South Puget Sound Surface Temperature
-description: This is a movie made from the most recent LiveOcean three-day forecast.
+description: An interactive map of the most recent LiveOcean three-day forecast.
 ---
 
-<div className={'lg:flex gap-4 '}>
-    <div className={'w-full'}>
-        <Video src={'https://s3.kopah.uw.edu/liveocean-web/P1_Psouth_temp_top.mp4'} width={1000} height={1200}/>
+<ForecastMovie id="P1_Psouth_temp_top" />
 
-    </div>
-    <div className={'w-full'}>
-        ### This is a movie made from the most recent LiveOcean three-day forecast.
+### The most recent LiveOcean three-day forecast
 
-        The color shows the temperature of surface waters in south Puget Sound. The model is a high-resolution (150 m grid) sub-model nested inside the larger LiveOcean domain.
+The color shows the temperature of surface waters in south Puget Sound. LiveOcean makes its own movie of this from a high-resolution (150 m grid) sub-model nested inside the larger LiveOcean domain. That sub-model is not published, so this map is drawn from the main forecast's cells, which are coarser.
 
-        The movie has a panel at the bottom that shows time. The tide is evident in the twice-a-day variation of the sea surface height. Daytimes are shown as the thick yellow lines on the horizontal axis. Winds are shown by an arrow in the middle of the map, with the scale given by the circle.
-    </div>
-
-</div>
+The panel under the map shows time. The tide is evident in the twice-a-day rise and fall of the sea surface height at the mooring, the dot on the map, and the nights are shaded. Drag along the panel, or use the arrow keys, to move through the forecast, and point at it to read the sea level and wind at any hour. Point at the map to read the value there. The wind is the arrow in the circle round the mooring: the circle's radius stands for 10 knots.

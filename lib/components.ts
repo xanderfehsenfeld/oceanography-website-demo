@@ -9,6 +9,7 @@ import Note from "@/components/markdown/note"
 import { Step, StepItem } from "@/components/markdown/step"
 import { Video } from "@/components/video"
 import BasinsFigure from "@/components/map/basins-figure"
+import ForecastMovie from "@/components/forecast-movie/ForecastMovie"
 
 import Script from 'next/script'
 import Image from "next/image"
@@ -25,6 +26,7 @@ export const components = {
   CardGrid,
   FileTree,
   Folder,
+  ForecastMovie,
   File,
   Mermaid,
   Note,

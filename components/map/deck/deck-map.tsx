@@ -272,6 +272,8 @@ export interface DeckMapProps {
    * for maps with their own overlays along the edges (e.g. a colour bar).
    */
   fullscreenScale?: boolean
+  /** The map credits as one short line and a button for the rest (small maps) */
+  compactAttribution?: boolean
   /** Panel docked to the bottom of the map (time slider, etc). */
   controls?: ReactNode
   /**
@@ -395,6 +397,7 @@ function DeckMap({
   floorField: heldFloorField,
   placeLabels = true,
   fixedBounds,
+  compactAttribution = false,
   fullscreenScale = true,
   controls,
   heightClassName = "max-h-[80vh] min-h-[80vh]",
@@ -1018,6 +1021,7 @@ function DeckMap({
             <Attribution
               sources={terrain.manifest?.attribution}
               placeNames={placeLabels}
+              compact={compactAttribution}
             />
           )}
           <div>{controls}</div>
