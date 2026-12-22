@@ -63,6 +63,21 @@ steps:
       - "--region=${_REGION}"
       - "--quiet"
 
+  # The daily forecast copy (oceanpipe/forecast.py), started by Cloud
+  # Scheduler every afternoon. Created by oceanpipe/schedule-forecast.sh,
+  # which has to have run once before this step can succeed.
+  - id: "Update ocean-forecast job"
+    name: "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
+    entrypoint: gcloud
+    args:
+      - run
+      - jobs
+      - update
+      - "${_FORECAST_JOB_NAME}"
+      - "--image=${_IMAGE}:${BUILD_ID}"
+      - "--region=${_REGION}"
+      - "--quiet"
+
 options:
   dynamicSubstitutions: true
   # Required because the trigger runs the build as a user-specified service
@@ -74,6 +89,7 @@ substitutions:
   _SERVICE_NAME: oceanography-gis
   _JOB_NAME: process-upstream-data
   _OCEAN_JOB_NAME: ocean-pipeline
+  _FORECAST_JOB_NAME: ocean-forecast
   _ARTIFACT_REGISTRY: cloud-run-source-deploy
   # The image the Cloud Run service and job already run
   _IMAGE: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_ARTIFACT_REGISTRY}/liveocean-data-service

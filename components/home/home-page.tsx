@@ -14,6 +14,9 @@ const HEADLINE = "LiveOcean model output"
 /** What this site is: a view of the model's output, not the model */
 const INTRO =
   "This site shows the output of LiveOcean, a computer model of ocean water properties run by the UW Coastal Modeling Group: its 3-day forecasts and past runs, as maps, movies and interactive tools."
+const FORECAST = TOOLS.links.find(
+  ({ href }) => href === "/interactive/ocean/forecast"
+)!
 const DRIFTERS = TOOLS.links.find(
   ({ href }) => href === "/interactive/drifters/pugetsound"
 )!
@@ -39,10 +42,13 @@ export function HomePage() {
           <p className="mt-4 max-w-md sm:text-lg">{INTRO}</p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Button asChild size="lg">
-              <Link href={DRIFTERS.href}>
-                {DRIFTERS.title}
+              <Link href={FORECAST.href}>
+                {FORECAST.title}
                 <LuArrowRight aria-hidden />
               </Link>
+            </Button>
+            <Button asChild size="lg" variant="map">
+              <Link href={DRIFTERS.href}>{DRIFTERS.title}</Link>
             </Button>
             <Button asChild size="lg" variant="map">
               <a href={`#home-${MOVIE_SECTIONS[0].id}`}>

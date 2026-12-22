@@ -55,6 +55,24 @@ const REGION_PLACES: (Pick<
     lng: -124.3,
     outline: true,
   },
+  // The Willapa Bay & Grays Harbor model (the forecast's nested grid)
+  {
+    id: "grays",
+    label: "Grays Harbor",
+    lat: 46.98,
+    lng: -123.72,
+    align: "right",
+    outline: true,
+  },
+  {
+    id: "willapa",
+    label: "Willapa Bay",
+    lat: 46.55,
+    lng: -123.72,
+    align: "right",
+    outline: true,
+  },
+  { id: "coast", label: "Coastal ocean", lat: 46.72, lng: -124.3 },
 ]
 
 /** The regions to name on the map: those that `valueOf` has a value for. */

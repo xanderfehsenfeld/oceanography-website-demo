@@ -82,6 +82,10 @@ export const Documents: Paths[] = [
 
     items: [
       {
+        title: "Ocean Forecast: Next Three Days",
+        href: "/ocean/forecast",
+      },
+      {
         title: "Drifters: Puget Sound",
         href: "/drifters/pugetsound",
       },

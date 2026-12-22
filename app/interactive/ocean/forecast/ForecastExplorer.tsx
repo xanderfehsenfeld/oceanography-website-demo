@@ -1,0 +1,578 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useTheme } from "next-themes"
+import useSWR from "swr"
+
+import { makeColorScale } from "@/lib/ocean/colormap"
+import {
+  bracket,
+  cellValue,
+  decodeFrame,
+  fetchForecastGrid,
+  fetchLatestForecast,
+  interpolateAt,
+  peekFrame,
+  type ForecastManifest,
+} from "@/lib/ocean/forecast"
+import { cellIndex, cellsInBox, formatLatLng, type Cell, type OceanGrid } from "@/lib/ocean/grid"
+import { hold } from "@/lib/ocean/held"
+import { nights } from "@/lib/ocean/sun"
+import type { Box } from "@/lib/ocean/types"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import ColorLegend from "@/components/charts/color-legend"
+import TimeSeriesChart, { type ChartSeries } from "@/components/charts/time-series-chart"
+import TimelineStrip from "@/components/charts/timeline-strip"
+import ClientFieldMap from "@/components/map/client-field-map"
+import type { LandPanel } from "@/components/map/deck/land/land-overlay"
+
+import DataNotice from "../_shared/DataNotice"
+import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout"
+import MapLegend from "../_shared/MapLegend"
+import PinList from "../_shared/PinList"
+import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins"
+import { placeRegions } from "../_shared/regionPlaces"
+import TimeDock from "../_shared/TimeDock"
+import { useReducedMotion } from "../_shared/useReducedMotion"
+import { useStartCamera } from "../_shared/useStartCamera"
+import { useForecastClock, useForecastFrames } from "./useForecastPlayback"
+import { defaultRange, FORECAST_VARIABLES, formatValue, levelLabel, variableById } from "./variables"
+
+const HOUR_MS = 3_600_000
+/** Where the whole coast opens on a phone */
+const NARROW_CAMERA = [47.4, -123.6, 7]
+const PACIFIC = "America/Los_Angeles"
+
+/** Each region: where its map opens, its tide gauge and the area charted with the pins */
+const REGION_SETTINGS: Record<
+  string,
+  {
+    short: string
+    /** where the map opens; the whole coast opens where the other explorers do */
+    camera?: number[]
+    tide: string
+    area: string
+  }
+> = {
+  full: {
+    short: "Whole coast",
+    tide: "seattle",
+    area: "pugetsound",
+  },
+  wgh: {
+    short: "Willapa & Grays",
+    camera: [46.72, -123.98, 9.6],
+    tide: "tokepoint",
+    area: "willapa",
+  },
+}
+
+const pacific = (options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: PACIFIC, ...options })
+const dayHourFormat = pacific({ weekday: "short", month: "short", day: "numeric", hour: "numeric" })
+const longFormat = pacific({
+  weekday: "long",
+  month: "long",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZoneName: "short",
+})
+const weekdayFormat = pacific({ weekday: "short", day: "numeric" })
+const dockTime = pacific({ weekday: "short", hour: "numeric" })
+const dockDate = pacific({ month: "short", day: "numeric" })
+const hourOfDay = pacific({ hour: "numeric", hourCycle: "h23" })
+
+/** "in 5 h", "2 h ago", "now" */
+function relative(t: number, now: number) {
+  const h = Math.round((t - now) / HOUR_MS)
+  if (h === 0) return "Now"
+  const d = Math.abs(h)
+  const span = d >= 48 ? `${Math.round(d / 24)} days` : `${d} h`
+  return h > 0 ? `In ${span}` : `${span} ago`
+}
+
+/** 2nd-98th percentile of the values in view, for "fit colours to view". */
+function percentileRange(values: Float32Array, grid: OceanGrid, view: Box): [number, number] | null {
+  const { r0, r1, c0, c1 } = cellsInBox(grid, view)
+  const sample: number[] = []
+  const stride = Math.max(1, Math.floor(Math.sqrt(((r1 - r0 + 1) * (c1 - c0 + 1)) / 40000)))
+  for (let r = r0; r <= r1; r += stride) {
+    for (let c = c0; c <= c1; c += stride) {
+      const v = values[r * grid.cols + c]
+      if (v === v) sample.push(v)
+    }
+  }
+  if (sample.length < 10) return null
+  sample.sort((a, b) => a - b)
+  const lo = sample[Math.floor(sample.length * 0.02)]
+  const hi = sample[Math.floor(sample.length * 0.98)]
+  return hi > lo ? [lo, hi] : null
+}
+
+interface Shown {
+  /** region/variable/level: a field is only held for the same one */
+  key: string
+  values: Float32Array
+  valuesNext: Float32Array | null
+}
+
+export default function ForecastExplorer({ children, about }: { children: ReactNode; about: PageAbout }) {
+  const { resolvedTheme } = useTheme()
+  const mapIsDark = resolvedTheme === "dark"
+
+  const { data: manifest, error: manifestError } = useSWR<ForecastManifest>(
+    "forecast/latest",
+    fetchLatestForecast,
+    { revalidateOnFocus: false, refreshInterval: 30 * 60_000 }
+  )
+
+  const [regionId, setRegionId] = useState("full")
+  const region = manifest?.regions[regionId]
+  const settings = REGION_SETTINGS[regionId] ?? REGION_SETTINGS.full
+  const { data: grid } = useSWR(manifest ? ["forecast-grid", manifest.date, regionId] : null, () =>
+    fetchForecastGrid(manifest!, regionId)
+  )
+
+  // What there is to show in this region: variables in the page's order, and
+  // the levels each has
+  const variables = FORECAST_VARIABLES.filter((v) => !region || region.series[v.id])
+  const [variableId, setVariableId] = useState("salt")
+  const variable = variableById(variables.some((v) => v.id === variableId) ? variableId : (variables[0]?.id ?? "salt"))
+  const levels = region
+    ? region.levels.filter((l) => region.series[variable.id]?.[l]).concat(
+        // Sea level is at the surface only, and in no level list
+        region.series[variable.id]?.surface && !region.levels.includes("surface") ? ["surface"] : []
+      )
+    : ["surface"]
+  const [levelChoice, setLevelChoice] = useState("surface")
+  const level = levels.includes(levelChoice) ? levelChoice : (levels[0] ?? "surface")
+  const series = region?.series[variable.id]?.[level]
+  const hours = series?.hours
+  const encoding = manifest?.variables[variable.id]?.encoding
+
+  const start = manifest ? Date.parse(manifest.start) : 0
+  const lastHour = useMemo(() => {
+    if (!region) return 72
+    let last = 0
+    for (const byLevel of Object.values(region.series))
+      for (const s of Object.values(byLevel)) last = Math.max(last, s.hours[s.hours.length - 1] ?? 0)
+    return last
+  }, [region])
+
+  // The forecast opens at the present hour (or its start, if it is old)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(id)
+  }, [])
+  const nowHour = manifest ? (now - start) / HOUR_MS : 0
+  const [hour, setHour] = useState<number | null>(null)
+  // Hours count from the forecast's start, so a newer forecast (checked for
+  // every half hour) opens at the present hour again
+  const [hourOf, setHourOf] = useState<string | null>(null)
+  if (manifest && hourOf !== manifest.date) {
+    setHourOf(manifest.date)
+    setHour(nowHour >= 0 && nowHour <= lastHour ? Math.floor(nowHour) : 0)
+  }
+  const shownHour = hour ?? 0
+  const [playing, setPlaying] = useState(false)
+
+  const sel = { region: regionId, variable: variable.id, level }
+  const { loaded, failed } = useForecastFrames(manifest, sel, hours, shownHour)
+
+  // The two frames around the hour on the map, decoded, or null while they load
+  const framesAt = (h: number) => {
+    if (!manifest || !hours) return null
+    const { step, next, blend } = bracket(hours, h)
+    const a = peekFrame(manifest, { ...sel, step })
+    const b = blend > 0 ? peekFrame(manifest, { ...sel, step: next }) : null
+    if (!(a instanceof Uint8Array) || (blend > 0 && !(b instanceof Uint8Array))) return null
+    return { a, b: b instanceof Uint8Array ? b : null, blend }
+  }
+  const ready = (h: number) => framesAt(h) !== null
+  const current = framesAt(shownHour)
+  const selKey = `${regionId}/${variable.id}/${level}`
+  const fresh: Shown | null =
+    current && encoding
+      ? {
+          key: selKey,
+          values: decodeFrame(current.a, encoding),
+          valuesNext: current.b ? decodeFrame(current.b, encoding) : null,
+        }
+      : null
+  // While the next frames load, the last ones stay on the map. Not those of
+  // another region (another grid) or variable (other colours).
+  const [held, setHeld] = useState<Shown | null>(null)
+  if (fresh && (fresh.values !== held?.values || fresh.valuesNext !== held?.valuesNext)) {
+    setHeld(fresh)
+  }
+  const shown = fresh ?? (held?.key === selKey ? held : null)
+  const blend = current?.blend ?? 0
+  const isLoading = !current && !failed
+
+  const { waiting } = useForecastClock({
+    playing,
+    hour: shownHour,
+    setHour,
+    lastHour,
+    ready,
+  })
+
+  // The hours play when the page opens
+  const reducedMotion = useReducedMotion()
+  const autoplayed = useRef(false)
+  useEffect(() => {
+    if (autoplayed.current || !shown || reducedMotion) return
+    autoplayed.current = true
+    setPlaying(true)
+  }, [shown, reducedMotion])
+
+  const [ranges, setRanges] = useState<Record<string, [number, number]>>({})
+  const rangeKey = selKey
+  const range = ranges[rangeKey] ?? defaultRange(variable, series?.range)
+  const scale = useMemo(
+    () => makeColorScale(variable.ramp(), range, variable.transform),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the range's values, not its identity
+    [variable, range[0], range[1]]
+  )
+  const viewRef = useRef<Box | null>(null)
+
+  const valueAtCell = useCallback(
+    (cell: Cell) => {
+      if (!grid || !shown) return NaN
+      const i = cellIndex(grid, cell)
+      const a = shown.values[i]
+      const b = shown.valuesNext?.[i]
+      return b === undefined || blend === 0 ? a : a + (b - a) * blend
+    },
+    [grid, shown, blend]
+  )
+  const hasData = useCallback(
+    (cell: Cell) => !!grid && !!shown && shown.values[cellIndex(grid, cell)] === shown.values[cellIndex(grid, cell)],
+    [grid, shown]
+  )
+  const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData)
+
+  // Changing region starts the pins again: they belong to a grid
+  const changeRegion = (id: string) => {
+    if (!id || id === regionId) return
+    for (const p of pins) remove(p.id)
+    setRegionId(id)
+  }
+
+  const hoverValue = hover?.cell ? valueAtCell(hover.cell) : null
+  const hoverKnown = hoverValue !== null && hoverValue === hoverValue
+
+  // ---------------------------------------------------------------- time
+  const times = useMemo(
+    () => Array.from({ length: Math.round(lastHour) + 1 }, (_, h) => start + h * HOUR_MS),
+    [lastHour, start]
+  )
+  const tide = manifest?.tides?.find((t) => t.id === settings.tide)
+  const ticks = useMemo(
+    () =>
+      times
+        .filter((t) => Number(hourOfDay.format(t)) === 0)
+        .map((t) => ({ time: t, label: weekdayFormat.format(t) })),
+    [times]
+  )
+  const nightBands = useMemo(
+    () => (times.length > 1 && tide ? nights(times[0], times[times.length - 1], tide.lat, tide.lon) : []),
+    [times, tide]
+  )
+  const shownTime = start + shownHour * HOUR_MS
+
+  const setHourClamped = (h: number) => setHour(Math.min(lastHour, Math.max(0, h)))
+  const step = (delta: number) => {
+    setPlaying(false)
+    setHourClamped(Math.round(shownHour) + delta)
+  }
+
+  // ---------------------------------------------------------------- pins
+  // Read from the frames in memory; filled in as they arrive (`loaded`)
+  const pinSeries = useMemo(() => {
+    if (!manifest || !hours || !grid || !encoding) return []
+    return pins.map((p) => {
+      const i = cellIndex(grid, p)
+      return hours.map((_, step) => {
+        const b = peekFrame(manifest, { ...sel, step })
+        return b instanceof Uint8Array ? cellValue(b, encoding, i) : NaN
+      })
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `loaded` changes as frames arrive
+  }, [manifest, hours, grid, encoding, pins, loaded, regionId, variable.id, level])
+
+  const areaId = settings.area
+  const areaLabel = grid?.regions.find((r) => r.id === areaId)?.label ?? "Area"
+  const chartTimes = useMemo(() => (hours ?? []).map((h) => start + h * HOUR_MS), [hours, start])
+  const chartSeries: ChartSeries[] = [
+    ...(series?.regions[areaId]
+      ? [
+          {
+            id: "area",
+            label: `${areaLabel} average`,
+            color: "var(--area-line)",
+            values: series.regions[areaId].map((v) => v ?? NaN),
+            dashed: true,
+          },
+        ]
+      : []),
+    ...pins.map((p, i) => ({
+      id: `pin-${p.id}`,
+      label: `Pin ${p.slot + 1}`,
+      color: `var(--pin-${p.slot})`,
+      values: pinSeries[i] ?? [],
+    })),
+  ]
+
+  const [chartHome, setChartHome] = useState<HTMLElement | null>(null)
+  const hourly = hours && hours.length > 1 && hours[1] - hours[0] <= 1
+  const pinChart = pins.length > 0 && hours && (
+    <div className="space-y-2">
+      <PinList pins={pins} onRemove={remove} />
+      <div className="text-sm font-medium in-data-[land-panel]:text-xs">
+        {levelLabel(level)} {variable.label.toLowerCase()}
+        {variable.units ? ` (${variable.units})` : ""}, {hourly ? "hourly" : "every 4 hours"}
+        {loaded < hours.length && " · loading…"}
+      </div>
+      <TimeSeriesChart
+        times={chartTimes}
+        series={chartSeries}
+        selectedIndex={Math.round(bracket(hours, shownHour).step + bracket(hours, shownHour).blend)}
+        onSelectIndex={(i) => {
+          setPlaying(false)
+          setHourClamped(hours[i])
+        }}
+        formatValue={(x) => x.toFixed(variable.digits)}
+        formatTime={(t) => dayHourFormat.format(t)}
+        height={200}
+        label={`${variable.label} over the three days of the forecast`}
+        csvName={`forecast-${manifest?.date}-${regionId}-${variable.id}-${level}`}
+      />
+      <p className="mt-1 text-xs text-[#666666] in-data-[land-panel]:hidden dark:text-[#9c9c9c]">
+        Dashed: the {areaLabel} average. Pin values are the model cell under the pin.
+      </p>
+    </div>
+  )
+
+  // ---------------------------------------------------------------- legend
+  const legend = (
+    <MapLegend title={`${levelLabel(level)} ${variable.label.toLowerCase()}`}>
+      <ColorLegend
+        scale={scale}
+        units={variable.units}
+        format={(v) => v.toFixed(range[1] - range[0] < 2 ? 2 : range[1] - range[0] < 10 ? 1 : 0)}
+        marker={hoverKnown ? hoverValue : null}
+        marks={variable.threshold ? [variable.threshold.value] : undefined}
+      />
+      <p className="mt-0.5 text-[11px] opacity-75">
+        {variable.hint}
+        {variable.threshold && ` · notch: ${variable.threshold.label.toLowerCase()}`}
+      </p>
+      <ToggleGroup
+        className="mt-1.5 grid w-full min-w-0 grid-flow-row grid-cols-4"
+        aria-label="Variable"
+        value={variable.id}
+        onValueChange={(v) => v && setVariableId(v)}
+      >
+        {variables.map((v) => (
+          <ToggleGroupItem key={v.id} value={v.id} title={v.label} className="px-1">
+            {v.short}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      {levels.length > 1 && (
+        <ToggleGroup
+          className="mt-1 w-full min-w-0 auto-cols-auto"
+          aria-label="Depth"
+          value={level}
+          onValueChange={(l) => l && setLevelChoice(l)}
+        >
+          {levels.map((l) => (
+            <ToggleGroupItem key={l} value={l} className="px-1">
+              {levelLabel(l)}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      )}
+      <ToggleGroup
+        className="mt-1 w-full min-w-0 auto-cols-auto"
+        aria-label="Model"
+        value={regionId}
+        onValueChange={changeRegion}
+      >
+        {Object.keys(manifest?.regions ?? REGION_SETTINGS).map((id) => (
+          <ToggleGroupItem key={id} value={id} className="px-1" title={manifest?.regions[id]?.label}>
+            {REGION_SETTINGS[id]?.short ?? id}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <div className="mt-1 flex gap-2 text-[11px]">
+        <button
+          type="button"
+          className="cursor-pointer underline underline-offset-2 disabled:opacity-50"
+          disabled={!shown || !grid}
+          onClick={() => {
+            const r = shown && grid && viewRef.current && percentileRange(shown.values, grid, viewRef.current)
+            if (r) setRanges((prev) => ({ ...prev, [rangeKey]: r }))
+          }}
+        >
+          Fit colours to view
+        </button>
+        {ranges[rangeKey] && (
+          <button
+            type="button"
+            className="cursor-pointer underline underline-offset-2"
+            onClick={() =>
+              setRanges((prev) => {
+                const next = { ...prev }
+                delete next[rangeKey]
+                return next
+              })
+            }
+          >
+            Reset
+          </button>
+        )}
+      </div>
+    </MapLegend>
+  )
+
+  const status = manifestError
+    ? "No forecast to show"
+    : failed && !current
+      ? "Couldn't load this hour"
+      : waiting || isLoading
+        ? "Loading…"
+        : manifest
+          ? `${dockDate.format(shownTime)} · ${relative(shownTime, now).toLowerCase()}`
+          : "Loading…"
+
+  const controls = (
+    <TimeDock
+      label={manifest ? dockTime.format(shownTime) : "Forecast"}
+      status={status}
+      playing={playing}
+      onTogglePlay={() => setPlaying((p) => !p)}
+      onStep={(d) => step(d)}
+      unit="hour"
+    >
+      <TimelineStrip
+        times={times.length > 1 ? times : [0, 1]}
+        values={tide?.values}
+        selectedIndex={Math.round(shownHour)}
+        onSelectIndex={(i) => {
+          setPlaying(false)
+          setHourClamped(i)
+        }}
+        baseline={0}
+        marker={nowHour >= 0 && nowHour <= lastHour ? { time: now, label: "Now" } : undefined}
+        bands={nightBands}
+        ticks={ticks}
+        label={`Hour of the forecast, with the tide at ${tide?.label ?? "a gauge"}`}
+        formatValue={(v) => `tide ${v >= 0 ? "+" : ""}${v.toFixed(2)} m`}
+        formatTime={(t) => longFormat.format(t)}
+      />
+    </TimeDock>
+  )
+
+  const panel = (
+    <section className="not-prose space-y-3" aria-label="Investigate">
+      <h3 className="text-lg font-semibold">Compare places</h3>
+      {pins.length === 0 && <PinList pins={[]} onRemove={remove} />}
+      <div ref={setChartHome} />
+      {manifest && (
+        <p className="text-xs text-[#666666] dark:text-[#9c9c9c]">
+          Forecast of {manifest.date}, starting {longFormat.format(start)}.
+        </p>
+      )}
+    </section>
+  )
+
+  const opening = useStartCamera(true, null, NARROW_CAMERA)!
+  const camera = settings.camera ?? opening.initial
+
+  const regionValue = (id: string) => {
+    const values = series?.regions[id]
+    if (!values || !hours) return null
+    const v = interpolateAt(hours, values, shownHour)
+    return v === v ? { value: `${v.toFixed(variable.digits)}${variable.units ? ` ${variable.units}` : ""}` } : null
+  }
+
+  const landPanels: LandPanel[] = pinChart
+    ? [
+        {
+          id: "pinChart",
+          title: "Pins",
+          priority: 2,
+          content: pinChart,
+          home: chartHome,
+          size: { width: 300, height: 340 },
+          narrow: 246,
+        },
+      ]
+    : []
+
+  return (
+    <ExplorerLayout
+      about={about}
+      className={PIN_COLOR_VARS}
+      panel={panel}
+      map={
+        <>
+          {manifestError && (
+            <DataNotice>
+              The forecast could not be loaded. It is published once a day; try again later.
+            </DataNotice>
+          )}
+          <ClientFieldMap
+            // A region is its own map, opening where that region is
+            key={regionId}
+            initialLat={camera[0]}
+            initialLong={camera[1]}
+            zoom={camera[2]}
+            heightClassName={EXPLORER_MAP_HEIGHT}
+            grid={grid}
+            values={hold(shown?.values)}
+            valuesNext={hold(shown?.valuesNext)}
+            blend={blend}
+            scale={scale}
+            pins={toMapPins(pins, mapIsDark)}
+            onMovePin={move}
+            regionBox={null}
+            onHover={onHover}
+            onClick={pinAt}
+            onViewChange={(view) => {
+              viewRef.current = view
+            }}
+            regions={placeRegions(grid?.regions, regionValue)}
+            legend={legend}
+            landPanels={landPanels}
+            readout={
+              hover && hoverKnown
+                ? {
+                    lat: hover.lat,
+                    lng: hover.lng,
+                    content: (
+                      <>
+                        <strong>{formatValue(variable, hoverValue)}</strong>
+                        <br />
+                        {dayHourFormat.format(shownTime)}
+                        <br />
+                        <span className="opacity-75">{formatLatLng(hover.lat, hover.lng)}</span>
+                      </>
+                    ),
+                  }
+                : null
+            }
+            controls={controls}
+            surface={level === "bottom" ? "sea-floor" : "sea-level"}
+          />
+        </>
+      }
+    >
+      {children}
+    </ExplorerLayout>
+  )
+}

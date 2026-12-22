@@ -5,6 +5,11 @@
  *   pnpm run home:media                # everything (about 15 minutes)
  *   pnpm run home:media currents hero  # only these
  *   pnpm run home:media --theme dark --url http://localhost:3001
+ *   pnpm run home:media forecast --ocean-data http://localhost:3000/data/ocean
+ *
+ * `--ocean-data` serves the ocean data the pages fetch from the bucket from
+ * somewhere else instead, such as the pipeline's output in public/data/ocean,
+ * to film data that has not been published yet.
  *
  * The names are the ids in recipes.ts, or a whole group: `tools`, `movies`,
  * `hero`. Everything lands in public/home/, which is in git.
@@ -45,6 +50,7 @@ const { values: options, positionals: wanted } = parseArgs({
   options: {
     url: { type: "string", default: "http://localhost:3000" },
     theme: { type: "string" },
+    "ocean-data": { type: "string" },
   },
 })
 const themes = THEMES.filter((t) => !options.theme || t === options.theme)
@@ -52,6 +58,10 @@ const isWanted = (group: string, id: string) =>
   !wanted.length || wanted.includes(group) || wanted.includes(id)
 
 const OUT = path.join(process.cwd(), "public/home")
+
+/** Where the pages fetch ocean data from (OCEAN_DATA_BASE in lib/ocean/fetchers.ts) */
+const OCEAN_BUCKET =
+  /^https:\/\/storage\.googleapis\.com\/oceanography-gis-ocean-data\/ocean\//
 
 // Filmed at twice the size of the clip, so its lines come out smooth
 const FILM = { width: 1280, height: 800 }
@@ -137,6 +147,22 @@ async function openPage(
     },
     [theme, names ? "on" : "off"] as const
   )
+  const oceanData = options["ocean-data"]
+  if (oceanData) {
+    await page.route(OCEAN_BUCKET, async (route) => {
+      const file = new URL(route.request().url()).pathname.split("/ocean/")[1]
+      const res = await fetch(`${oceanData}/${file}`)
+      await route.fulfill({
+        status: res.status,
+        body: Buffer.from(await res.arrayBuffer()),
+        headers: {
+          "access-control-allow-origin": "*",
+          "content-type":
+            res.headers.get("content-type") ?? "application/octet-stream",
+        },
+      })
+    })
+  }
   return page
 }
 

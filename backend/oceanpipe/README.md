@@ -140,7 +140,56 @@ Running the pipeline locally (the commands under "Running") writes to
 `NEXT_PUBLIC_OCEAN_DATA_BASE=/data/ocean` to try pipeline changes before
 running the job.
 
+## The daily forecast
+
+`forecast.py` is the one step that is not a hindcast. It copies LiveOcean's
+newest three-day forecast for the Ocean Forecast page
+(`app/interactive/ocean/forecast/`), so it runs every day. Its sources are
+the extractions that LiveOcean's own post-processing publishes each morning
+(`driver/driver_post1.py` and `lo_tools/post_argfun.copy_to_kopah` in
+[parkermac/LO](https://github.com/parkermac/LO)):
+
+| File in `https://s3.kopah.uw.edu/liveocean-share/f<YYYY.MM.DD>/` | Contents |
+| --- | --- |
+| `surface.nc` (~280 MB) | salt, temp, zeta (sea level) on the cas7 grid, hourly: 73 times |
+| `layers.nc` (~3.1 GB) | temp, salt, phytoplankton, NO3, oxygen, PH, ARAG at the surface, 10 to 2500 m and the bottom, every 4 hours: 19 times |
+| `layers2.nc` (~180 MB) | the same, surface to 50 m and the bottom, on the nested Willapa Bay / Grays Harbor grid (`wgh2`, 416 × 266, ~200 m cells) |
+
+Each has a `<name>_done.txt` once its upload is complete; the files appear
+between about 14:30 and 17:30 UTC. The bucket can't be listed and sends no
+CORS headers, so the browser could not read it even if the files were small.
+
+```bash
+# The newest complete forecast (~2 min, ~1.2 GB streamed, writes ~75 MB)
+uv run --group pipeline python -m oceanpipe.forecast
+
+# A quick test: two times of two variables, somewhere else
+uv run --group pipeline python -m oceanpipe.forecast --steps 2 --vars temp,PH --out /tmp/fc
+```
+
+It writes full-resolution frames, one per region, variable, level and time
+(1,378 files of 10-200 KB), into `forecast/<YYYY-MM-DD>/`, then that
+forecast's `manifest.json`, then `forecast/latest.json`. A forecast with a
+manifest is complete and is not written again, so the job can run twice a
+day. Forecasts more than 4 days older than the newest are deleted.
+
+In the cloud it is the `ocean-forecast` job, started by Cloud Scheduler at
+18:30 and 22:00 UTC. `oceanpipe/schedule-forecast.sh` sets up both (run it
+once; it is safe to run again). Start it by hand with
+
+```bash
+gcloud run jobs execute ocean-forecast --region us-west1 --project oceanography-gis
+```
+
+To try the page with a forecast on your machine, run the step locally and
+start the site with `NEXT_PUBLIC_OCEAN_DATA_BASE=/data/ocean`.
+
 ## Known limitations
+
+- **No forecast currents.** LiveOcean publishes no hourly velocities (its
+  `layers_uv` job is not in the daily list), so the forecast page shows the
+  tide as sea level instead. The forecast movies' surface speed comes from
+  history files that are not published.
 
 - **Regions are hand-drawn boxes** (and one hand-drawn outline, Hood Canal)
   (`regions.py`), written without a
@@ -260,9 +309,11 @@ uv run --group pipeline python -m unittest discover -s oceanpipe/tests
 
 These cover the encodings the site's readers mirror, the bloom-start
 detection (made-up series: a clear bloom, none, a noisy one, an early spike
-that does not last, a bloom outside the search window) and the playback
+that does not last, a bloom outside the search window) the playback
 frames (the calendar, the half-resolution means, the month file's layout,
-the manifest listing the files that exist), and need no network.
+the manifest listing the files that exist) and the forecast (which
+forecast to take, which file each frame comes from, masking and the files
+the site reads), and need no network.
 
 ## What it produces
 
@@ -277,6 +328,7 @@ the manifest listing the files that exist), and need no network.
 | `hypoxia/` | 132 monthly maps of bottom oxygen in mg/L (one file per year), bottom depth, and `areas.json`: the area below 2, 3 and 5 mg/L in each of the Hypoxia Tracker's regions, each month |
 | `bloom/` | Day of the year the spring bloom starts in each cell, one map per year 2013-2024 (`start/`), each cell's median over the years, the same detection on 8 × 8-cell block averages with its thresholds (`blocks/`), and `regions.json`: median, quartiles and trend per region, for the Spring Bloom Timing page |
 | `currents/` | Monthly mean surface currents, eastward and northward, at every grid cell: 132 months (one file per year) and the 12 climatological months, for the Surface Currents page |
+| `forecast/` | The newest three-day forecasts (see "The daily forecast"): `latest.json`, and per forecast `manifest.json`, each region's `grid.json` and full-resolution frames of 8 variables at up to 5 levels, hourly or every 4 hours, with area averages and sea level at two tide gauges in the manifest, for the Ocean Forecast page |
 | `sections/` | Temperature, salinity, oxygen (mg/L) and along-line velocity in all 30 layers at stations ~1 km apart along three lines (Juan de Fuca to South Sound, Hood Canal, the shelf at 46.5°N): 132 months and 12 climatological months per file, with each station's layer depths and sea-floor depth, for the Cross-sections page |
 
 ## Format
