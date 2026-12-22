@@ -15,6 +15,9 @@ export interface EvalCase {
   expect: string[]
 }
 
+// The forecast page shows all of these variables, for the next three days
+const FORECAST = "/interactive/ocean/forecast"
+
 const drifters = [
   "/interactive/drifters/pugetsound",
   "/interactive/drifters/pugetsoundpathways",
@@ -27,10 +30,12 @@ const oxygen = [
   "/docs/gallery/oxygen_year",
   // The Hypoxia Tracker is the page about low oxygen at the sea floor
   "/interactive/ocean/hypoxia",
+  FORECAST,
 ]
 const acidification = [
   "/docs/highresolutionsubmodels/p5_willapa_ARAG_top",
   "/docs/highresolutionsubmodels/p5_willapa_ARAG_bot",
+  FORECAST,
 ]
 const salinity = [
   "/docs/gallery/salinity_year",
@@ -38,6 +43,7 @@ const salinity = [
   "/docs/highresolutionsubmodels/p5_willapa_salt_top",
   "/docs/forecastmovies/p5_Phab_full_salt_top",
   "/interactive/ocean/surface",
+  FORECAST,
 ]
 const temperature = [
   "/interactive/ocean/heatwaves",
@@ -45,12 +51,14 @@ const temperature = [
   "/docs/forecastmovies/p5_PS_temp_top",
   "/docs/highresolutionsubmodels/p5_willapa_temp_top",
   "/docs/highresolutionsubmodels/p5_oly_temp_top",
+  FORECAST,
 ]
 const phytoplankton = [
   "/docs/gallery/phytoplankton_year",
   "/interactive/ocean/surface",
   // Spring Bloom Timing is the page about when blooms start
   "/interactive/ocean/bloom",
+  FORECAST,
 ]
 
 const DATA_ACCESS = "/docs/aboutthemodel/data_access"
@@ -116,6 +124,7 @@ export const evalSet: EvalCase[] = [
     expect: ["/", HOW_IT_WORKS, REFERENCES],
   },
   { query: "the blob", kind: "keyword", expect: [HEATWAVES, SURFACE] },
+  { query: "ocean forecast", kind: "keyword", expect: [FORECAST] },
 
   // Misspelt
   {
@@ -142,6 +151,7 @@ export const evalSet: EvalCase[] = [
 
   // While still typing
   { query: "hyp", kind: "prefix", expect: oxygen },
+  { query: "forec", kind: "prefix", expect: [FORECAST, HAB_MOVIE] },
   { query: "drif", kind: "prefix", expect: drifters },
   { query: "heatw", kind: "prefix", expect: [HEATWAVES] },
   { query: "stat", kind: "prefix", expect: [STATIONS] },
@@ -249,5 +259,10 @@ export const evalSet: EvalCase[] = [
     query: "dead zones on the sea floor",
     kind: "meaning",
     expect: oxygen,
+  },
+  {
+    query: "what will the water be like tomorrow",
+    kind: "meaning",
+    expect: [FORECAST],
   },
 ]

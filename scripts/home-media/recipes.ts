@@ -47,6 +47,13 @@ const COAST: Camera = { lat: 47.5, lng: -124.3, zoom: 8.4 }
 
 export const TOOL_CLIPS: ToolClip[] = [
   {
+    // Surface salinity playing hour by hour: the plumes and the tide
+    id: "forecast",
+    path: "/interactive/ocean/forecast",
+    camera: { lat: 47.9, lng: -123.4, zoom: 8.3 },
+    settle: 12,
+  },
+  {
     id: "drifters-pugetsound",
     path: "/interactive/drifters/pugetsound",
     camera: { lat: 48.05, lng: -122.8, zoom: 9.6 },

@@ -53,6 +53,44 @@ export function divergingEarlyLate(): Interpolator {
   return (t: number) => interpolatePuOr(0.06 + t * 0.88)
 }
 
+/**
+ * cmocean's `haline` and `thermal` (Thyng et al., 2016, Oceanography 29(3)),
+ * the usual ramps for salinity and temperature in ocean model figures.
+ * They change hue as well as lightness, so small differences in a large,
+ * nearly uniform sea (a plume's edge, an upwelling front) still show. Stops
+ * sampled from the published colormaps, joined in Lab.
+ */
+export function haline(): Interpolator {
+  return piecewise(interpolateLab, [
+    "#2a186c",
+    "#16378f",
+    "#0e5a8a",
+    "#277586",
+    "#3a8e84",
+    "#4ea97c",
+    "#73c266",
+    "#acd65a",
+    "#e7e58a",
+    "#fdef9a",
+  ])
+}
+
+export function thermal(): Interpolator {
+  return piecewise(interpolateLab, [
+    "#042333",
+    "#18306b",
+    "#3b3e9a",
+    "#5f4f9c",
+    "#83598f",
+    "#a8638a",
+    "#cd6c77",
+    "#ec7f5c",
+    "#f9a43f",
+    "#f6d346",
+    "#e8fa5b",
+  ])
+}
+
 const SEQUENTIAL = {
   oranges: interpolateOrRd,
   blues: interpolateBlues,

@@ -94,6 +94,11 @@ function section<Link extends HomeLink>(
 
 export const TOOLS = section<ToolLink>("/interactive", LuMousePointerClick, [
   {
+    href: "/interactive/ocean/forecast",
+    media: "forecast",
+    icon: LuWaves,
+  },
+  {
     href: "/interactive/ocean/currents",
     media: "currents",
     icon: LuWind,
