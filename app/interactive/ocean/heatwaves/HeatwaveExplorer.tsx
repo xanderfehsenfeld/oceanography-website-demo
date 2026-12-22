@@ -1,5 +1,6 @@
 "use client";
 
+import { pinLabel, useWaterRegions, Where } from "@/components/map/water-name";
 import { ReactNode, useCallback, useMemo, useState } from "react";
 import { useTheme } from "next-themes";
 
@@ -8,7 +9,7 @@ import { useTheme } from "next-themes";
 import { colorFor, divergingBlueRed, makeColorScale, sequential } from "@/lib/ocean/colormap";
 import { decodeTable } from "@/lib/ocean/encoding";
 import { fetchSstAnomalyYear } from "@/lib/ocean/fetchers";
-import { cellIndex, formatLatLng, type Cell, type OceanGrid } from "@/lib/ocean/grid";
+import { cellIndex, type Cell, type OceanGrid } from "@/lib/ocean/grid";
 import { hold } from "@/lib/ocean/held";
 import { memoLast } from "@/lib/ocean/memo-last";
 import type { SstAnomalyManifest } from "@/lib/ocean/types";
@@ -206,6 +207,8 @@ export default function HeatwaveExplorer({
 
   const hasData = (cell: Cell) =>
     !!grid && !!climatology && climatology[cellIndex(grid, cell)] !== 255
+  // Names for the pins in the chart's legend
+  const waterRegions = useWaterRegions()
   const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData, {
     isReady: ready && !!grid && !!climatology,
     pins: url.pins,
@@ -342,9 +345,7 @@ export default function HeatwaveExplorer({
         <br />
         {monthLabel(startYear, shownMonth)}
         <br />
-        <span className="opacity-75">
-          {formatLatLng(hover.lat, hover.lng)}
-        </span>
+        <Where lat={hover.lat} lng={hover.lng} />
       </>
     ) : (
       <>No ocean data here</>
@@ -380,7 +381,7 @@ export default function HeatwaveExplorer({
             : []),
           ...pinSeries.map((s) => ({
             id: `pin-${s.pin.id}`,
-            label: `Pin ${s.pin.slot + 1}`,
+            label: pinLabel(waterRegions, s.pin),
             color: `var(--pin-${s.pin.slot})`,
             values: s[view],
           })),
