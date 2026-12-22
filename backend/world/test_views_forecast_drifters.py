@@ -4,7 +4,9 @@ from responses import matchers
 
 from django.test import SimpleTestCase, Client, TestCase
 
-from datetime import datetime
+from datetime import datetime, timedelta
+
+from django.utils import timezone
 from unittest import mock
 
 
@@ -180,3 +182,93 @@ class LiveOceanDrifterForecastViewTests(TestCase):
 
         self.assertIsNone(created_forecast,
                           "Forecast should not have been created.")
+
+
+class UpstreamCheckTests(TestCase):
+    """
+    The stored forecast for today is replaced when upstream uploads a newer
+    one, which it does at a time of its own each day.
+    """
+
+    fixtures = ["one-forecast.json"]
+    times_file = "PS_times.json"
+    tracks_file = "PS_tracks.json"
+    upstream = "https://s3.kopah.uw.edu/liveocean-web/{}"
+
+    def setUp(self):
+        self.client = Client()
+        self.forecast = LiveOceanDrifterForecast.objects.first()
+        self.forecast.upstream_version = '"tracks-1" "times-1"'
+        self.forecast.save()
+        self.endpoint = "/api/forecast/drifters/{}-{}".format(
+            self.tracks_file, self.times_file)
+
+    def mock_upstream(self, tracks_tag, times_tag):
+        self.heads = [
+            responses.add(responses.HEAD, self.upstream.format(f),
+                          headers={"ETag": tag}, status=200)
+            for f, tag in ((self.tracks_file, tracks_tag),
+                           (self.times_file, times_tag))
+        ]
+        self.gets = [
+            responses.add(responses.GET, self.upstream.format(f),
+                          json=body, status=200)
+            for f, body in ((self.tracks_file, expected_tracks_response),
+                            (self.times_file, expected_times_response))
+        ]
+
+    def get_on_forecast_date(self, mocked_datetime):
+        mocked_datetime.now.return_value = datetime.combine(
+            self.forecast.date_of_query, datetime.now().time())
+        return self.client.get(self.endpoint)
+
+    @responses.activate
+    @mock.patch('world.views.datetime')
+    def test_does_not_ask_upstream_again_soon_after(self, mocked_datetime):
+        self.forecast.checked_at = timezone.now() - timedelta(minutes=2)
+        self.forecast.save()
+        self.mock_upstream('"tracks-2"', '"times-2"')
+
+        self.get_on_forecast_date(mocked_datetime)
+
+        self.assertEqual(
+            sum(r.call_count for r in self.heads + self.gets), 0)
+
+    @responses.activate
+    @mock.patch('world.views.datetime')
+    def test_keeps_the_stored_forecast_when_upstream_is_unchanged(self, mocked_datetime):
+        self.mock_upstream('"tracks-1"', '"times-1"')
+
+        result = self.get_on_forecast_date(mocked_datetime)
+
+        self.assertEqual(sum(r.call_count for r in self.heads), 2)
+        self.assertEqual(sum(r.call_count for r in self.gets), 0)
+        self.assertEqual(result.json()["times"], self.forecast.times)
+        self.forecast.refresh_from_db()
+        self.assertIsNotNone(self.forecast.checked_at)
+
+    @responses.activate
+    @mock.patch('world.views.datetime')
+    def test_downloads_a_newer_upload_on_the_same_day(self, mocked_datetime):
+        self.mock_upstream('"tracks-2"', '"times-2"')
+
+        result = self.get_on_forecast_date(mocked_datetime)
+
+        self.assertEqual(sum(r.call_count for r in self.gets), 2)
+        self.assertEqual(result.json()["times"], expected_times_response)
+        self.assertEqual(LiveOceanDrifterForecast.objects.filter(
+            date_of_query=self.forecast.date_of_query).count(), 1)
+        self.forecast.refresh_from_db()
+        self.assertEqual(self.forecast.upstream_version,
+                         '"tracks-2" "times-2"')
+
+    @responses.activate
+    @mock.patch('world.views.datetime')
+    def test_serves_the_stored_forecast_when_upstream_is_down(self, mocked_datetime):
+        responses.add(responses.HEAD, self.upstream.format(self.tracks_file),
+                      status=503)
+
+        result = self.get_on_forecast_date(mocked_datetime)
+
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["times"], self.forecast.times)
