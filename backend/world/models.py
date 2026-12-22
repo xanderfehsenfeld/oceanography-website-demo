@@ -44,8 +44,15 @@ class LiveOceanDrifterForecast(models.Model):
 
     times = models.JSONField("Times")
 
+    # The upstream files' ETags when they were downloaded, to tell when a
+    # newer forecast has been uploaded
+    upstream_version = models.CharField(
+        "Upstream version", max_length=200, blank=True, default="")
+    checked_at = models.DateTimeField(
+        "When upstream was last checked", null=True, blank=True)
+
     def toJSON(self):
-        return model_to_dict(self)
+        return model_to_dict(self, exclude=["upstream_version", "checked_at"])
 
 
 class Drifter(models.Model):
