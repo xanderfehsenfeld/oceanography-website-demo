@@ -14,6 +14,7 @@ import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
 import { fieldLayer, type FieldContour, type FieldNoValue } from "./field-layer"
 import type { LandPanel } from "./land/land-overlay"
 import RegionLabels, { type MapRegion } from "./region-labels"
+import { ExplorerWindMark, type MapWind } from "./wind-mark"
 
 export interface MapPin {
   id: number
@@ -63,6 +64,8 @@ export interface FieldMapProps {
   regionOutline?: [number, number][] | null
   /** Areas named on the map with a value each, the most important first */
   regions?: MapRegion[]
+  /** The wind, drawn at the mooring it is for */
+  wind?: MapWind | null
   onHover: (position: MapPosition | null) => void
   onClick: (position: MapPosition) => void
   /** Called with the visible area after every move. */
@@ -157,6 +160,7 @@ function FieldMap({
   heightClassName,
   surface = "sea-level",
   depth,
+  wind,
 }: FieldMapProps) {
   const onFloor = surface === "sea-floor"
   const field = grid
@@ -329,6 +333,7 @@ function FieldMap({
       ]}
       overlay={({ viewport }) => (
         <>
+          <ExplorerWindMark viewport={viewport} at={wind} />
           {regions && <RegionLabels regions={regions} viewport={viewport} />}
           {renderPins(viewport)}
           {readout && !drag && (

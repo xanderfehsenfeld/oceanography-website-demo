@@ -35,6 +35,7 @@ page.tsx (server)
 | `overlay` | ReactNode, or `({ viewport }) => ReactNode` for HTML positioned with a `WebMercatorViewport` |
 | `placeLabels` | Place names and their toggle button; default `true` |
 | `fixedBounds` | Locks the map flat to an area, as a figure in an article: no pan, zoom, tilt or buttons (`BasinsMap`). Hover and tap still work |
+| `zoomable` | With `fixedBounds`: zoom in up to 8 times and pan, flat, never past the whole view (`hold-view.ts`; the forecast movies). The plain wheel still scrolls the page; Ctrl/Cmd + wheel zooms |
 | `landPanels` | `LandPanel[]`: legend, switches, charts. Drawn on the land when the view (flat or tilted) has room, at their home otherwise (see "Land panels") |
 
 ### Zoom scale
@@ -67,7 +68,12 @@ The ocean explorers: `FieldMap` (`field-map.tsx`; heatwaves, surface, hypoxia, b
 - `placeLabelLayers()` returns one `TextLayer` for the water names and one for the land names (`place-labels-water`, `place-labels-land`), plus one per rank that is mid-fade (`place-labels-water-3`), which fades through the layer's `opacity`. `DeckMap` memoizes them on camera and theme, so playback on a still map costs nothing. SDF font, italic serif for water (`fontWeight: "italic 400"` — the text layer has no font-style prop), letter-spacing typed as hair spaces (`labelText`). `pickable: false`, `depthCompare: "always"`.
 - `DeckMap` loads the file after first render (`usePlaceLabels`), draws the labels by default and shows the "Place names" button; the reader's choice is kept in `sessionStorage` (`map:place-names`, same mechanism as the sea-floor button: `session-choice.ts`). Pass `placeLabels={false}` for maps where they clash — `FieldMap` does, because a colour field leaves no water tone to letter on.
 - Colours: `placeLabelColors(isDark)`; contrast against the water is about 3:1 by design (tested). Theme changes reach the glyphs through `updateTriggers.getColor`.
-- Camera links: `DeckMap` reads `?lat=&lng=&zoom=` (zoom in the site scale) for its initial view and flies there if the query changes while mounted (`linkedView`). Search results for places are such links (`scripts/search/sources.ts`). Pages that keep their own camera in the URL (`mapCamera("c")` in `lib/url-state.ts`: the hypoxia, cross-sections, currents and bloom explorers) drop `lat`/`lng`/`zoom` from the address once they have recorded theirs, so a reload returns to where the reader left the map and not to where the link pointed.
+- Camera links: `DeckMap` reads `?lat=&lng=&zoom=` (zoom in the site scale) for its initial view and flies there if the query changes while mounted (`linkedView`). Search results for places are such links (`scripts/search/sources.ts`). Pages that keep their own camera in the URL (`mapCamera("c")` in `lib/url-state.ts`: the forecast, hypoxia, cross-sections, currents and bloom explorers) drop `lat`/`lng`/`zoom` from the address once they have recorded theirs, so a reload returns to where the reader left the map and not to where the link pointed.
+- Links to the forecast page: its variable, depth, region, camera and pins are in the address (`forecast/url-state.ts`). Build such links with `formatSearch(FORECAST_URL_STATE, …)`, never by hand; the forecast movies' "View more" does (`components/forecast-movie/explorer-link.ts`).
+
+## Tide and wind on the forecast pages
+
+`useTideAndWind` (`ocean/_shared/`) gives the sea level and wind at the forecast's moorings (`moorings.json`), or null when the forecast was published without them: show neither then. Sea level goes on the time control (`TimelineStrip`'s `values`, or `SliderTide` above a slider) with `TideLine` to say it in words. Wind (`wind` on `FieldMap`, `DrifterMap` and `PathwaysMap`) is only for what is at the surface.
 
 ## Tile sets (`tiles/`)
 

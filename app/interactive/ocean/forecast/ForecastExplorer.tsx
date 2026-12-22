@@ -23,18 +23,26 @@ import {
   peekFrame,
   type ForecastManifest,
 } from "@/lib/ocean/forecast"
+import { mooringInView } from "@/lib/ocean/forecast-timeline"
 import { cellIndex, formatLatLng, type Cell } from "@/lib/ocean/grid"
 import { hold } from "@/lib/ocean/held"
 import { nights } from "@/lib/ocean/sun"
+import { FEET, signedFeet } from "@/lib/ocean/tide"
 import type { Box } from "@/lib/ocean/types"
+import { windAt, windText } from "@/lib/ocean/wind"
+import { useUrlState } from "@/lib/url-state"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
+import HoverStrip from "@/components/charts/hover-strip"
+import TideLine from "@/components/charts/tide-line"
 import TimeSeriesChart, {
   type ChartSeries,
 } from "@/components/charts/time-series-chart"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientFieldMap from "@/components/map/client-field-map"
+import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
+import { fillingCamera } from "@/components/map/deck/land/map-frame"
 
 import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, {
@@ -48,9 +56,14 @@ import { placeRegions } from "../_shared/regionPlaces"
 import TimeDock from "../_shared/TimeDock"
 import { useReducedMotion } from "../_shared/useReducedMotion"
 import { useStartCamera } from "../_shared/useStartCamera"
+import {
+  hourOf as hourOfSeries,
+  useTideAndWind,
+} from "../_shared/useTideAndWind"
 import { playRange } from "./auto-range"
 import { blurbsFor, seasonOf, summaryOf } from "./outlook-text"
 import OutlookPanel from "./OutlookPanel"
+import { FORECAST_URL_STATE } from "./url-state"
 import { useForecastClock, useForecastFrames } from "./useForecastPlayback"
 import { useOutlook, type OutlookTarget } from "./useOutlook"
 import {
@@ -76,18 +89,25 @@ const REGION_SETTINGS: Record<
     /** where sunrise and sunset are computed, for the night shading */
     sun: [number, number]
     area: string
+    /** the moorings (moorings.json) in it, for the tide and wind */
+    moorings: string[]
+    /** those that speak for a small area, for a view of only that */
+    localMoorings?: string[]
   }
 > = {
   full: {
     short: "Whole coast",
     sun: [47.6, -122.34],
     area: "pugetsound",
+    moorings: ["pugetsound", "westport", "willapa"],
+    localMoorings: ["southsound"],
   },
   wgh: {
     short: "Willapa & Grays",
     camera: [46.72, -123.98, 9.6],
     sun: [46.71, -123.97],
     area: "willapa",
+    moorings: ["wgh"],
   },
 }
 
@@ -143,13 +163,23 @@ export default function ForecastExplorer({
   const { resolvedTheme } = useTheme()
   const mapIsDark = resolvedTheme === "dark"
 
-  const { data: manifest, error: manifestError } = useSWR<ForecastManifest>(
+  // What is shown is in the address, so a link can ask for it
+  const {
+    values: url,
+    set,
+    record,
+    ready: urlRead,
+  } = useUrlState(FORECAST_URL_STATE)
+
+  const { data: latest, error: manifestError } = useSWR<ForecastManifest>(
     "forecast/latest",
     fetchLatestForecast,
     { revalidateOnFocus: false, refreshInterval: 30 * 60_000 }
   )
+  // Nothing is fetched for the defaults before the address has been read
+  const manifest = urlRead ? latest : undefined
 
-  const [regionId, setRegionId] = useState("full")
+  const regionId = url.region
   const region = manifest?.regions[regionId]
   const settings = REGION_SETTINGS[regionId] ?? REGION_SETTINGS.full
   const { data: grid } = useSWR(
@@ -162,7 +192,7 @@ export default function ForecastExplorer({
   const variables = FORECAST_VARIABLES.filter(
     (v) => !region || region.series[v.id]
   )
-  const [variableId, setVariableId] = useState("salt")
+  const variableId = url.variable
   const variable = variableById(
     variables.some((v) => v.id === variableId)
       ? variableId
@@ -179,7 +209,7 @@ export default function ForecastExplorer({
             : []
         )
     : ["surface"]
-  const [levelChoice, setLevelChoice] = useState("surface")
+  const levelChoice = url.level
   const level = levels.includes(levelChoice)
     ? levelChoice
     : (levels[0] ?? "surface")
@@ -320,7 +350,11 @@ export default function ForecastExplorer({
         shown.values[cellIndex(grid, cell)],
     [grid, shown]
   )
-  const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData)
+  const { pins, move, remove, hover, onHover, pinAt } = usePins(grid, hasData, {
+    isReady: urlRead && !!grid && !!shown,
+    pins: url.pins,
+    record,
+  })
 
   // ---------------------------------------------------------------- outlook
   // The water the words describe: what is on screen, or a pin (the newest
@@ -364,9 +398,11 @@ export default function ForecastExplorer({
 
   // Changing region starts the pins again: they belong to a grid
   const changeRegion = (id: string) => {
-    if (!id || id === regionId) return
+    const next = FORECAST_URL_STATE.region.parse(id)
+    if (!next || next === regionId) return
     for (const p of pins) remove(p.id)
-    setRegionId(id)
+    // Each region's map opens where that region is
+    set({ region: next, camera: null, pins: [] })
   }
 
   const hoverValue = hover?.cell ? valueAtCell(hover.cell) : null
@@ -403,6 +439,25 @@ export default function ForecastExplorer({
     setPlaying(false)
     setHourClamped(Math.round(shownHour) + delta)
   }
+
+  // -------------------------------------------------------- tide and wind
+  // At the region's mooring nearest the middle of the map. The sea level is
+  // the whole water's; the wind says nothing of the water under the surface
+  const tideAndWind = useTideAndWind(manifest ? start : null)
+  const mooringsOf = (ids: string[] = []) =>
+    ids.flatMap((id) => tideAndWind?.moorings[id] ?? [])
+  const mooring = mooringInView(
+    mooringsOf(settings.moorings),
+    mooringsOf(settings.localMoorings),
+    viewBox
+  )
+  const showWind = level === "surface"
+  const seaLevel = useMemo(() => mooring?.zeta.map((z) => z * FEET), [mooring])
+  const tideHour = tideAndWind ? hourOfSeries(tideAndWind, shownTime) : 0
+  const mapWind =
+    mooring && showWind
+      ? { mooring, wind: windAt(mooring.wind, tideHour) }
+      : null
 
   // ---------------------------------------------------------------- pins
   // Read from the frames in memory; filled in as they arrive (`loaded`)
@@ -522,7 +577,7 @@ export default function ForecastExplorer({
           className="grid w-full min-w-0 grid-flow-row grid-cols-3 @[15rem]:grid-cols-4"
           aria-label="Variable"
           value={variable.id}
-          onValueChange={(v) => v && setVariableId(v)}
+          onValueChange={(v) => v && set({ variable: v })}
         >
           {variables.map((v) => (
             <ToggleGroupItem
@@ -544,7 +599,9 @@ export default function ForecastExplorer({
             className="flex w-full min-w-0 flex-wrap"
             aria-label="Depth"
             value={level}
-            onValueChange={(l) => l && setLevelChoice(l)}
+            onValueChange={(l) =>
+              l && set({ level: FORECAST_URL_STATE.level.parse(l) })
+            }
           >
             {levels.map((l) => (
               <ToggleGroupItem
@@ -597,24 +654,45 @@ export default function ForecastExplorer({
       onStep={(d) => step(d)}
       unit="hour"
     >
-      <TimelineStrip
-        times={times.length > 1 ? times : [0, 1]}
-        selectedIndex={Math.round(shownHour)}
-        onSelectIndex={(i) => {
-          setPlaying(false)
-          setHourClamped(i)
+      {mooring && (
+        <TideLine mooring={mooring} hour={tideHour} withWind={showWind} />
+      )}
+      <HoverStrip
+        range={[0, times.length - 1]}
+        describe={(i) => {
+          const z = seaLevel?.[i]
+          const w = mooring && showWind ? windAt(mooring.wind, i) : null
+          return (
+            <>
+              <strong className="block">{longFormat.format(times[i])}</strong>
+              {z !== undefined && z === z && (
+                <span className="block">Sea level {signedFeet(z)}</span>
+              )}
+              {w && <span className="block">Wind {windText(w)}</span>}
+            </>
+          )
         }}
-        marker={
-          nowHour >= 0 && nowHour <= lastHour
-            ? { time: now, label: "Now" }
-            : undefined
-        }
-        bands={nightBands}
-        ticks={ticks}
-        label="Hour of the forecast"
-        formatValue={String}
-        formatTime={(t) => longFormat.format(t)}
-      />
+      >
+        <TimelineStrip
+          times={times.length > 1 ? times : [0, 1]}
+          values={seaLevel}
+          selectedIndex={Math.round(shownHour)}
+          onSelectIndex={(i) => {
+            setPlaying(false)
+            setHourClamped(i)
+          }}
+          marker={
+            nowHour >= 0 && nowHour <= lastHour
+              ? { time: now, label: "Now" }
+              : undefined
+          }
+          bands={nightBands}
+          ticks={ticks}
+          label="Hour of the forecast"
+          formatValue={(v) => `sea level ${signedFeet(v)}`}
+          formatTime={(t) => longFormat.format(t)}
+        />
+      </HoverStrip>
     </TimeDock>
   )
 
@@ -651,8 +729,7 @@ export default function ForecastExplorer({
     const [v, l = "surface"] = id.split("-")
     if (!variables.some((x) => x.id === v)) return null
     return () => {
-      setVariableId(v)
-      setLevelChoice(l)
+      set({ variable: v, level: FORECAST_URL_STATE.level.parse(l) })
     }
   }
   const outlookPanel = manifest?.daily && (
@@ -694,8 +771,13 @@ export default function ForecastExplorer({
     </section>
   )
 
-  const opening = useStartCamera(true, null, NARROW_CAMERA)!
-  const camera = settings.camera ?? opening.initial
+  const camera = useStartCamera(
+    urlRead,
+    url.camera,
+    settings.camera ?? NARROW_CAMERA,
+    () => settings.camera ?? fillingCamera(),
+    regionId
+  )
 
   const regionValue = (id: string) => {
     const values = series?.regions[id]
@@ -752,54 +834,60 @@ export default function ForecastExplorer({
               again later.
             </DataNotice>
           )}
-          <ClientFieldMap
-            // A region is its own map, opening where that region is
-            key={regionId}
-            initialLat={camera[0]}
-            initialLong={camera[1]}
-            zoom={camera[2]}
-            heightClassName={EXPLORER_MAP_HEIGHT}
-            grid={grid}
-            values={hold(shown?.values)}
-            valuesNext={hold(shown?.valuesNext)}
-            blend={blend}
-            scale={scale}
-            pins={toMapPins(pins, mapIsDark)}
-            onMovePin={move}
-            regionBox={null}
-            onHover={onHover}
-            onClick={pinAt}
-            onViewChange={(view) => {
-              followView(view)
-            }}
-            regions={placeRegions(grid?.regions, regionValue)}
-            legend={legend}
-            landPanels={landPanels}
-            readout={
-              hover && hoverKnown
-                ? {
-                    lat: hover.lat,
-                    lng: hover.lng,
-                    content: (
-                      <>
-                        <strong>{formatValue(variable, hoverValue)}</strong>
-                        <br />
-                        {dayHourFormat.format(shownTime)}
-                        <br />
-                        <span className="opacity-75">
-                          {formatLatLng(hover.lat, hover.lng)}
-                        </span>
-                      </>
-                    ),
-                  }
-                : null
-            }
-            controls={controls}
-            // A depth below the surface, like the bottom, is drawn on the
-            // sea floor, and only where the floor is deeper than it
-            surface={level === "surface" ? "sea-level" : "sea-floor"}
-            depth={Number(level) || undefined}
-          />
+          {camera ? (
+            <ClientFieldMap
+              // A region is its own map, opening where that region is
+              key={regionId}
+              initialLat={camera.initial[0]}
+              initialLong={camera.initial[1]}
+              zoom={camera.initial[2]}
+              heightClassName={EXPLORER_MAP_HEIGHT}
+              grid={grid}
+              values={hold(shown?.values)}
+              valuesNext={hold(shown?.valuesNext)}
+              blend={blend}
+              scale={scale}
+              pins={toMapPins(pins, mapIsDark)}
+              onMovePin={move}
+              regionBox={null}
+              onHover={onHover}
+              onClick={pinAt}
+              onViewChange={(view) => {
+                followView(view)
+              }}
+              onCameraChange={(at) => record({ camera: camera.toLink(at) })}
+              wind={mapWind}
+              regions={placeRegions(grid?.regions, regionValue)}
+              legend={legend}
+              landPanels={landPanels}
+              readout={
+                hover && hoverKnown
+                  ? {
+                      lat: hover.lat,
+                      lng: hover.lng,
+                      content: (
+                        <>
+                          <strong>{formatValue(variable, hoverValue)}</strong>
+                          <br />
+                          {dayHourFormat.format(shownTime)}
+                          <br />
+                          <span className="opacity-75">
+                            {formatLatLng(hover.lat, hover.lng)}
+                          </span>
+                        </>
+                      ),
+                    }
+                  : null
+              }
+              controls={controls}
+              // A depth below the surface, like the bottom, is drawn on the
+              // sea floor, and only where the floor is deeper than it
+              surface={level === "surface" ? "sea-level" : "sea-floor"}
+              depth={Number(level) || undefined}
+            />
+          ) : (
+            <ClientMapViewLoadingSkeleton />
+          )}
         </>
       }
     >

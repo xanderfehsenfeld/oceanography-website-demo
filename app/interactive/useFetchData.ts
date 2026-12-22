@@ -6,6 +6,8 @@ import { EMPTY_TRACKS, fetchData } from "./fetchData"
 export const fetchDataKey = (tracksFilename: string, timesFilename: string) =>
   [`fetchData`, tracksFilename, timesFilename] as const
 
+const NO_MOMENTS: number[] = []
+
 /** A drifter forecast, interpolated for playback */
 export const useFetchData = (
   tracksFilename: string,
@@ -19,6 +21,7 @@ export const useFetchData = (
   return {
     tracks: data?.tracks ?? EMPTY_TRACKS,
     times: data?.times ?? [],
+    moments: data?.moments ?? NO_MOMENTS,
     isLoading,
   }
 }

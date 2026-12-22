@@ -188,6 +188,48 @@ gcloud run jobs execute ocean-forecast --region us-west1 --project oceanography-
 To try the page with a forecast on your machine, run the step locally and
 start the site with `NEXT_PUBLIC_OCEAN_DATA_BASE=/data/ocean`.
 
+### The forecast movies' moorings
+
+The docs pages under `/docs/forecastmovies` and `/docs/highresolutionsubmodels`
+remake LiveOcean's forecast movies (`daymovie/` in parkermac/LO) as
+interactive figures (`components/forecast-movie/`), drawn from the frames
+above. Each movie marks a "mooring" on its map and shows the sea level and
+the wind there. `moorings.py` writes them, after the frames, into
+`forecast/<YYYY-MM-DD>/moorings.json`:
+
+- **Sea level**, hourly, from `surface.nc` at the water cell nearest each
+  mooring.
+- **Wind.** The movies' wind is the model's forcing (the UW WRF forecast),
+  which LiveOcean does not publish (its bucket answers 403), so this is the
+  National Weather Service's: its gridded forecast at the mooring
+  (`api.weather.gov/gridpoints`), and for the forecast's first hours, already
+  past when the NWS forecast is fetched, the wind measured at a nearby
+  station (a buoy, a NOAA tide station or an airport; each hour says which).
+  Gaps of up to 2 hours are filled linearly.
+
+The forecast step writes the file when it writes a forecast, or when the
+forecast is there without one; the NWS being down fails only this file.
+Write it again by hand with
+
+```bash
+uv run --group pipeline python -m oceanpipe.moorings --date 2026-12-22
+```
+
+Other parts of the movies come from elsewhere or are left out:
+
+- **Drifters** (the surface currents movies): LiveOcean's own forecast
+  drifters, `PS_tracks.json` and `wgh0_tracks.json` in its web bucket (the
+  same as the Drifters pages); the currents themselves are not published.
+  The Willapa drifters are posted later in the day than the forecast, so the
+  movie follows whichever forecast they are from.
+- **The South Sound movies** are drawn from the main grid: LiveOcean's
+  150 m South Sound model is not published.
+- **The bloom bulletin movie's drifters** (released off the Juan de Fuca
+  Eddy and Heceta Bank) are not published, and the site's grid stops at
+  44.2°N, so its close-ups show the salinity there, north of 44.2°N.
+- **The 200 m depth contour** is drawn in the browser from the hypoxia
+  step's sea-floor depth (`hypoxia/depth.bin.gz`).
+
 ## The forecast outlook
 
 The Ocean Forecast page has a card, "Is this unusual?", that says whether
@@ -497,7 +539,7 @@ network.
 | `bloom/` | Day of the year the spring bloom starts in each cell, one map per year 2013-2024 (`start/`), each cell's median over the years, the same detection on 8 × 8-cell block averages with its thresholds (`blocks/`), and `regions.json`: median, quartiles and trend per region, for the Spring Bloom Timing page |
 | `currents/` | Monthly mean surface currents, eastward and northward, at every grid cell: 132 months (one file per year) and the 12 climatological months, for the Surface Currents page |
 | `outlook/` | The forecast outlook's record (see "The forecast outlook"): daily surface means of temperature, salinity, oxygen and phytoplankton over 32 × 32-cell blocks, every second day of 2013-2024, block-major and delta-encoded like `surface/series/`, and `manifest.json` with each block's water cells, which variables can be compared and where not |
-| `forecast/` | The newest three-day forecasts (see "The daily forecast"): `latest.json`, and per forecast `manifest.json`, each region's `grid.json` and full-resolution frames of 8 variables at up to 5 levels, hourly or every 4 hours, with area averages and sea level at two tide gauges in the manifest, and each day's mean field of the outlook's variables (`day<n>.bin.gz`), for the Ocean Forecast page |
+| `forecast/` | The newest three-day forecasts (see "The daily forecast"): `latest.json`, and per forecast `manifest.json`, each region's `grid.json` and full-resolution frames of 8 variables at up to 5 levels, hourly or every 4 hours, with area averages and sea level at two tide gauges in the manifest, each day's mean field of the outlook's variables (`day<n>.bin.gz`), for the Ocean Forecast page, and sea level and wind at the forecast movies' moorings (`moorings.json`) |
 | `sections/` | Temperature, salinity, oxygen (mg/L) and along-line velocity in all 30 layers at stations ~1 km apart along three lines (Juan de Fuca to South Sound, Hood Canal, the shelf at 46.5°N): 132 months and 12 climatological months per file, with each station's layer depths and sea-floor depth, for the Cross-sections page |
 
 ## Format

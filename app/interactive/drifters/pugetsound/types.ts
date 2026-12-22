@@ -7,7 +7,10 @@ export interface TimesData {
 }
 
 export interface IMapDataProps {
+  /** Pacific time at each frame, to read */
   times: string[]
+  /** The same, UTC ms */
+  moments: number[]
   tracks: TrackBuffer
 }
 

@@ -25,6 +25,9 @@ grid's full resolution, quantized to a byte like the hindcast (common.py):
   forecast/<YYYY-MM-DD>/full/<var>/<level>/day<n>.bin.gz
                                 each forecast day's mean, for the outlook
                                 (outlook.py, DAILY below)
+  forecast/<YYYY-MM-DD>/moorings.json
+                                sea level and wind at the forecast movies'
+                                moorings (moorings.py)
   forecast/latest.json          which forecast is newest (written last)
 
 Forecasts older than --keep days are deleted. A forecast whose manifest
@@ -423,6 +426,15 @@ def main() -> None:
         print(f"forecast {date} is already there")
     else:
         build(date, region_ids, args.vars.split(","), args.workers, args.out, args.steps)
+    # Sea level and wind at the movies' moorings (moorings.py). Not needed
+    # for the rest, so a weather service that is down fails only this.
+    if args.force or not (args.out / date.isoformat() / "moorings.json").exists():
+        from . import moorings
+
+        try:
+            moorings.build(date, moorings.start_of(args.out, date), args.out)
+        except Exception as e:  # noqa: BLE001
+            print(f"no moorings for {date}: {e}", flush=True)
     # Point at it only if it is complete and newer than what is there
     latest = args.out / "latest.json"
     current = None

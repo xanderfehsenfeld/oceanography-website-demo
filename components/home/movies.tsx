@@ -15,7 +15,7 @@ export function Movies() {
           <SectionHeading id={`home-${id}`} icon={icon} title={title}>
             {/* The pictures are kept with the site; the pages play today's */}
             {i === 0 &&
-              "The pictures here are from an earlier forecast; each page plays the latest one."}
+              "The pictures here are from an earlier forecast; each page plays the latest one, as a map you can point at and scrub through."}
           </SectionHeading>
           <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-7">
             {links.map(({ href, title, media, icon: Icon }) => (

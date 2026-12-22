@@ -22,6 +22,11 @@ vi.mock(import("@/components/map/basins-figure"), () => ({
   default: vi.fn().mockReturnValue(null),
 }))
 
+// A WebGL map, like the figure above
+vi.mock(import("@/components/forecast-movie/ForecastMovie"), () => ({
+  default: vi.fn().mockReturnValue(null),
+}))
+
 describe("markdown documents", async () => {
   beforeEach(() => {
     // Clear mocks between tests to prevent state leakage
