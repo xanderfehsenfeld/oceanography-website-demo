@@ -86,6 +86,14 @@ else:
     ALLOWED_HOSTS = ["localhost", "127.0.0.1", "0.0.0.0"]
 # [END cloudrun_django_csrf]
 
+# The assistant (world/ask/). Off without a key.
+GEMINI_API_KEY = env("GEMINI_API_KEY", default="")
+# In order: the next is asked when one is busy or out of free requests
+GEMINI_MODELS = env.list("GEMINI_MODELS", default=[
+    "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"])
+# Questions a day, over all visitors
+ASK_DAILY_LIMIT = env.int("ASK_DAILY_LIMIT", default=100)
+
 # Application definition
 
 INSTALLED_APPS = [
@@ -95,10 +103,9 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    "django.contrib.postgres",
     "django.contrib.gis",
-    'after_response',
     "world",
-
 ]
 
 MIDDLEWARE = [

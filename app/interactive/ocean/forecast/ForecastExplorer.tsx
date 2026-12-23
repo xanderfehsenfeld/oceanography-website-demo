@@ -26,6 +26,7 @@ import {
 import { mooringInView } from "@/lib/ocean/forecast-timeline"
 import { cellIndex, formatLatLng, type Cell } from "@/lib/ocean/grid"
 import { hold } from "@/lib/ocean/held"
+import { cellsIn, checkCells, type CheckResult } from "@/lib/ocean/model-check"
 import { nights } from "@/lib/ocean/sun"
 import { FEET, signedFeet } from "@/lib/ocean/tide"
 import type { Box } from "@/lib/ocean/types"
@@ -43,6 +44,7 @@ import ClientFieldMap from "@/components/map/client-field-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 import { fillingCamera } from "@/components/map/deck/land/map-frame"
+import { useModelCheck } from "@/components/map/model-check"
 
 import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, {
@@ -50,6 +52,7 @@ import ExplorerLayout, {
   type PageAbout,
 } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
+import { checkSpec } from "../_shared/modelCheck"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins"
 import { placeRegions } from "../_shared/regionPlaces"
@@ -61,6 +64,12 @@ import {
   useTideAndWind,
 } from "../_shared/useTideAndWind"
 import { playRange } from "./auto-range"
+import {
+  changeOfNote,
+  tideSentence,
+  trustSentence,
+  windSentence,
+} from "./briefing"
 import { blurbsFor, seasonOf, summaryOf } from "./outlook-text"
 import OutlookPanel from "./OutlookPanel"
 import { FORECAST_URL_STATE } from "./url-state"
@@ -732,8 +741,44 @@ export default function ForecastExplorer({
       set({ variable: v, level: FORECAST_URL_STATE.level.parse(l) })
     }
   }
+  // --------------------------------------------------------------- briefing
+  // The days to come in words, from now or the start of an old forecast
+  const measured = useModelCheck(true)
+  const from = nowHour >= 0 && nowHour <= lastHour ? now : start
+  const seasonMonth = new Date(from).getUTCMonth() + 1
+  const trust =
+    measured && viewBox
+      ? (["temp", "salt", "oxygen", "NO3"] as const).map(
+          (field): [typeof field, CheckResult | null] => [
+            field,
+            checkCells(measured, cellsIn(measured, viewBox), {
+              field,
+              band: "surface",
+              month: seasonMonth,
+            }),
+          ]
+        )
+      : []
+  const briefing = [
+    mooring?.wind &&
+      tideAndWind &&
+      windSentence(
+        mooring.label,
+        { start: tideAndWind.start, u: mooring.wind.u, v: mooring.wind.v },
+        from
+      ),
+    mooring &&
+      tideAndWind &&
+      tideSentence(mooring.zeta, tideAndWind.start, from),
+    summary,
+    outlook &&
+      blurbContext &&
+      changeOfNote(outlook, focusDay, blurbContext.dayName),
+    trustSentence(trust),
+  ].filter((s): s is string => !!s)
   const outlookPanel = manifest?.daily && (
     <OutlookPanel
+      briefing={briefing}
       summary={summary}
       blurbs={blurbs}
       selected={selectedBlurb?.id ?? null}
@@ -808,7 +853,7 @@ export default function ForecastExplorer({
       ? [
           {
             id: "outlook",
-            title: "Is this unusual?",
+            title: "Forecast in words",
             // what the page is for: on the map, like the legend
             priority: 1,
             content: outlookPanel,
@@ -859,6 +904,12 @@ export default function ForecastExplorer({
               wind={mapWind}
               regions={placeRegions(grid?.regions, regionValue)}
               legend={legend}
+              check={checkSpec({
+                variable: variable.id,
+                level,
+                month: new Date(shownTime).getUTCMonth() + 1,
+                isForecast: true,
+              })}
               landPanels={landPanels}
               readout={
                 hover && hoverKnown

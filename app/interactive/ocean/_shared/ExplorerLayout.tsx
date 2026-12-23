@@ -21,6 +21,8 @@ export interface PageAbout {
   title: string
   /** Two or three sentences: the About card on the map */
   summary: ReactNode
+  /** How far to trust what is shown, small, under the summary */
+  check?: ReactNode
 }
 
 /**
@@ -48,7 +50,7 @@ function MapFrame({
 }) {
   const isWide = useWideWindow()
   const [isOpen, setIsOpen] = useState(false)
-  const { title, summary } = about
+  const { title, summary, check } = about
   const frame = {
     panels: [
       {
@@ -62,6 +64,14 @@ function MapFrame({
           <div data-testid="about-card">
             <p className="mb-1 font-semibold">{title}</p>
             <p className="leading-snug">{summary}</p>
+            {check && (
+              <p
+                className="mt-1 text-[11px] leading-snug opacity-75"
+                data-testid="model-check"
+              >
+                {check}
+              </p>
+            )}
             <button
               type="button"
               className="mt-1 cursor-pointer font-medium underline underline-offset-2"
