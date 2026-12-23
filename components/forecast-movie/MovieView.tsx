@@ -41,6 +41,7 @@ import {
   nearestDataCell,
 } from "@/lib/ocean/grid"
 import { hold } from "@/lib/ocean/held"
+import { cellsIn } from "@/lib/ocean/model-check"
 import { nights } from "@/lib/ocean/sun"
 import { FEET, signedFeet, tideTrend } from "@/lib/ocean/tide"
 import { KNOTS, windAt, windText } from "@/lib/ocean/wind"
@@ -49,6 +50,11 @@ import HoverStrip from "@/components/charts/hover-strip"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import type { MapPosition } from "@/components/map/deck/field-map"
 import { MapPanel } from "@/components/map/map-panel"
+import { ModelCheckNote, useModelCheck } from "@/components/map/model-check"
+import {
+  checkSpec,
+  DRIFT_CHECK,
+} from "@/app/interactive/ocean/_shared/modelCheck"
 import PanelButton from "@/app/interactive/ocean/_shared/PanelButton"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 import { playRange } from "@/app/interactive/ocean/forecast/auto-range"
@@ -324,6 +330,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
   const time = start + hour * HOUR_MS
 
   const isField = spec.variable !== "speed"
+  const measured = useModelCheck(isField)
   const variable = isField ? variableById(spec.variable) : null
   const refs = useMemo(
     () =>
@@ -932,6 +939,27 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
     </MovieWindow>
   )
 
+  // The model against measurements in the movie's water
+  const checked = checkSpec({
+    variable: spec.variable,
+    level: spec.level,
+    month: new Date(time).getUTCMonth() + 1,
+    isForecast: true,
+  })
+  const modelCheck = (
+    <ModelCheckNote
+      check={measured}
+      cells={
+        measured
+          ? spec.bounds
+            ? cellsIn(measured, spec.bounds)
+            : measured.cells
+          : null
+      }
+      spec={isField ? checked : { question: null, note: DRIFT_CHECK }}
+    />
+  )
+
   const caption = (
     <figcaption className="text-xs leading-relaxed text-muted-foreground">
       {latest
@@ -985,6 +1013,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
                 {pointWindow}
               </>
             )}
+            {!insets.length && modelCheck}
             {!insets.length && caption}
           </div>
         </div>
@@ -1004,6 +1033,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
           {pointWindow}
         </div>
       )}
+      {(insets.length > 0 || !side) && modelCheck}
       {(insets.length > 0 || !side) && caption}
     </figure>
   )

@@ -14,6 +14,7 @@ import { MapPanel } from "@/components/map/map-panel"
 import ExplorerLayout, {
   type PageAbout,
 } from "@/app/interactive/ocean/_shared/ExplorerLayout"
+import { DRIFT_CHECK } from "@/app/interactive/ocean/_shared/modelCheck"
 
 import { useFetchData } from "../../useFetchData"
 import { IDataFileNames } from "../pugetsound/types"
@@ -175,7 +176,7 @@ export default function DrifterPathways({
 
   return (
     <ExplorerLayout
-      about={about}
+      about={{ ...about, check: DRIFT_CHECK }}
       map={
         <PathwaysMap
           tracks={tracks}
