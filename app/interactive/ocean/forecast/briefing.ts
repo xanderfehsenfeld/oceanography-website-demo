@@ -30,11 +30,19 @@ const clockHour = new Intl.DateTimeFormat("en-US", {
   hour: "numeric",
   hourCycle: "h23",
 })
-const clock = new Intl.DateTimeFormat("en-US", {
+const shortDay = new Intl.DateTimeFormat("en-US", {
   timeZone: PACIFIC,
   weekday: "short",
+})
+const hourOfDay = new Intl.DateTimeFormat("en-US", {
+  timeZone: PACIFIC,
   hour: "numeric",
 })
+/** "Tue, 5 PM". Browsers disagree on the comma when asked for both at once */
+const clock = {
+  format: (time: number) =>
+    `${shortDay.format(time)}, ${hourOfDay.format(time)}`,
+}
 
 /** "early Wednesday" (0-6), "Wednesday morning" (6-12), "… afternoon", "… evening" (18-24) */
 export function partOfDay(time: number): string {
