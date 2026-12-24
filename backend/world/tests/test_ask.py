@@ -259,6 +259,16 @@ class SceneTests(SimpleTestCase):
         for wrong in ("gold; Elliott Bay", "temp; Atlantis", "temp@7; Elliott Bay", "temp"):
             self.assertIsNone(scenes.scene_of(wrong), wrong)
 
+    def test_the_longest_drifter_is_shown_over_its_whole_forecast(self, *_):
+        begin = datetime(2026, 12, 24, tzinfo=UTC)
+        with patch("world.ask.scenes.tools.drifter_hours",
+                   return_value=(begin, begin + timedelta(hours=72))):
+            scene = scenes.scene_of("longest; Elliott Bay; 2026-12-23T12:00 to 2026-12-23T18:00")
+        self.assertEqual(scene["from"], "2026-12-24T00:00:00+00:00")
+        self.assertEqual(scene["to"], "2026-12-27T00:00:00+00:00")
+        with patch("world.ask.scenes.tools.drifter_hours", side_effect=tools.ToolError("none")):
+            self.assertIsNone(scenes.scene_of("longest; Elliott Bay"))
+
     def test_rivers_are_named_only_where_fresh_water_is_the_subject(self, *_):
         self.assertIn("rivers", scenes.scene_of("salt; Elliott Bay"))
         self.assertIn("rivers", scenes.scene_of("place; Elliott Bay"))

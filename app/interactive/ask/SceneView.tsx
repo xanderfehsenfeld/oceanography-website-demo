@@ -53,6 +53,7 @@ export function titleOf(scene: Scene): string {
   if (scene.layer === "plumes") return "River plume: surface salinity"
   if (scene.layer === "drifters") return "Where the water goes"
   if (scene.layer === "arriving") return "Where the water comes from"
+  if (scene.layer === "longest") return "The longest drifter path"
   if (scene.layer === "samples") return "Real samples, 2013-2023"
   if (scene.layer === "place") return scene.water
   const level = scene.level ?? "surface"
@@ -348,9 +349,10 @@ const hourOfDay = new Intl.DateTimeFormat("en-US", {
   hourCycle: "h23",
 })
 
-/** Every sixth hour of the day, or the third when that is too few */
+/** Every third, sixth or twelfth hour of the day: about four to six */
 function ticksOf(from: number, to: number) {
-  const every = to - from > 12 * HOUR_MS ? 6 : 3
+  const hours = (to - from) / HOUR_MS
+  const every = hours > 36 ? 12 : hours > 12 ? 6 : 3
   const ticks = []
   for (
     let time = Math.ceil(from / HOUR_MS) * HOUR_MS;

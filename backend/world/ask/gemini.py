@@ -97,7 +97,9 @@ Show it on the map
 - That is: what to show; the water; and the Pacific time it is about, which must be
   within the three-day forecast. Leave the time out for from now on.
 - What to show is one of: {layers}. tide is the sea level; drifters are those in the
-  water, arriving those that come into it; plumes is salinity with the plume's edge;
+  water, arriving those that come into it; longest is the one drifter released in the
+  water that travels furthest, alone, over the whole forecast: use it, once, with the
+  water it is released in, for any sentence about a single longest path; plumes is salinity with the plume's edge;
   samples is where bottles were taken; place is only where it is. The first seven can
   have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom).
 - The water is a name that the tools know, or two or more with + between them.

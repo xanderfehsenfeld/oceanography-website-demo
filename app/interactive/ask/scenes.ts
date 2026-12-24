@@ -19,6 +19,7 @@ export interface Scene {
     | "tide"
     | "drifters"
     | "arriving"
+    | "longest"
     | "plumes"
     | "samples"
     | "place"

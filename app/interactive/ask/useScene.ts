@@ -42,8 +42,10 @@ import {
 import type { OceanWaters } from "./waters"
 
 const HOUR_MS = 3_600_000
-/** However long a scene's hours are, they play in about this long */
+/** However long a scene's hours are, they play in about this long… */
 const PLAY_MS = 9000
+/** …but no more hours a second than this, or a tide is a flicker */
+const MAX_HOURS_PER_S = 5
 /** How long the end is held before it starts again */
 const HOLD_MS = 1500
 /** A long gap between animation frames (a hidden tab) must not skip hours */
@@ -69,7 +71,7 @@ export const fieldOf = ({ layer, level = "surface" }: Scene) =>
     ? { variable: "zeta", level: "surface" }
     : layer === "plumes"
       ? { variable: "salt", level: "surface" }
-      : ["drifters", "arriving", "samples", "place"].includes(layer)
+      : ["drifters", "arriving", "longest", "samples", "place"].includes(layer)
         ? null
         : { variable: layer, level }
 
@@ -79,7 +81,8 @@ export const drifterSetAt = ({ lat, lng }: Circle): DrifterSetId =>
 
 /**
  * The drifters that are in some waters at a time or, `arriving`, that come
- * into them later, and their way from then on.
+ * into them later, and their way from then on. For `longest` only the one of
+ * those in them that goes furthest.
  */
 export function driftsOf(
   set: DrifterSet,
@@ -118,8 +121,17 @@ export function driftsOf(
         : startsIn
     if (isWanted) drifts.push({ path, hours })
   })
-  return drifts
+  if (layer !== "longest" || !drifts.length) return drifts
+  return [drifts.reduce((a, b) => (lengthOf(b) > lengthOf(a) ? b : a))]
 }
+
+/** How far a drifter goes, in degrees of latitude */
+const lengthOf = ({ path }: Drift) =>
+  path.reduce((sum, [lng, lat], i) => {
+    const [before, from] = path[Math.max(0, i - 1)]
+    const across = (lng - before) * Math.cos((lat * Math.PI) / 180)
+    return sum + Math.hypot(across, lat - from)
+  }, 0)
 
 /** Where a drifter is at an hour of its scene */
 export function placeAt({ path, hours }: Drift, hour: number) {
@@ -134,7 +146,8 @@ export function placeAt({ path, hours }: Drift, hour: number) {
 export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   const reducedMotion = useReducedMotion()
   const field = scene && fieldOf(scene)
-  const isDrift = scene?.layer === "drifters" || scene?.layer === "arriving"
+  const isDrift =
+    scene !== null && ["drifters", "arriving", "longest"].includes(scene.layer)
 
   const waterBounds = useMemo(
     () => (scene && waters ? boundsOf(waters, scene.waters) : null),
@@ -241,7 +254,12 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
           held = 0
           return { ...clock, hour: 0 }
         }
-        const hour = Math.min(span, clock.hour + (elapsed / PLAY_MS) * span)
+        const hour = Math.min(
+          span,
+          clock.hour +
+            (elapsed / 1000) *
+              Math.min(MAX_HOURS_PER_S, span / (PLAY_MS / 1000))
+        )
         return ready.current(hour) ? { ...clock, hour } : clock
       })
       raf = requestAnimationFrame(tick)
@@ -256,7 +274,12 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     // The drifters' whole way, once it is known
     if (isDrift && !drifts && !error) return null
     if (!drifts?.length) return circleRound(waterBounds)
-    const all = { ...waterBounds }
+    // One path is looked at by itself, not in all of the water it starts in
+    const [[west0, south0]] = drifts[0].path
+    const all =
+      scene?.layer === "longest"
+        ? { west: west0, east: west0, south: south0, north: south0 }
+        : { ...waterBounds }
     const points = drifts.flatMap(({ path }) => path)
     const inner = (values: number[]) => {
       values.sort((a, b) => a - b)
@@ -271,7 +294,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     grow(all, west, south)
     grow(all, east, north)
     return circleRound(all)
-  }, [waterBounds, isDrift, drifts, error])
+  }, [waterBounds, isDrift, drifts, error, scene])
 
   const pair = field ? frames.at(offset + clock.hour) : null
   const encoding = field && manifest.data?.variables[field.variable].encoding

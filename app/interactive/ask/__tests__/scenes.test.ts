@@ -148,6 +148,28 @@ describe("drifters", () => {
     expect(placeAt(drifts[0], 0)[0]).toBeCloseTo(-121.5)
   })
 
+  test("the longest is the one that travels furthest, not the first", () => {
+    const two = {
+      ...set,
+      lon: [
+        [-122, -122.1, -122.2, -122.3],
+        [-122, -121, -122, -121],
+      ],
+      lat: [
+        [47, 47, 47, 47],
+        [47, 47, 47, 47],
+      ],
+    } as unknown as DrifterSet
+    const drifts = driftsOf(
+      two,
+      { layer: "longest", waters: [] },
+      waters,
+      0,
+      3 * HOUR
+    )
+    expect(drifts.map(({ path }) => path[1][0])).toEqual([-121])
+  })
+
   test("are those of the coast for Willapa Bay, else Puget Sound's", () => {
     expect(drifterSetAt({ lat: 46.6, lng: -124, km: 20 })).toBe("wgh0")
     expect(drifterSetAt({ lat: 47.6, lng: -122.4, km: 5 })).toBe("PS")

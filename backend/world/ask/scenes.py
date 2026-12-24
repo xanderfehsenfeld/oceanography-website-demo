@@ -22,13 +22,14 @@ from .waters import UnknownWater, find_water, numbers_of
 FIELDS = ["temp", "salt", "oxygen", "phytoplankton", "NO3", "PH", "ARAG"]
 LEVELS = ["surface", "10", "30", "100", "bottom"]
 # What else can be shown: the sea level, drifters that are in a water or that
-# come into it, fresh plumes, where samples were taken, or only where it is
-OTHERS = ["tide", "drifters", "arriving", "plumes", "samples", "place"]
+# come into it, the one released in it that goes furthest, fresh plumes, where samples were taken, or only where it is
+OTHERS = ["tide", "drifters", "arriving", "longest", "plumes", "samples", "place"]
 MAX_WATERS = 4
 MAX_POINTS = 400
 # The fresh water's own subject: elsewhere the rivers' names would be clutter
 WITH_RIVERS = ["salt", "plumes", "place"]
 MAX_RIVERS = 4
+FORECAST_HOURS = 72
 DEFAULT_HOURS = 24
 MIN_HOURS = 3
 
@@ -51,7 +52,7 @@ def _window(text) -> tuple[datetime, datetime]:
     """The hours to play, within the forecast's three days. From now on when
     they are not given, or are not in it."""
     start = datetime.fromisoformat(fields.latest()["start"]).astimezone(UTC)
-    end = start + timedelta(hours=72)
+    end = start + timedelta(hours=FORECAST_HOURS)
     first, _, last = text.partition(" to ")
     begin, until = _moment(first), _moment(last)
     if begin is None or begin >= end or (until or begin) < start:
@@ -136,12 +137,17 @@ def scene_of(text) -> dict | None:
             scene |= _rivers(numbers)
         if layer == "place":
             return scene
-        begin, until = _window(when)
+        if layer == "longest":
+            # It is the longest over the drifters' whole forecast, which can
+            # be newer than that of the ocean
+            begin, until = tools.drifter_hours(fields.cells_in(numbers))
+        else:
+            begin, until = _window(when)
         scene |= {"from": begin.isoformat(), "to": until.isoformat()}
         scene |= _tide(names[0], numbers)
         if layer == "plumes":
             scene |= _plume_edge(numbers)
-    except requests.RequestException:
+    except (requests.RequestException, tools.ToolError):
         return None
     return scene
 

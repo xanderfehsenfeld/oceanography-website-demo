@@ -155,7 +155,10 @@ export default function WaterMap({
       sidePanel={sidePanel}
       footer={footer}
       heightClassName={heightClassName}
-      coastline={{ color: [...WATER[theme], 255], width: 1.5 }}
+      // Under data the basemap's own thin grey line, as on the other maps
+      coastline={
+        isPlace ? { color: [...WATER[theme], 255], width: 1.5 } : undefined
+      }
       overlayLayers={({ isDark }) => (scene ? riverLayers(scene, isDark) : [])}
       hoverTarget={hover ? "clickable" : "none"}
       onHover={(info) => {

@@ -318,7 +318,8 @@ def compare_waters(by, area="puget_sound"):
         groups.setdefault(start, []).append((travelled, from_start, end == start))
         if longest is None or travelled > longest["km_travelled"]:
             longest = {"km_travelled": travelled, "km_from_start": round(from_start, 1),
-                       "released_in": start, "ends_in": end}
+                       "released_in": start, "released_at": _pacific(forecast.times[0]),
+                       "ends_in": end, "ends_at": _pacific(forecast.times[len(path) - 1])}
     rows = [{
         "released_in": name, "drifters": len(group),
         "median_km_travelled": round(median(g[0] for g in group), 1),
@@ -838,6 +839,14 @@ def _drifter_area(inside):
     g = fields.grid()
     lat, lon = float(g["lat"][inside].mean()), float(g["lon"][inside].mean())
     return "willapa_grays_harbor" if lat < 47.2 and lon < -123.5 else "puget_sound"
+
+
+def drifter_hours(inside):
+    """When the latest drifters of a part of the sea begin and end"""
+    if not inside.any():
+        raise ToolError("no drifters there")
+    [forecast] = _forecasts(_drifter_area(inside), None, None)
+    return forecast.times[0], forecast.times[-1]
 
 
 def water_report(water):
