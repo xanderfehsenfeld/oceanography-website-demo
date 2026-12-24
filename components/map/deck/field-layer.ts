@@ -563,24 +563,37 @@ class FieldBitmapLayer extends BitmapLayer<FieldLayerProps> {
   }
 }
 
-const boundsOf = new WeakMap<OceanGrid, [number, number, number, number]>()
+type Corner = [number, number, number]
+const cornersOf = new WeakMap<OceanGrid, { z: number; corners: Corner[] }>()
 
-/** Layer for a gridded field, drawn flat at sea level. */
+/**
+ * Layer for a gridded field, drawn flat: at sea level, or `z` metres above
+ * it (below, when negative).
+ */
 export function fieldLayer({
   grid,
+  z = 0,
   ...props
-}: FieldLayerProps & { id: string }) {
+}: FieldLayerProps & { id: string; z?: number }) {
   // The same array each time: BitmapLayer rebuilds its mesh when it changes
-  let bounds = boundsOf.get(grid)
-  if (!bounds) {
+  let placed = cornersOf.get(grid)
+  if (placed?.z !== z) {
     const { west, south, east, north } = grid.bounds
-    bounds = [west, south, east, north]
-    boundsOf.set(grid, bounds)
+    placed = {
+      z,
+      corners: [
+        [west, south, z],
+        [west, north, z],
+        [east, north, z],
+        [east, south, z],
+      ],
+    }
+    cornersOf.set(grid, placed)
   }
   return new FieldBitmapLayer({
     ...props,
     grid,
-    bounds,
+    bounds: placed.corners,
     pickable: false,
   } as never)
 }

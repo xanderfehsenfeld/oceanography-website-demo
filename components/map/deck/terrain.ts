@@ -10,7 +10,7 @@ import { TileLayer, _Tileset2D as Tileset2D } from "@deck.gl/geo-layers"
 import { SimpleMeshLayer } from "@deck.gl/mesh-layers"
 
 import { TILE_DEBOUNCE_MS } from "./basemap"
-import { FLOOR_SHADING_BOOST, WaterTint } from "./bathymetry"
+import { FLOOR_SHADING_BOOST, seaFloorHeight, WaterTint } from "./bathymetry"
 import {
   FIELD_GLSL,
   FieldSpec,
@@ -354,12 +354,6 @@ export interface SeaFloorLook {
   /** The water's colour as it is on screen (it is not lit again) */
   waterColor: RGB
   tint: WaterTint
-  /**
-   * For a field of one depth (100 m, say): drawn only where the floor is at
-   * least this deep, m, so its edge is the floor's own and not the model's
-   * coarse cells. The bare floor shows where it is shallower. 0: everywhere.
-   */
-  fieldMinDepth?: number
 }
 
 /** How much of the floor's shading falls on a field drawn on it, 0 - 1 */
@@ -452,7 +446,6 @@ if (!bool(picking.isActive)) {
 const fieldPlaceBlock = `\
 layout(std140) uniform fieldPlaceUniforms {
   vec4 extent;
-  float minDepth;
 } fieldPlace;
 `
 
@@ -460,7 +453,7 @@ const fieldPlaceUniforms = {
   name: "fieldPlace",
   vs: fieldPlaceBlock,
   fs: fieldPlaceBlock,
-  uniformTypes: { extent: "vec4<f32>", minDepth: "f32" },
+  uniformTypes: { extent: "vec4<f32>" },
 } as const
 
 /** A field for the sea floor to wear, and where its grid lies */
@@ -520,7 +513,7 @@ if (!bool(picking.isActive)) {
 
   vec4 data;
   bool inside = vFieldUv.x >= 0.0 && vFieldUv.x <= 1.0 && vFieldUv.y >= 0.0 && vFieldUv.y <= 1.0;
-  if (inside && depth >= fieldPlace.minDepth && fieldColor(vFieldUv, data)) {
+  if (inside && fieldColor(vFieldUv, data)) {
     // Brightness of this slope relative to level ground
     float lit = lighting_getLightColor(vec3(1.0), cameraPosition, position_commonspace.xyz, steep).g;
     float level = lighting_getLightColor(vec3(1.0), cameraPosition, position_commonspace.xyz, vec3(0.0, 0.0, 1.0)).g;
@@ -559,7 +552,7 @@ if (!bool(picking.isActive)) {
         field.spec,
         this.context.device.canvasContext?.cssToDeviceRatio() ?? 1
       ),
-      fieldPlace: { extent: field.extent, minDepth: look.fieldMinDepth ?? 0 },
+      fieldPlace: { extent: field.extent },
     })
     super.draw(opts)
   }
@@ -613,6 +606,13 @@ export function reliefForZoom(zoom: number) {
   const t = Math.min(1, Math.max(0, (zoom - 9) / 3))
   return Math.round((1 - 0.5 * t) * 20) / 20
 }
+
+/**
+ * Where a depth (m) is on a map with the sea floor at a camera zoom: level
+ * with a floor that deep, which is drawn compressed and exaggerated.
+ */
+export const depthZ = (depth: number, zoom: number) =>
+  seaFloorHeight(depth) * TERRAIN_EXAGGERATION * reliefForZoom(zoom)
 
 /**
  * deck.gl paints the draped basemap into one texture per terrain tile, once,

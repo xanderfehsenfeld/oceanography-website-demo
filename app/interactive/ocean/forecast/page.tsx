@@ -17,7 +17,7 @@ export default async function Pages() {
         about={{
           title: "The next three days",
           summary:
-            "LiveOcean's newest forecast, hour by hour: salinity and temperature, blooms, oxygen and corrosive water, from the surface to the sea floor. It opens at the present hour. Click the water to chart the forecast there.",
+            "LiveOcean's newest forecast, hour by hour: salinity and temperature, blooms, oxygen and corrosive water, and the tide in 3D, from the surface to the sea floor. It opens at the present hour. Click the water to chart the forecast there.",
         }}
       >
         <h3>About this visualization</h3>
@@ -60,6 +60,17 @@ export default async function Pages() {
             clams and the tiny swimming snails called pteropods. Upwelled and
             deep water is often corrosive.
           </li>
+          <li>
+            <strong>Water height</strong> (every hour, whole coast only): the
+            tide in three dimensions. The map tilts, and the water stands as
+            high as it is, thousands of times taller than life; the legend says
+            how much. Watch the tide run up the coast and slosh into Puget
+            Sound, which is often low while the coast is high.{" "}
+            <Link href="/docs/background/tides_background#spatial-patterns-of-the-tide">
+              Why the tide has these patterns
+            </Link>
+            . Drag with the right mouse button to turn the map.
+          </li>
         </ul>
 
         <p>
@@ -85,10 +96,12 @@ export default async function Pages() {
           time with the arrow buttons. Point at the water to read the value
           there. The colours fit themselves to the water in view over all three
           days, so they hold still while the hours play; zoom in to bring out
-          detail. Below the surface, the map shows the sea floor where it is
-          shallower than the depth chosen. Click the water to drop up to three
-          pins and chart the forecast there, beside an area average, and use{" "}
-          <strong>Download CSV</strong> for the numbers.
+          detail. At 10, 30 or 100 m the values lie on a level sheet at that
+          depth, and the sea floor rises through it where it is shallower; tilt
+          the map to see it. At the bottom they lie on the sea floor itself.
+          Click the water to drop up to three pins and chart the forecast there,
+          beside an area average, and use <strong>Download CSV</strong> for the
+          numbers.
         </p>
 
         <h4>The forecast in words</h4>

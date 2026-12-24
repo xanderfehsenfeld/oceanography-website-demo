@@ -23,6 +23,9 @@ import { SmoothMaskExtension } from "./smooth-mask"
  *   - the sea alone cuts the land out of the terrain, which gives the coast a
  *     sharp edge at any zoom (see terrain.ts).
  *
+ * A third, the water the model has (`holdsData`), is only made while the
+ * water's height is drawn (height-layer.ts).
+ *
  * Why not an MVTLayer with `operation: "mask"`: it keeps features in
  * tile-local coordinates, which the mask effect can't place, so the mask
  * comes out empty. Here the tiles are loaded as longitude/latitude GeoJSON.
@@ -34,7 +37,7 @@ import { SmoothMaskExtension } from "./smooth-mask"
  * tiles reach past the bounds). West of the tiles the flat water shows
  * through (it is all Pacific there); elsewhere the map's background does.
  */
-export type MaskedWater = "all" | "sea"
+export type MaskedWater = "all" | "sea" | "model"
 
 interface WaterMaskProps {
   water: MaskedWater
@@ -99,9 +102,12 @@ export const holdsData = (feature: WaterFeature) =>
 // and a tile is a few kilobytes.)
 const TILE_CACHE_SIZE = 256
 const tileCache = new Map<string, Promise<WaterFeature[]>>()
-const seaOnly = new WeakMap<WaterFeature[], WaterFeature[]>()
+const KEPT = {
+  sea: { of: isSea, done: new WeakMap<WaterFeature[], WaterFeature[]>() },
+  model: { of: holdsData, done: new WeakMap<WaterFeature[], WaterFeature[]>() },
+}
 
-function loadWater(
+export function loadWater(
   url: string,
   index: { x: number; y: number; z: number }
 ): Promise<WaterFeature[]> {
@@ -178,9 +184,10 @@ export async function waterFeaturesIn(
 
 const featuresFor = (water: MaskedWater, all: WaterFeature[]) => {
   if (water === "all") return all
-  let sea = seaOnly.get(all)
-  if (!sea) seaOnly.set(all, (sea = all.filter(isSea)))
-  return sea
+  const { of, done } = KEPT[water]
+  let kept = done.get(all)
+  if (!kept) done.set(all, (kept = all.filter(of)))
+  return kept
 }
 
 class WaterMaskLayer extends CompositeLayer<WaterMaskProps> {
@@ -259,7 +266,7 @@ export function waterMaskLayer(
   return new WaterMaskLayer({ id, water, onReady, operation: "mask" })
 }
 
-const clip = new SmoothMaskExtension()
+export const clip = new SmoothMaskExtension()
 
 /**
  * The same layers, each drawn only inside the mask `maskId`. Cut per pixel
