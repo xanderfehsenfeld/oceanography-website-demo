@@ -369,7 +369,8 @@ export interface DeckMapProps {
 export interface MapFocus {
   key: string
   bounds: MapBounds
-  /** Camera pitch in degrees (0 = straight down) */
+  /** Camera pitch in degrees (0 = straight down). When only this changes the
+   * map is tilted where it is */
   pitch?: number
 }
 
@@ -730,6 +731,23 @@ function DeckMap({
     fly()
     flownAt.current = performance.now()
   }, [focusKey, hasSize, hasSide, isSideMeasured])
+  const focusPitch = focus?.pitch
+  const tiltedFor = useRef(focusKey)
+  const tilt = useEffectEvent(() => {
+    const isSame = tiltedFor.current === focusKey
+    tiltedFor.current = focusKey
+    if (!isSame || focusPitch === undefined || !hasFlown.current) return
+    // Still on the way there: on to the same place, tilted
+    if (performance.now() - flownAt.current < FLIGHT_MS) return fly()
+    setViewState((vs) => ({
+      ...vs,
+      pitch: focusPitch,
+      transitionDuration: reducedMotion ? 0 : FLIGHT_MS / 2,
+      transitionInterpolator: new LinearInterpolator(["pitch"]),
+      transitionEasing: (t: number) => t * t * (3 - 2 * t),
+    }))
+  })
+  useEffect(() => tilt(), [focusKey, focusPitch])
   // A page can make its map smaller for what it flies to (Ask the Data on a
   // phone): then to the middle of the new size. Not later, when the reader may
   // have moved the map: a phone's own bars change its size too

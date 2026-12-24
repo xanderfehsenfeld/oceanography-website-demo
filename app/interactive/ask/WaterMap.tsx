@@ -97,6 +97,11 @@ const drawnOf = (waters: OceanWaters | null, ids: readonly string[]) => {
   }
 }
 
+/** What a scene is about, to tell whether the next is about somewhere else */
+const placeOf = ({ key, waters, paths, sample }: Scene) =>
+  // Single drifters and samples are looked at by themselves
+  paths || sample ? key : waters.join()
+
 /** "/ask" leads to the page with this in its address (app/ask/route.ts) */
 const FULLSCREEN = "fullscreen"
 const isLinkToFullscreen = () =>
@@ -122,7 +127,6 @@ export default function WaterMap({
   switches,
   scene,
   stage,
-  isTyping = false,
   onLook,
   sidePanel,
   footer,
@@ -145,8 +149,6 @@ export default function WaterMap({
   /** What an answer says, shown in place of the waters */
   scene: Scene | null
   stage: ReturnType<typeof useScene>
-  /** On a phone, where the keyboard and no drawer is over the map then */
-  isTyping?: boolean
   /** Where the pointer is, when there are drifters to look for; null once it
    * has left */
   onLook?: (spot: Spot | null) => void
@@ -256,7 +258,7 @@ export default function WaterMap({
   }
 
   // The camera goes where the scene is, once for each place: a phrase about
-  // the same place only changes what is seen there
+  // the same place only changes what is seen there, and may tilt it
   const isWide = useWideWindow()
   const isWhole = stage.area === WHOLE_REGION
   const area = isWhole && !isWide ? INLAND_REGION : stage.area
@@ -271,17 +273,27 @@ export default function WaterMap({
               : pitchFor(area),
         }
       : null
-  // Tilted for one that has a relief, also where the camera is already
-  if (focus) focus.key += ` ${focus.pitch}`
-  // And again to the middle of what is left of the map
-  if (focus && isTyping) focus.key += " typing"
   // Until it is known where that is, the camera stays where it is
   const [lastFocus, setLastFocus] = useState<MapFocus | null>(null)
-  if (scene ? focus && focus.key !== lastFocus?.key : lastFocus) {
+  const [wentTo, setWentTo] = useState({
+    scene: "",
+    place: "",
+    hasMoved: false,
+  })
+  const place = scene ? placeOf(scene) : ""
+  // Not again for more hours of the same scene, nor where the reader has moved
+  // the map since or asks more about
+  const isThere =
+    lastFocus !== null &&
+    (wentTo.scene === scene?.key ||
+      (wentTo.place === place && (wentTo.hasMoved || Boolean(scene?.isAsked))))
+  if (scene ? focus && focus.key !== lastFocus?.key && !isThere : lastFocus) {
     setLastFocus(focus)
+    setWentTo({ scene: scene?.key ?? "", place, hasMoved: false })
     // The map moves away under a pointer that is still
     setHover(null)
-  }
+  } else if (focus && lastFocus && focus.pitch !== lastFocus.pitch)
+    setLastFocus({ ...lastFocus, pitch: focus.pitch })
   // One thing at a time: the waters give way to what is shown in them, but can
   // still be pointed at and picked
   const isPlace = !scene || scene.layer === "place"
@@ -426,6 +438,7 @@ export default function WaterMap({
       }}
       onInteractingChange={(interacting) => {
         isMoving.current = interacting
+        if (interacting) setWentTo((to) => ({ ...to, hasMoved: true }))
       }}
       onClick={(info) => {
         const at = under(info)

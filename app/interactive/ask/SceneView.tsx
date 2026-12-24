@@ -46,6 +46,8 @@ const clock = new Intl.DateTimeFormat("en-US", {
 const MAX_DRAWN = 600
 /** A step of the time dock's arrows, hours */
 const STEP_HOURS = 1
+/** No fewer than this can be picked to play, as the assistant has it */
+const MIN_HOURS = 3
 /** The tide's curve has this many points an hour, for its dot to glide */
 const PER_HOUR = 12
 /** What is pointed at, on the map or in an answer */
@@ -411,6 +413,17 @@ export function SceneCard({
   )
 }
 
+/** Whether an answer plays only some of the forecast's hours. Not of single
+ * drifters: their paths come with it, for just the hours they have */
+export function isPartOfForecast({ from, to, tide, paths }: Scene): boolean {
+  if (!from || !to || !tide || paths) return false
+  const start = Date.parse(tide.start)
+  return (
+    Date.parse(from) > start ||
+    Date.parse(to) < start + (tide.metres.length - 1) * HOUR_MS
+  )
+}
+
 /**
  * The scene's time, under the map. The strip to drag through it is the tide's
  * curve, whatever is shown: most of what happens here goes with the tide.
@@ -427,27 +440,39 @@ export function SceneDock({
 }) {
   const { from, span } = stage
   const { tide } = scene
+  const isPart = isPartOfForecast(scene)
   const strip = useMemo(() => {
     if (from === null || !tide) return null
     const metres = tide.metres.map((level) => level ?? NaN)
-    const offset = (from - Date.parse(tide.start)) / HOUR_MS
-    const count = Math.round(span * PER_HOUR) + 1
+    const start = Date.parse(tide.start)
+    // Of a part of the forecast, the rest is there too: to play more of it
+    const [first, hours] = isPart ? [start, metres.length - 1] : [from, span]
+    const offset = (first - start) / HOUR_MS
+    const count = Math.round(hours * PER_HOUR) + 1
     return {
       metres,
-      offset,
+      start,
+      first,
       times: Array.from(
         { length: count },
-        (_, i) => from + (i / PER_HOUR) * HOUR_MS
+        (_, i) => first + (i / PER_HOUR) * HOUR_MS
       ),
       feet: Array.from(
         { length: count },
         (_, i) => tideAt(metres, offset + i / PER_HOUR) * FEET
       ),
     }
-  }, [from, span, tide])
+  }, [from, span, tide, isPart])
+  /** Where the scene's hour 0 is on the strip */
+  const skipped =
+    strip && from !== null
+      ? Math.round(((from - strip.first) / HOUR_MS) * PER_HOUR)
+      : 0
   const close = onClose && <CloseScene onClose={onClose} />
   const trend =
-    strip && tideTrend(strip.metres, strip.offset + stage.hour).slice(2)
+    strip &&
+    stage.time !== null &&
+    tideTrend(strip.metres, (stage.time - strip.start) / HOUR_MS).slice(2)
   const status = statusOf(stage) ?? (trend ? `Tide ${trend}` : null)
   if (stage.time === null)
     return (
@@ -475,8 +500,20 @@ export function SceneDock({
           label={`Time, on the tide at ${tide!.where}`}
           times={strip.times}
           values={strip.feet}
-          selectedIndex={Math.round(stage.hour * PER_HOUR)}
-          onSelectIndex={(i) => stage.setHour(i / PER_HOUR)}
+          selectedIndex={skipped + Math.round(stage.hour * PER_HOUR)}
+          onSelectIndex={(i) => stage.setHour((i - skipped) / PER_HOUR)}
+          clip={
+            isPart
+              ? {
+                  from: skipped,
+                  to: skipped + Math.round(span * PER_HOUR),
+                  step: PER_HOUR,
+                  least: MIN_HOURS * PER_HOUR,
+                  onChange: (first, last) =>
+                    stage.setHours(strip.times[first], strip.times[last]),
+                }
+              : undefined
+          }
           formatValue={(feet) => `sea level ${signedFeet(feet)}`}
           formatTime={(time) => clock.format(time)}
           ticks={ticksOf(strip.times[0], strip.times.at(-1)!)}

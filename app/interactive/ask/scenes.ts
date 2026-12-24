@@ -33,6 +33,8 @@ export interface Scene {
   /** The waters' ids; none for the whole map */
   waters: string[]
   level?: string
+  /** Of a question that is not answered yet */
+  isAsked?: boolean
   /** The hours to play, ISO times */
   from?: string
   to?: string

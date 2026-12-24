@@ -111,6 +111,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
       layer: "place",
       water: water.name,
       waters: ids,
+      isAsked: true,
     })
   }
 
@@ -358,7 +359,6 @@ function AskMap({
                   : []
               }
               scene={scene}
-              isTyping={isTyping}
               stage={stage}
               onLook={explore.canLook ? explore.look : undefined}
               sidePanel={isWide && answers}
