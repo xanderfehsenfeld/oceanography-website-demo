@@ -8,7 +8,7 @@ import { movieById } from "./movies"
 const MovieView = dynamic(() => import("./MovieView"), {
   ssr: false,
   loading: () => (
-    <div className="not-prose my-4 h-[36rem] animate-pulse rounded-md bg-muted" />
+    <div className="not-prose my-4 h-[clamp(25rem,calc(100vh-25rem),42rem)] animate-pulse rounded-md bg-muted" />
   ),
 })
 

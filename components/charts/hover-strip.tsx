@@ -10,11 +10,13 @@ export default function HoverStrip({
   range: [i0, i1],
   describe,
   children,
+  className = "",
 }: {
   /** the first and last hour on the strip */
   range: [number, number]
   describe: (index: number) => ReactNode
   children: ReactNode
+  className?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState<{ i: number; x: number; width: number } | null>(
@@ -23,7 +25,7 @@ export default function HoverStrip({
   return (
     <div
       ref={ref}
-      className="relative"
+      className={`relative ${className}`}
       onPointerMove={(e) => {
         const el = ref.current
         if (!el || i1 <= i0 || e.pointerType === "touch") return
