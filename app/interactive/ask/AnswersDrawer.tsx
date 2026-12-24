@@ -59,12 +59,15 @@ export default function AnswersDrawer({
   rest,
   onRest,
   room,
+  isHidden = false,
   children,
 }: {
   rest: Rest
   onRest: (rest: Rest) => void
   /** Height of what it lies over, px */
   room: number
+  /** Out of the way for now: it comes back as it was */
+  isHidden?: boolean
   children: ReactNode
 }) {
   const reducedMotion = useReducedMotion()
@@ -206,7 +209,7 @@ export default function AnswersDrawer({
       ref={root}
       data-testid="answers-drawer"
       data-rest={rest}
-      className="map-surface absolute inset-x-0 bottom-0 z-30 flex flex-col overflow-hidden rounded-t-2xl border-t shadow-[0_-4px_16px_rgb(0_0_0/0.2)]"
+      className={`map-surface absolute inset-x-0 bottom-0 z-30 flex flex-col overflow-hidden rounded-t-2xl border-t shadow-[0_-4px_16px_rgb(0_0_0/0.2)] transition-[opacity,visibility] duration-200 motion-reduce:transition-none ${isHidden ? "invisible opacity-0" : ""}`}
       style={{ height }}
     >
       <button

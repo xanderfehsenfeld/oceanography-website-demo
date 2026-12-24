@@ -28,6 +28,7 @@ import {
   type AskMessage,
   type AskTool,
 } from "./askApi"
+import { feedbackUrl } from "./feedback"
 import QuestionInput from "./QuestionInput"
 import { useShownScene } from "./SceneContext"
 import type { Scene } from "./scenes"
@@ -94,12 +95,13 @@ export function AskProvider({
     async *run({ messages, abortSignal }) {
       const conversation = toConversation(messages)
       const question = conversation.at(-1)?.text ?? ""
+      const context = contextFor(question)
       onQuestion?.(question)
       let lead: string | null = null
       let hasScenes = false
       for await (const { text, tools, scenes, choices } of streamAnswer(
         conversation,
-        contextFor(question),
+        context,
         abortSignal
       )) {
         hasScenes = scenes.length > 0
@@ -109,7 +111,7 @@ export function AskProvider({
         }
         yield {
           content: [{ type: "text", text }],
-          metadata: { custom: { tools, scenes, choices } },
+          metadata: { custom: { tools, scenes, choices, context } },
         }
       }
       // What a draft showed that did not count after all
@@ -323,6 +325,48 @@ export const useChoices = () =>
 
 const NO_SCENES: Scene[] = []
 
+/** To an issue on GitHub with the question and the answer already in it */
+function FeedbackLink({
+  tools,
+  scenes,
+}: {
+  tools: AskTool[]
+  scenes: Scene[]
+}) {
+  const messages = useAuiState(({ thread }) => thread.messages)
+  const message = useAuiState(({ message }) => message)
+  const { shown } = useShownScene()
+  const { status } = message
+  const url = feedbackUrl({
+    conversation: toConversation(
+      messages.slice(
+        0,
+        messages.findIndex(({ id }) => id === message.id)
+      )
+    ),
+    answer: textOf(message),
+    error:
+      status?.type === "incomplete" && status.error
+        ? String(status.error)
+        : undefined,
+    tools,
+    scenes,
+    shown,
+    context: String(message.metadata.custom.context ?? ""),
+  })
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      title="Opens an issue on GitHub with this question and answer filled in"
+      className="float-right mt-3 text-sm text-muted-foreground underline underline-offset-2"
+    >
+      Give feedback
+    </a>
+  )
+}
+
 function AssistantMessage() {
   const tools = useAuiState(
     ({ message }) => message.metadata.custom.tools as AskTool[] | undefined
@@ -383,9 +427,12 @@ function AssistantMessage() {
           </ActionBarPrimitive.Reload>
         </ErrorPrimitive.Root>
       </MessagePrimitive.Error>
+      {!isRunning && (
+        <FeedbackLink tools={tools ?? []} scenes={scenes ?? NO_SCENES} />
+      )}
       {!isRunning && !!tools?.length && (
         <details className="mt-3 text-sm text-muted-foreground">
-          <summary className="cursor-pointer">Data used</summary>
+          <summary className="w-fit cursor-pointer">Data used</summary>
           <ul className="mt-1 list-disc pl-5">
             {tools.map((tool, i) => (
               <li key={i}>{describeTool(tool)}</li>

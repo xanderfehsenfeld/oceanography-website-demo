@@ -43,6 +43,10 @@ describe("the answers' drawer", () => {
     const onRest = drawer("half")
     expect(swipe(500, 200)).toBe(true)
     expect(onRest).toHaveBeenLastCalledWith("full")
+  })
+
+  test("is pulled down by its text when that is at its beginning", () => {
+    const onRest = drawer("half")
     expect(swipe(200, 500)).toBe(true)
     expect(onRest).toHaveBeenLastCalledWith("low")
   })

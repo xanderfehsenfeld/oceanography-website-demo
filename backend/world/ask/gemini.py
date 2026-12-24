@@ -19,6 +19,7 @@ from . import tools
 from .scenes import FIELDS, OTHERS, Marks, level_asked, scene_of
 from .unmarked import Unmarked
 from .waters import meant_in, named_in, namesakes, which
+from .when import time_asked
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +144,8 @@ Show it on the map
 - The page has a map beside your answer. Mark the phrases that it can show, like this:
   [most of it drifts out past West Point](show: drifters; Elliott Bay; {today}T12:00 to {today}T18:00)
 - That is: what to show; the water; and the Pacific time it is about, which must be
-  within the three-day forecast. Leave the time out for from now on.
+  within the three-day forecast. Give a time only when the question names one ("tonight",
+  "Friday morning"). Without it the whole forecast is played.
 - What to show is one of: {layers}. tide is the height of the water, as a
   sea in 3D that rises and falls in the water you name and what is next to it, and
   over the whole region for Everywhere:
@@ -164,8 +166,8 @@ Show it on the map
   Right: [A plume from the Skagit covers half the bay](show: plumes; Skagit Bay), and the
   ebb [carries it south past Camano Island until 6 PM](show: drifters; Skagit Bay; {today}T12:00 to {today}T18:00).
   Wrong: A plume from the Skagit covers half the bay [plume in Skagit Bay](show: plumes; Skagit Bay).
-- When the question or the sentence is about a part of the day ("this afternoon",
-  "tonight"), give those hours in the mark, not the whole day.
+- When the question is about a part of the day ("this afternoon", "tonight"), give those
+  hours in the mark, not the whole day.
 - Mark a phrase of about 3 to 12 words that says what the map will show, in every
   paragraph that has one, at most 6 in an answer. The first is shown by itself, so it
   must be about the main point and the water asked about. Do not mention the marks.
@@ -348,22 +350,23 @@ def answer(messages, context="") -> Iterator[dict]:
             for name, arguments, result in found]
     if EVERYTHING.search(question):
         contents[-1]["parts"].append({"text": LEAVE_NOTHING_OUT})
-    level = level_asked(question)
+    level, when = level_asked(question), time_asked(question, timezone.now())
     about = waters or named_in(context, meant)
+    asking = contents, meant, about, level, when
     *others, last = settings.GEMINI_MODELS
     for model in others:
         try:
-            yield from _converse(model, contents, meant, about, level, deadline, PATIENCE_SECONDS, is_ready)
+            yield from _converse(model, *asking, deadline, PATIENCE_SECONDS, is_ready)
             return
         except Busy as busy:
             logger.warning("%s: %s", model, busy)
             yield {"reset": True}
     try:
-        yield from _converse(last, contents, meant, about, level, deadline, DEADLINE_SECONDS, is_ready)
+        yield from _converse(last, *asking, deadline, DEADLINE_SECONDS, is_ready)
     except ThinkingAloud:
         logger.warning("%s: thinking aloud", last)
         yield {"reset": True}
-        yield from _converse(last, contents, meant, about, level, deadline, DEADLINE_SECONDS, is_ready)
+        yield from _converse(last, *asking, deadline, DEADLINE_SECONDS, is_ready)
 
 
 def _question_back(arguments) -> Iterator[dict]:
@@ -375,13 +378,14 @@ def _question_back(arguments) -> Iterator[dict]:
         yield {"choices": list(dict.fromkeys(choices))[:MAX_CHOICES]}
 
 
-def _converse(model, contents, meant, about, level, deadline, patience, is_ready) -> Iterator[dict]:
+def _converse(model, contents, meant, about, level, when, deadline, patience,
+              is_ready) -> Iterator[dict]:
     # Its own copy: a model starts afresh, without another's thought signatures
     contents = list(contents)
     lead = None
     for round_number in range(MAX_ROUNDS):
-        marks = Marks(meant, level)
-        unmarked = Unmarked(marks.scenes, meant, about, level)
+        marks = Marks(meant, level, when)
+        unmarked = Unmarked(marks.scenes, meant, about, level, when)
         seconds_left = deadline - time.monotonic()
         if seconds_left <= 0:
             raise AskError("That took too long. Try a simpler question.", 504)

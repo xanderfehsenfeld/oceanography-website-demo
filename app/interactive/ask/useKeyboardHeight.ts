@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react"
 
 /** Less is a browser's own bars coming and going, px */
-const LEAST_PX = 120
+const LEAST_PX = 160
 
 const subscribe = (onChange: () => void) => {
   const view = window.visualViewport
@@ -27,3 +27,18 @@ const read = () => {
  */
 export const useKeyboardHeight = () =>
   useSyncExternalStore(subscribe, read, () => 0)
+
+/** The most there has been of the window at its width, without a keyboard */
+let whole = { width: 0, height: 0 }
+
+const readIsOpen = () => {
+  const { innerWidth: width, innerHeight, visualViewport: view } = window
+  const height = Math.max(innerHeight, width === whole.width ? whole.height : 0)
+  if (width !== whole.width || height !== whole.height)
+    whole = { width, height }
+  return Boolean(view && view.scale <= 1.01 && height - view.height > LEAST_PX)
+}
+
+/** Whether the phone's keyboard is open, also where the window makes room */
+export const useKeyboardOpen = () =>
+  useSyncExternalStore(subscribe, readIsOpen, () => false)

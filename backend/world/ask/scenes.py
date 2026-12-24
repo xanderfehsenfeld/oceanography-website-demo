@@ -13,7 +13,6 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import requests
-from django.utils import timezone
 
 from . import fields, plumes, samples, tools
 from .regions import regions
@@ -65,14 +64,14 @@ def _moment(text) -> datetime | None:
 
 
 def _window(text) -> tuple[datetime, datetime]:
-    """The hours to play, within the forecast's three days. From now on when
-    they are not given, or are not in it."""
+    """The hours to play, within the forecast's three days: all of them when
+    none are given, or none that are in it."""
     start = datetime.fromisoformat(fields.latest()["start"]).astimezone(UTC)
     end = start + timedelta(hours=FORECAST_HOURS)
     first, _, last = text.partition(" to ")
     begin, until = _moment(first), _moment(last)
     if begin is None or begin >= end or (until or begin) < start:
-        begin, until = timezone.now().astimezone(UTC), None
+        return start, end
     begin = max(start, min(begin, end - timedelta(hours=MIN_HOURS)))
     if until is None or until <= begin:
         until = begin + timedelta(hours=DEFAULT_HOURS)
@@ -250,6 +249,14 @@ def is_on_surface(said, then="") -> bool:
     return bool([*before[-1:], *after[:1], ""][0])
 
 
+def at_time(asked, when) -> str:
+    """A mark with the hours that the question is about, `when.time_asked`, if
+    it gives none. When the question names no time it is about the whole
+    forecast, whatever the mark says"""
+    layer, waters, given = (*asked.split(";"), "", "")[:3]
+    return f"{layer};{waters};{'' if when is None else given.strip() or when}"
+
+
 def at_level(asked, level) -> str:
     """A mark that does not say at which depth is about the one asked about"""
     layer, *rest = asked.split(";")
@@ -264,11 +271,14 @@ SENTENCE_END = re.compile(r"[.!?]\s|\n")
 class Marks:
     """Turns marks into scenes in a text that comes in pieces"""
 
-    def __init__(self, meant=None, level="surface"):
-        self.meant, self.level = meant or {}, level
+    def __init__(self, meant=None, level="surface", when=""):
+        self.meant, self.level, self.when = meant or {}, level, when
         self.held = ""
         self.said = ""  # of the sentence so far
         self.scenes: list[dict] = []
+
+    def _meant(self, asked) -> str:
+        return at_time(";".join(which(part, self.meant) for part in asked.split(";")), self.when)
 
     def feed(self, piece) -> tuple[str, list[dict]]:
         """The text that is ready, and the scenes it links to"""
@@ -283,7 +293,7 @@ class Marks:
             ready, self.held = ready + self.held[:start], self.held[start:]
             if (mark := MARK.match(self.held)) and not IS_LINK.match(mark[2]):
                 phrase, asked = mark.groups()
-                asked = ";".join(which(part, self.meant) for part in asked.split(";"))
+                asked = self._meant(asked)
                 if not is_on_surface(SENTENCE_END.split(self.said + ready)[-1] + phrase):
                     asked = at_level(asked, self.level)
                 scene = scene_of(asked)
@@ -299,8 +309,7 @@ class Marks:
                 # There are no words to link, but the map can show it: first,
                 # if there is nothing else yet
                 asked = next(filter(None, bare.groups()), "")
-                if not self.scenes and (scene := scene_of(";".join(
-                        which(part, self.meant) for part in asked.split(";")))):
+                if not self.scenes and (scene := scene_of(self._meant(asked))):
                     self.scenes.append({"id": 1, **scene})
                     new.append(self.scenes[0])
                 self.held = self.held[bare.end():]

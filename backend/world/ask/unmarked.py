@@ -4,7 +4,7 @@ value of the forecast can always be shown on the map."""
 import re
 from collections.abc import Iterator
 
-from .scenes import at_level, is_on_surface, scene_of
+from .scenes import at_level, at_time, is_on_surface, scene_of
 from .waters import named_in, namesakes
 
 SUBJECTS = [(re.compile(rf"\b(?:{words})\b", re.IGNORECASE), layer) for words, layer in (
@@ -58,8 +58,8 @@ class Unmarked:
     """Passes on an answer a sentence at a time. `scenes` are those of the
     model's own marks, to which these are added"""
 
-    def __init__(self, scenes, meant, waters, level="surface"):
-        self.scenes, self.meant, self.level = scenes, meant, level
+    def __init__(self, scenes, meant, waters, level="surface", when=""):
+        self.scenes, self.meant, self.level, self.when = scenes, meant, level, when
         self.waters = [w for w in waters if w.lower() not in namesakes()]
         self.held = ""
 
@@ -105,7 +105,7 @@ class Unmarked:
         asked = f"{layer}{'@' + depth if depth else ''}; {' + '.join(waters)}"
         if not on_surface:
             asked = at_level(asked, self.level)
-        scene = scene_of(asked)
+        scene = scene_of(at_time(asked, self.when))
         if not scene:
             return None, None
         # The same map again is the same scene, whatever its hours

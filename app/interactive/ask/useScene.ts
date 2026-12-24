@@ -415,7 +415,15 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   const [clock, setClock] = useState({ key: "", hour: 0, playing: false })
   const key = scene?.key ?? ""
   if (clock.key !== key)
-    setClock({ key, hour: 0, playing: !reducedMotion && span > 0 })
+    setClock({
+      key,
+      // Where nothing moves by itself it is what it is like now
+      hour:
+        reducedMotion && from !== null
+          ? Math.min(span, Math.max(0, (Date.now() - from) / HOUR_MS))
+          : 0,
+      playing: !reducedMotion && span > 0,
+    })
   const isReady = (hour: number) =>
     field ? frames.has(offset + hour) : !isDrift || drifts !== null
   const ready = useRef(isReady)

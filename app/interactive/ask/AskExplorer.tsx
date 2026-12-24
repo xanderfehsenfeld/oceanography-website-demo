@@ -33,7 +33,7 @@ import { SceneContext } from "./SceneContext"
 import { meansThePick, watersNamedIn, type Scene } from "./scenes"
 import { SceneCard, SceneDock, SceneLegend } from "./SceneView"
 import { useExplore } from "./useExplore"
-import { useKeyboardHeight } from "./useKeyboardHeight"
+import { useKeyboardHeight, useKeyboardOpen } from "./useKeyboardHeight"
 import { useScene } from "./useScene"
 import {
   fetchPlumes,
@@ -215,11 +215,16 @@ function AskMap({
     return () => observer.disconnect()
   }, [isWide])
   const hasDrawer = !isWide && hasConversation
+  // While a question is typed the keyboard leaves little room: that is the
+  // map's. A keyboard can be put away with the question's box still in focus
+  const [isInBox, setIsInBox] = useState(false)
+  const isTyping = useKeyboardOpen() && isInBox && hasDrawer
   // It makes way for what an answer shows, and comes up for a new question
   const questions = useAuiState(({ thread }) => thread.messages.length)
   const [shownWith, setShownWith] = useState({ scene, questions })
   if (shownWith.scene !== scene || shownWith.questions !== questions) {
     setShownWith({ scene, questions })
+    // Asked: the keyboard goes, and the answer has its place
     if (shownWith.questions !== questions || (scene && rest === "full"))
       setRest("half")
   }
@@ -227,6 +232,12 @@ function AskMap({
     if (hasConversation && !isWide && !isFullscreen)
       frame.current?.scrollIntoView({ block: "start" })
   }, [hasConversation, isWide, isFullscreen])
+
+  // Sending with the keyboard's own key leaves the box in focus
+  useEffect(() => {
+    if (questions && !isWide && document.activeElement instanceof HTMLElement)
+      document.activeElement.blur()
+  }, [questions, isWide])
 
   // Always at the bottom of the window
   const dock = (
@@ -347,6 +358,7 @@ function AskMap({
                   : []
               }
               scene={scene}
+              isTyping={isTyping}
               stage={stage}
               onLook={explore.canLook ? explore.look : undefined}
               sidePanel={isWide && answers}
@@ -375,7 +387,9 @@ function AskMap({
                   // the drawer is up, as it comes down for whatever is shown
                   <div
                     style={{
-                      height: heightOf(rest === "full" ? "half" : rest, room),
+                      height: isTyping
+                        ? 0
+                        : heightOf(rest === "full" ? "half" : rest, room),
                     }}
                   />
                 ) : shownData && isWide ? (
@@ -404,13 +418,22 @@ function AskMap({
               </div>
             )}
             {hasDrawer && room > 0 && (
-              <AnswersDrawer rest={rest} onRest={setRest} room={room}>
+              <AnswersDrawer
+                rest={rest}
+                onRest={setRest}
+                room={room}
+                isHidden={isTyping}
+              >
                 {answers}
               </AnswersDrawer>
             )}
           </div>
           {!isWide && (
             <div
+              onFocus={({ target }) =>
+                setIsInBox(target instanceof HTMLTextAreaElement)
+              }
+              onBlur={() => setIsInBox(false)}
               className={
                 isFramed ? "shrink-0" : "sticky bottom-(--keyboard) z-30"
               }

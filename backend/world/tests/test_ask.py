@@ -15,6 +15,7 @@ from world.ask.places import places
 from world.ask.regions import water_name
 from world.ask.unmarked import Unmarked
 from world.ask.waters import meant_in, named_in, which
+from world.ask.when import time_asked
 
 GEMINI = URL.format("test-model")
 START = datetime(2026, 12, 21, 16)
@@ -394,7 +395,6 @@ class AskViewTests(TestCase):
         self.assertEqual(self.ask().status_code, 503)
 
 
-@patch("world.ask.scenes.timezone.now", return_value=datetime(2026, 12, 22, 20, tzinfo=UTC))
 @patch("world.ask.scenes._rivers", return_value={"rivers": [["Test River", 47, -122]]})
 @patch("world.ask.scenes._tide", return_value={"tide": "of Hood Canal"})
 @patch("world.ask.scenes.fields.latest", return_value={"start": "2026-12-22T00:00:00Z"})
@@ -404,11 +404,34 @@ class SceneTests(SimpleTestCase):
         self.assertEqual(scene["from"], "2026-12-23T20:00:00+00:00")
         self.assertEqual(scene["to"], "2026-12-24T02:00:00+00:00")
 
-    def test_a_window_outside_the_forecast_is_from_now(self, *_):
+    def test_without_a_window_in_the_forecast_it_is_all_of_it(self, *_):
         for when in ("2019-01-01T00:00 to 2019-01-02T00:00", "this afternoon", ""):
             scene = scenes.scene_of(f"temp; Elliott Bay; {when}")
-            self.assertEqual(scene["from"], "2026-12-22T20:00:00+00:00", when)
-            self.assertEqual(scene["to"], "2026-12-23T20:00:00+00:00", when)
+            self.assertEqual(scene["from"], "2026-12-22T00:00:00+00:00", when)
+            self.assertEqual(scene["to"], "2026-12-25T00:00:00+00:00", when)
+
+    def test_the_time_a_question_asks_about(self, *_):
+        now = datetime(2026, 12, 24, 22, tzinfo=UTC)  # Thursday 2 PM
+        for question, hours in (
+            ("How is it tomorrow morning?", "2026-12-25T06:00 to 2026-12-25T12:00"),
+            ("Drifters tonight?", "2026-12-24T18:00 to 2026-12-25T06:00"),
+            ("How salty is it on Saturday?", "2026-12-26T00:00 to 2026-12-27T00:00"),
+            ("Tide at 6 pm", "2026-12-24T16:00 to 2026-12-24T20:00"),
+            ("over the next 12 hours", "2026-12-24T14:00 to 2026-12-25T02:00"),
+            ("on 2026-12-25", ""), ("How is it now?", None), ("How may the plume move?", None),
+            ("What is it like in Elliott Bay?", None)):
+            self.assertEqual(time_asked(question, now), hours, question)
+
+    def test_a_mark_is_about_the_time_asked_about(self, *_):
+        given, asked = "2026-12-23T12:00 to 2026-12-23T18:00", "2026-12-24T06:00 to 2026-12-24T12:00"
+        for mark, when, begins in (
+            (f"; {given}", asked, "2026-12-23T20"), ("", asked, "2026-12-24T14"),
+            (f"; {given}", "", "2026-12-23T20"), (f"; {given}", None, "2026-12-22T00")):
+            _, [scene] = scenes.Marks(when=when).feed(f"[x](show: temp; Elliott Bay{mark})")
+            self.assertEqual(scene["from"][:13], begins)
+        unmarked = Unmarked([], {}, ["Elliott Bay"], when=asked)
+        [scene, _] = [*unmarked.feed("It is 9 °C warm."), *unmarked.finish()]
+        self.assertEqual(scene["scene"]["from"][:13], "2026-12-24T14")
 
     def test_layers_levels_and_waters(self, *_):
         scene = scenes.scene_of("oxygen@bottom; hood canal + Elliott Bay")
