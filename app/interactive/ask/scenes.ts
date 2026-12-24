@@ -193,7 +193,7 @@ export function circleRound({ west, south, east, north }: MapBounds): Circle {
   }
 }
 
-/** The rectangle round a circle: what the camera fits */
+/** The rectangle round a circle */
 export function boundsRound({ lat, lng, km }: Circle): MapBounds {
   const dLat = km / KM_PER_DEGREE
   const dLng = dLat / Math.cos((lat * Math.PI) / 180)
@@ -204,6 +204,14 @@ export function boundsRound({ lat, lng, km }: Circle): MapBounds {
     north: lat + dLat,
   }
 }
+
+/** How much nearer the camera goes than where the whole circle is seen: what is
+ * looked at seldom fills it */
+const NEARER = 1.3
+
+/** What the camera fits to look at a circle */
+export const viewRound = (circle: Circle): MapBounds =>
+  boundsRound({ ...circle, km: circle.km / NEARER })
 
 export const pitchFor = ({ km }: Circle) => (km <= TILTED_KM ? PITCH : 0)
 

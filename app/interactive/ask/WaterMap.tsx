@@ -19,7 +19,7 @@ import { ShoreLineExtension } from "@/components/map/deck/smooth-mask"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
 import { plainName, type Place } from "./places"
-import { boundsRound, pitchFor, type River, type Scene } from "./scenes"
+import { pitchFor, viewRound, type River, type Scene } from "./scenes"
 import { LIT, riverLayers, sceneLayers } from "./SceneView"
 import type { Spot } from "./useExplore"
 import type { useScene } from "./useScene"
@@ -157,7 +157,7 @@ export default function WaterMap({
     scene && area
       ? {
           key: [area.lat, area.lng, area.km].map((x) => x.toFixed(3)).join(),
-          bounds: boundsRound(area),
+          bounds: viewRound(area),
           pitch: pitchFor(area),
         }
       : null
