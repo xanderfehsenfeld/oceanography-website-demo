@@ -20,11 +20,9 @@ import {
 import type { OceanGrid } from "@/lib/ocean/grid"
 import { hold } from "@/lib/ocean/held"
 import { regionAt } from "@/lib/places/regions"
-import {
-  loadDrifters,
-  type DrifterSet,
-} from "@/components/forecast-movie/drifters"
+import type { DrifterSet } from "@/components/forecast-movie/drifters"
 import type { DrifterSetId } from "@/components/forecast-movie/movies"
+import { FRAMES_PER_STEP } from "@/app/interactive/interpolate"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 import { playRange } from "@/app/interactive/ocean/forecast/auto-range"
 import {
@@ -41,6 +39,11 @@ import {
   type Circle,
   type Scene,
 } from "./scenes"
+import {
+  loadSmoothDrifters,
+  smoothPaths,
+  type SmoothSet,
+} from "./smoothDrifters"
 import type { OceanWaters } from "./waters"
 
 const HOUR_MS = 3_600_000
@@ -81,48 +84,82 @@ export const fieldOf = ({ layer, level = "surface" }: Scene) =>
 export const drifterSetAt = ({ lat, lng }: Circle): DrifterSetId =>
   lat < 47.2 && lng < -123.5 ? "wgh0" : "PS"
 
+/** The part of a forecast's drifters that is in a scene's hours */
+export interface DriftHours {
+  set: DrifterSet & Partial<SmoothSet>
+  /** Of `set.times` */
+  first: number
+  last: number
+  /** UTC ms: the scene's hour 0 */
+  from: number
+}
+
+export function hoursOf(
+  set: DriftHours["set"],
+  from: number,
+  to: number
+): DriftHours {
+  const after = set.times.findIndex((time) => time >= to)
+  return {
+    set,
+    first: Math.max(
+      0,
+      set.times.findLastIndex((time) => time <= from)
+    ),
+    last: after < 0 ? set.times.length - 1 : after,
+    from,
+  }
+}
+
+/** One drifter's way through those hours, or null if it is not there */
+export function driftAt(
+  { set, first, last, from }: DriftHours,
+  drifter: number
+): Drift | null {
+  const [lon, lat] = [set.lon[drifter], set.lat[drifter]]
+  const path: [number, number][] = []
+  const hours: number[] = []
+  for (let i = first; i <= last; i++) {
+    if (!Number.isFinite(lon[i]) || !Number.isFinite(lat[i])) break
+    path.push([lon[i], lat[i]])
+    hours.push((set.times[i] - from) / HOUR_MS)
+  }
+  return path.length < 2 ? null : { path, hours }
+}
+
 /**
  * The drifters that are in some waters at a time or, `arriving`, that come
  * into them later, and their way from then on.
  */
 export function driftsOf(
-  set: DrifterSet,
+  within: DriftHours,
   { layer, waters: ids }: Pick<Scene, "layer" | "waters">,
-  waters: OceanWaters,
-  from: number,
-  to: number
+  waters: OceanWaters
 ): Drift[] {
+  const { set, first, last } = within
   const wanted = new Set(ids)
-  const isIn = (lng: number, lat: number) => {
+  const isIn = (drifter: number, i: number) => {
     if (!wanted.size) return true
-    const region = regionAt(waters.grid, lng, lat)
+    const region = regionAt(
+      waters.grid,
+      set.lon[drifter][i],
+      set.lat[drifter][i]
+    )
     return region !== null && wanted.has(region.id)
   }
-  const first = Math.max(
-    0,
-    set.times.findLastIndex((time) => time <= from)
-  )
-  const after = set.times.findIndex((time) => time >= to)
-  const last = after < 0 ? set.times.length - 1 : after
-  const drifts: Drift[] = []
-  set.lon.forEach((lon, i) => {
-    const lat = set.lat[i]
-    const path: [number, number][] = []
-    const hours: number[] = []
-    for (let h = first; h <= last; h++) {
-      if (!Number.isFinite(lon[h]) || !Number.isFinite(lat[h])) break
-      path.push([lon[h], lat[h]])
-      hours.push((set.times[h] - from) / HOUR_MS)
-    }
-    if (path.length < 2) return
-    const startsIn = isIn(...path[0])
+  // Once an hour is enough to see where one goes
+  const step = set.perHour ?? 1
+  const comesIn = (drifter: number) => {
+    for (let i = first + step; i <= last; i += step)
+      if (isIn(drifter, i)) return true
+    return false
+  }
+  return set.lon.flatMap((_, drifter) => {
+    const startsIn = isIn(drifter, first)
     const isWanted =
-      layer === "arriving"
-        ? !startsIn && path.some(([lng, y]) => isIn(lng, y))
-        : startsIn
-    if (isWanted) drifts.push({ path, hours })
+      layer === "arriving" ? !startsIn && comesIn(drifter) : startsIn
+    return (isWanted && driftAt(within, drifter)) || []
   })
-  return drifts
 }
 
 /** Where a drifter is at an hour of its scene */
@@ -223,23 +260,36 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   }, [variable, scene, circle, waters, grid.data, manifest.data, sample])
 
   // ── drifters ──────────────────────────────────────────────────────────────
-  // Single drifters come with their paths
-  const setId =
-    isDrift && !scene?.paths ? (circle ? drifterSetAt(circle) : "PS") : null
+  // Fetched for any scene, such as that of the water a question names: it
+  // takes a second or two to keep their paths off the land, and by the time
+  // an answer wants them they are here
+  const setId = scene ? (circle ? drifterSetAt(circle) : "PS") : null
   const drifters = useSWR(
     setId ? ["ask-drifters", setId] : null,
-    () => loadDrifters(setId!),
+    () => loadSmoothDrifters(setId!),
     ONCE
   )
-  const drifts = useMemo(
-    () =>
-      scene?.paths
-        ? scene.paths.map((path) => ({ path, hours: scene.hours ?? [] }))
-        : isDrift && drifters.data && waters && from !== null && to !== null
-          ? driftsOf(drifters.data, scene, waters, from, to)
-          : null,
-    [isDrift, drifters.data, waters, scene, from, to]
+  const single = useSWR(
+    scene?.paths ? ["ask-paths", scene.key] : null,
+    () => smoothPaths(scene!.paths!, scene!.hours ?? []),
+    ONCE
   )
+  /** To look through all of them with the pointer too */
+  const driftHours = useMemo(
+    () =>
+      isDrift && drifters.data && from !== null && to !== null
+        ? hoursOf(drifters.data, from, to)
+        : null,
+    [isDrift, drifters.data, from, to]
+  )
+  const found = useMemo(
+    () =>
+      scene && !scene.paths && driftHours && waters
+        ? driftsOf(driftHours, scene, waters)
+        : null,
+    [scene, driftHours, waters]
+  )
+  const drifts = scene?.paths ? (single.data ?? null) : found
 
   // ── the clock ─────────────────────────────────────────────────────────────
   const [clock, setClock] = useState({ key: "", hour: 0, playing: false })
@@ -282,7 +332,13 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   }, [playing, span, key])
 
   // ── where to look ─────────────────────────────────────────────────────────
-  const error = (manifest.error ?? grid.error ?? drifters.error) as unknown
+  const error = (manifest.error ??
+    grid.error ??
+    (scene?.paths
+      ? single.error
+      : isDrift
+        ? drifters.error
+        : undefined)) as unknown
   const area = useMemo((): Circle | null => {
     // Single paths are looked at by themselves, not in all of the water they
     // start in
@@ -301,7 +357,9 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     if (isDrift && !drifts && !error) return null
     if (!drifts?.length) return circleRound(waterBounds)
     const all = { ...waterBounds }
-    const points = drifts.flatMap(({ path }) => path)
+    const points = drifts.flatMap(({ path }) =>
+      path.filter((_, i) => i % FRAMES_PER_STEP === 0)
+    )
     const inner = (values: number[]) => {
       values.sort((a, b) => a - b)
       const out = drifts.length > 20 ? LEFT_OUT : 0
@@ -343,6 +401,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
         : null,
     colours,
     drifts,
+    driftHours,
     /** UTC ms, or null for a scene without a time */
     from,
     span,

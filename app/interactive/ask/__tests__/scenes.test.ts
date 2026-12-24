@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 
 import type { DrifterSet } from "@/components/forecast-movie/drifters"
 
@@ -12,8 +12,15 @@ import {
   watersNamedIn,
   withoutLinks,
 } from "../scenes"
-import { drifterSetAt, driftsOf, placeAt } from "../useScene"
+import { smoothPaths } from "../smoothDrifters"
+import { driftsNear } from "../useExplore"
+import { drifterSetAt, driftsOf, hoursOf, placeAt } from "../useScene"
 import type { OceanWaters, Water } from "../waters"
+
+vi.mock("@/app/interactive/landMask", async (original) => ({
+  ...(await original<object>()),
+  loadLandMask: () => Promise.resolve(null),
+}))
 
 const water = (id: string, name: string, cells = 1): Water => ({
   id,
@@ -137,15 +144,55 @@ describe("drifters", () => {
 
   test("have a way through the hours asked for, unless they have stopped", () => {
     const drifts = driftsOf(
-      set,
+      hoursOf(set, 0.5 * HOUR, 2 * HOUR),
       { layer: "drifters", waters: [] },
-      waters,
-      0.5 * HOUR,
-      2 * HOUR
+      waters
     )
     expect(drifts).toHaveLength(1)
     expect(drifts[0].hours).toEqual([-0.5, 0.5, 1.5])
     expect(placeAt(drifts[0], 0)[0]).toBeCloseTo(-121.5)
+  })
+
+  test("near a spot are those in the ring, or the nearest few, never far ones", () => {
+    // About 75 m apart, and one 75 km off
+    const starts = [...Array(9).keys()]
+      .map((i) => -122.4 + i * 0.001)
+      .concat(-121.4)
+    const within = hoursOf(
+      {
+        times: [0, HOUR],
+        lon: starts.map((lng) => Float32Array.of(lng, lng)),
+        lat: starts.map(() => Float32Array.of(47.6, 47.7)),
+      },
+      0,
+      HOUR
+    )
+    const near = (radiusMeters: number, lng = -122.4) =>
+      driftsNear(
+        within,
+        { lat: 47.6, lng, water: "Elliott Bay", radiusMeters },
+        null
+      ).map(({ path }) => Number(path[0][0].toFixed(3)))
+    expect(near(490)).toEqual(
+      starts.slice(0, 7).map((lng) => Number(lng.toFixed(3)))
+    )
+    expect(near(130)).toHaveLength(5)
+    expect(near(490, -123.4)).toEqual([])
+  })
+
+  test("curve between the hours, and pass through the point of each", async () => {
+    const corner: [number, number][] = [
+      [-122, 47],
+      [-121.9, 47],
+      [-121.9, 47.1],
+    ]
+    const [{ path, hours }] = await smoothPaths([corner], [0, 1, 2])
+    expect(hours).toHaveLength(21)
+    expect(hours[5]).toBeCloseTo(0.5)
+    expect(path[10][0]).toBeCloseTo(-121.9)
+    expect(path[20][1]).toBeCloseTo(47.1)
+    // Off the straight line from hour to hour
+    expect(Math.abs(path[5][1] - 47)).toBeGreaterThan(0.001)
   })
 
   test("are those of the coast for Willapa Bay, else Puget Sound's", () => {

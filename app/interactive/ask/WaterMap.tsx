@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { PickingInfo } from "@deck.gl/core"
 import type { MaskExtensionProps } from "@deck.gl/extensions"
 import { GeoJsonLayer, PathLayer, SolidPolygonLayer } from "@deck.gl/layers"
@@ -14,12 +14,14 @@ import DeckMap, {
   type MapSwitch,
 } from "@/components/map/deck/deck-map"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
+import { pathwaysOriginAt } from "@/components/map/deck/pathways-map"
 import { ShoreLineExtension } from "@/components/map/deck/smooth-mask"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
 import { plainName, type Place } from "./places"
 import { boundsRound, pitchFor, type River, type Scene } from "./scenes"
 import { LIT, riverLayers, sceneLayers } from "./SceneView"
+import type { Spot } from "./useExplore"
 import type { useScene } from "./useScene"
 import {
   isDrawnAt,
@@ -43,6 +45,8 @@ const PLUME: Record<"light" | "dark", RGB> = {
   dark: [110, 231, 183],
 }
 const shoreLine = new ShoreLineExtension()
+/** The pointer must move this far for other drifters, screen pixels */
+const LOOK_AGAIN_PX = 4
 const FLAT = { depthWriteEnabled: false } as const
 
 /** What is drawn of some waters: with all of a group, no lines within it */
@@ -69,6 +73,7 @@ export default function WaterMap({
   switches,
   scene,
   stage,
+  onLook,
   sidePanel,
   footer,
   heightClassName,
@@ -86,6 +91,9 @@ export default function WaterMap({
   /** What an answer says, shown in place of the waters */
   scene: Scene | null
   stage: ReturnType<typeof useScene>
+  /** Where the pointer is, when there are drifters to look for; null once it
+   * has left */
+  onLook?: (spot: Spot | null) => void
   sidePanel?: ReactNode
   footer?: ReactNode
   heightClassName?: string
@@ -113,6 +121,33 @@ export default function WaterMap({
     const region = regionAt(waters.grid, lng, lat, NEAR_CELLS)
     const water = region && waters.byId.get(region.id)
     return water ? { water, lng, lat } : null
+  }
+
+  // The drifters near the pointer, from anew once it has moved a little. Over
+  // land the last ones stay
+  const isMoving = useRef(false)
+  const lookedAt = useRef<{ x: number; y: number } | null>(null)
+  const look = (
+    { viewport, x, y }: PickingInfo,
+    at: ReturnType<typeof under>
+  ) => {
+    if (!onLook || !at || !viewport || isMoving.current) return
+    const last = lookedAt.current
+    if (last && Math.hypot(x - last.x, y - last.y) < LOOK_AGAIN_PX) return
+    const origin = pathwaysOriginAt(viewport, x, y)
+    if (!origin) return
+    lookedAt.current = { x, y }
+    onLook({
+      lat: origin.latitude,
+      lng: origin.longitude,
+      radiusMeters: origin.radiusMeters,
+      water: at.water.name,
+    })
+  }
+
+  const leave = () => {
+    lookedAt.current = null
+    onLook?.(null)
   }
 
   // The camera goes where the scene is, once for each place: a phrase about
@@ -160,7 +195,7 @@ export default function WaterMap({
     () => drawnOf(waters, pickedId ? [pickedId] : []),
     [waters, pickedId]
   )
-  const isChosenLit = isPlace && !pointed && hoveredId === pickedId
+  const isChosenLit = !pointed && hoveredId === pickedId
   const sceneRivers = scene?.rivers
   const rivers = useMemo(() => {
     const named = (sceneRivers ?? []).map(([name]) => name)
@@ -241,6 +276,9 @@ export default function WaterMap({
       hoverTarget={hover ? "clickable" : "none"}
       onHover={(info) => {
         const at = under(info)
+        // Off the map, onto a panel that lies over it
+        if (info.x < 0) leave()
+        else look(info, at)
         setHover(
           at && {
             water: at.water,
@@ -250,9 +288,17 @@ export default function WaterMap({
           }
         )
       }}
-      onPointerLeave={() => setHover(null)}
+      onPointerLeave={() => {
+        setHover(null)
+        leave()
+      }}
+      onInteractingChange={(interacting) => {
+        isMoving.current = interacting
+      }}
       onClick={(info) => {
         const at = under(info)
+        // A tap has no hover before it
+        look(info, at)
         if (at) onPick(at.water, at)
       }}
       layers={({ viewState, isDark }) => {
@@ -300,11 +346,12 @@ export default function WaterMap({
           ...(lit.shapes.length && !isChosenLit
             ? highlight("hover", lit, isPlace ? 70 : 0)
             : []),
-          ...(picked && isPlace
+          // It stays while there is data, as an outline that hides none of it
+          ...(picked
             ? highlight(
                 "picked",
                 chosen,
-                130,
+                isPlace ? 130 : 0,
                 reducedMotion ? 1 : pickedOpacity
               )
             : []),

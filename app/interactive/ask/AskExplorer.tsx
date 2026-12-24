@@ -23,6 +23,7 @@ import { placeFinder, sceneOfPlace, type Place } from "./places"
 import { SceneContext } from "./SceneContext"
 import { meansThePick, watersNamedIn, type Scene } from "./scenes"
 import { CloseScene, SceneDock, SceneLegend } from "./SceneView"
+import { useExplore } from "./useExplore"
 import { useScene } from "./useScene"
 import {
   fetchPlumes,
@@ -34,6 +35,7 @@ import {
 
 const WaterMap = dynamic(() => import("./WaterMap"), { ssr: false })
 
+const HOUR_MS = 3_600_000
 /** One list, always the same */
 const NO_PLUMES: Plume[] = []
 
@@ -148,7 +150,20 @@ function AskMap({
   const hasConversation = useHasConversation()
   const aui = useAui()
   const isWide = useWideWindow()
-  const stage = useScene(scene, waters.data ?? null)
+  const answer = useScene(scene, waters.data ?? null)
+  // With drifters on the map the pointer finds others: while it does, the
+  // map, its legend and its time are about those
+  const explore = useExplore(answer.driftHours, answer.span)
+  const { found } = explore
+  const stage =
+    found && answer.from !== null
+      ? {
+          ...answer,
+          drifts: found.drifts,
+          hour: found.hour,
+          time: answer.from + found.hour * HOUR_MS,
+        }
+      : answer
 
   // Clearing the conversation gives the whole map back
   const giveBack = useEffectEvent(() => onScene(null))
@@ -185,7 +200,17 @@ function AskMap({
   )
   const answers = hasConversation && <AskAnswers />
   // A place alone needs no legend or time: the answer names it
-  const shownData = scene?.layer === "place" ? null : scene
+  const shownData: Scene | null =
+    scene?.layer === "place"
+      ? null
+      : scene && found
+        ? {
+            ...scene,
+            layer: "drifters",
+            water: `From near the pointer, ${found.water}`,
+            km: undefined,
+          }
+        : scene
   return (
     <ExplorerLayout
       about={{
@@ -237,6 +262,7 @@ function AskMap({
             }
             scene={scene}
             stage={stage}
+            onLook={explore.canLook ? explore.look : undefined}
             sidePanel={isWide && answers}
             heightClassName={
               hasConversation ? "max-h-[42dvh] min-h-[42dvh]" : undefined
@@ -256,11 +282,15 @@ function AskMap({
             }
             controls={
               shownData && (
-                <SceneDock
-                  scene={shownData}
-                  stage={stage}
-                  onClose={isWide ? () => onScene(null) : undefined}
-                />
+                // Its time is the answer's. A finger never leaves the map, so
+                // touching this is what ends the look at other drifters
+                <div onPointerDownCapture={() => explore.look(null)}>
+                  <SceneDock
+                    scene={shownData}
+                    stage={stage}
+                    onClose={isWide ? () => onScene(null) : undefined}
+                  />
+                </div>
               )
             }
             footer={isWide && dock}
