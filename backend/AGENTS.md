@@ -13,9 +13,8 @@ Quick commands
 - Migrations and DB tasks:
   - uv run --env-file=.env python manage.py migrate
   - Create superuser: uv run --env-file=.env python manage.py createsuperuser
-- Load provided world shapefile into DB:
-  - uv run --env-file=.env python manage.py shell
-    then inside the shell: from world.load import run; run()
+- Archive the latest drifter forecasts:
+  - uv run --env-file=.env python manage.py archive_drifters
 - Tests (Django test runner):
   - Run full test suite: uv run --env-file=.env python manage.py test
   - Run a single test: uv run --env-file=.env python manage.py test <module.Class.test_method>
@@ -111,9 +110,10 @@ High-level architecture
 - Django project root: liveocean_data_service/
   - settings.py configures GeoDjango ("django.contrib.gis") and PostGIS backend.
 - Main app: world/
-  - models.py: WorldBorder model with MultiPolygonField (mpoly) storing shapefile geometries.
-  - load.py: LayerMapping based import of the provided shapefile (world/data/TM_WORLD_BORDERS-0.3.shp).
-  - tests.py: Django TestCase usage (empty placeholder currently).
+  - models.py: LiveOceanDrifterForecast (cache of the latest forecast), DriftForecast and DrifterTrack (the archive), AskUsage.
+  - archive.py, management/commands/archive_drifters.py: keep each day's forecast.
+  - ask/: the assistant (Gemini) and its read-only tools.
+  - tests/: Django tests.
 - Entry point: manage.py (standard Django management commands).
 - pyproject.toml sets Python requirement (>=3.14) and lists core deps (django, psycopg2-binary, python-dotenv).
 
@@ -122,8 +122,8 @@ Key conventions and repo-specific patterns
 - GeoDjango/PostGIS expectation: DATABASES in settings.py use 'django.contrib.gis.db.backends.postgis' and environment variables for credentials.
   - Important env vars (used in settings.py/.env): PG_DB_NAME, PG_USER, PG_PSWD, PG_HOST_DEV, PG_HOST, PG_PORT.
   - settings.py switches host key between PG_HOST_DEV (when DEBUG=True) and PG_HOST (when DEBUG=False).
-- Data import: world/load.py uses LayerMapping with explicit field mapping (world_mapping). If updating model fields ensure mapping keys match shapefile attributes.
-- Geometry field name: MultiPolygonField is named "mpoly" across model and LayerMapping.
+- Geometry: tracks are lines (`path`, SRID 4326); `release` is geography, so distances are in metres.
+- The assistant's tools only read, check their arguments, and return small summaries.
 - Use uv to run python/manage.py commands; pass --env-file=.env to load environment variables consistently.
 
 Important files to check when reasoning across the repo
@@ -131,7 +131,7 @@ Important files to check when reasoning across the repo
 - README.md — setup and run instructions (source for many commands in this file).
 - pyproject.toml — Python version and dependency hints.
 - liveocean_data_service/settings.py — DB, installed apps, and GeoDjango setup.
-- world/load.py & world/models.py — shapefile import logic and model schema.
+- world/models.py, world/archive.py, world/ask/tools.py
 
 AI assistant / tooling notes
 
@@ -140,8 +140,8 @@ AI assistant / tooling notes
 
 If making edits
 
-- Keep changes surgical. If updating model fields, also update world_mapping in world/load.py and any data files.
-- Verify DB migrations run cleanly and that LayerMapping import still matches shapefile attribute names.
+- Keep changes surgical.
+- Verify DB migrations run cleanly.
 
 Contact / further guidance
 

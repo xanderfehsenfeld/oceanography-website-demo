@@ -48,3 +48,5 @@ storybook-static
 # downloaded/copied by `pnpm run search:index`; and its embedding cache
 /public/models
 /.cache
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
