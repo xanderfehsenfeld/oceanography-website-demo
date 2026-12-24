@@ -12,8 +12,8 @@ import { parseAnswer, upTo, type Block, type Scene } from "./scenes"
 /** The pointer must rest on a phrase this long: it may only be passing */
 const REST_MS = 250
 /** Letters a second at least, and the share of what is waiting besides */
-const LETTERS_PER_SECOND = 90
-const CATCH_UP_PER_SECOND = 1.6
+const LETTERS_PER_SECOND = 45
+const CATCH_UP_PER_SECOND = 0.8
 
 /**
  * How much of a text to show: it is written out steadily, however unevenly
