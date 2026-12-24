@@ -123,22 +123,21 @@ export const ELEVATION_SOURCE = {
 // ─── which tiles ─────────────────────────────────────────────────────────────
 
 /**
- * Height error allowed in a shore tile's mesh, in exaggerated metres: 3 m
+ * Height error allowed in a shore tile's mesh, in exaggerated metres: 9 m
  * from zoom 12, where a tile pixel is 26 m of ground, doubling with each
- * zoom out to stay about a tenth of a pixel. A fixed 3 m made a regional
+ * zoom out to stay about a tenth of a pixel. A fixed error made a regional
  * view's tiles, whose pixels are hundreds of metres across, mesh nearly
  * every pixel. (Shading does not suffer: normals come from the height grid,
  * not from the triangles.)
  */
 export const meshErrorForZoom = (z: number) =>
-  3 * 2 ** Math.min(5, Math.max(0, 12 - z))
+  9 * 2 ** Math.min(5, Math.max(0, 12 - z))
 
 /**
- * The sea floor is drawn compressed and at half the land's relief (see
- * bathymetry.ts), so an error that is invisible on a mountainside would
- * flatten it away.
+ * The sea floor's shapes are gentler than the land's, so an error that is
+ * invisible on a mountainside would flatten them away.
  */
-const FLOOR_ERROR_DIVISOR = 8
+const FLOOR_ERROR_DIVISOR = 24
 
 type TileIndicesOptions = Parameters<Tileset2D["getTileIndices"]>[0]
 
@@ -596,11 +595,11 @@ export interface TerrainTilesLayerProps {
 
 /**
  * How tall the land is drawn at a camera zoom, relative to the mesh (which
- * is built at TERRAIN_EXAGGERATION, twice true height). A regional view
+ * is built taller than true height, see bathymetry.ts). A regional view
  * needs that much or the mountains read as flat. Close up it does harm:
  * ground cut by many small ravines (the Willapa Hills, say) becomes a field
  * of needles that look like trees. So the exaggeration fades out as the
- * camera closes in, to true height from deck.gl zoom 12. In steps, so that
+ * camera closes in, to half of that from deck.gl zoom 12. In steps, so that
  * zooming does not rebuild every tile's layer on every frame.
  */
 export function reliefForZoom(zoom: number) {

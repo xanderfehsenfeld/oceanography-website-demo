@@ -114,6 +114,11 @@ def cast_by_number(number) -> Cast | None:
     return next((cast for cast in casts() if cast.number == number), None)
 
 
+def depths_of(cast) -> list[float]:
+    """Where a cast's bottles were closed, metres, shallowest first"""
+    return sorted({z for depths, *_ in cast.profiles.values() for z in depths})
+
+
 def off_by(cast, variable) -> float | None:
     """How far the model is from what a cast measured, up or down, on average"""
     _, real, model = cast.profiles.get(variable, ((), (), ()))

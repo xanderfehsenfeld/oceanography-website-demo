@@ -148,7 +148,7 @@ function PlaceName({ name, place }: { name: string; place: Place }) {
 }
 
 function Phrase({ scene, text }: { scene: Scene; text: string }) {
-  const { shown, show, point } = useShownScene()
+  const { shown, show, peek, point } = useShownScene()
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
   const isShown = shown === scene.key
@@ -174,7 +174,7 @@ function Phrase({ scene, text }: { scene: Scene; text: string }) {
         if (scene.layer !== "drifter")
           point({ waters: scene.waters, rivers: [] })
         if (!isShown)
-          timer.current = window.setTimeout(() => show(scene), REST_MS)
+          timer.current = window.setTimeout(() => peek(scene), REST_MS)
       }}
       onPointerLeave={() => {
         window.clearTimeout(timer.current)

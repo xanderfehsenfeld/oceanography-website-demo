@@ -52,6 +52,7 @@ import {
   LIT,
   riverLayers,
   roughDepth,
+  sampleLayers,
   sceneLayers,
 } from "./SceneView"
 import { depthAt, placeOnFloor } from "./seaFloor"
@@ -97,6 +98,9 @@ const drawnOf = (waters: OceanWaters | null, ids: readonly string[]) => {
   }
 }
 
+/** deck.gl's. Closer than this the basemap has no more to show */
+const SAMPLE_ZOOM = 13.5
+
 /** What a scene is about, to tell whether the next is about somewhere else */
 const placeOf = ({ key, waters, paths, sample }: Scene) =>
   // Single drifters and samples are looked at by themselves
@@ -126,6 +130,7 @@ export default function WaterMap({
   landPanels,
   switches,
   scene,
+  isPeek,
   stage,
   onLook,
   sidePanel,
@@ -148,6 +153,8 @@ export default function WaterMap({
   switches: MapSwitch[]
   /** What an answer says, shown in place of the waters */
   scene: Scene | null
+  /** It is only pointed at: the camera does not go there */
+  isPeek: boolean
   stage: ReturnType<typeof useScene>
   /** Where the pointer is, when there are drifters to look for; null once it
    * has left */
@@ -268,9 +275,12 @@ export default function WaterMap({
           key: [area.lat, area.lng, area.km].map((x) => x.toFixed(3)).join(),
           bounds: isWhole ? boundsRound(area) : viewRound(area),
           pitch:
-            scene.layer === "tide" || level !== null
+            // Samples hang below the surface: from above they are only dots
+            scene.layer === "tide" || level !== null || scene.depths
               ? DEFAULT_3D_PITCH
               : pitchFor(area),
+          // Close enough to tell the bottles of one sample apart
+          ...(scene.sample && { maxZoom: SAMPLE_ZOOM }),
         }
       : null
   // Until it is known where that is, the camera stays where it is
@@ -287,7 +297,11 @@ export default function WaterMap({
     lastFocus !== null &&
     (wentTo.scene === scene?.key ||
       (wentTo.place === place && (wentTo.hasMoved || Boolean(scene?.isAsked))))
-  if (scene ? focus && focus.key !== lastFocus?.key && !isThere : lastFocus) {
+  if (scene && isPeek) {
+    // The camera is the reader's until they click
+  } else if (
+    scene ? focus && focus.key !== lastFocus?.key && !isThere : lastFocus
+  ) {
     setLastFocus(focus)
     setWentTo({ scene: scene?.key ?? "", place, hasMoved: false })
     // The map moves away under a pointer that is still
@@ -409,13 +423,14 @@ export default function WaterMap({
       coastline={
         isPlace ? { color: [...WATER[theme], 255], width: 1.5 } : undefined
       }
-      overlayLayers={({ isDark }) =>
-        riverLayers(
+      overlayLayers={({ isDark, viewState }) => [
+        ...(scene ? sampleLayers(scene, hasFloor, viewState.zoom) : []),
+        ...riverLayers(
           rivers,
           isDark,
           (pointed?.rivers ?? []).map(([name]) => plainName(name))
-        )
-      }
+        ),
+      ]}
       hoverTarget={hover ? "clickable" : "none"}
       onHover={(info) => {
         const at = under(info)

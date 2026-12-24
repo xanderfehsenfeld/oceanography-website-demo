@@ -62,7 +62,13 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
     revalidateOnFocus: false,
   })
   const plumes = useSWR("ask-plumes", fetchPlumes, { revalidateOnFocus: false })
-  const [scene, setScene] = useState<Scene | null>(null)
+  const [scene, setSceneShown] = useState<Scene | null>(null)
+  /** Only pointed at in an answer: the camera stays where it is */
+  const [isPeek, setIsPeek] = useState(false)
+  const setScene = (scene: Scene | null) => {
+    setSceneShown(scene)
+    setIsPeek(false)
+  }
   const [pointed, setPointed] = useState<Place | null>(null)
   const rivers = plumes.data?.rivers
   const pickedId = pick?.water.id
@@ -125,6 +131,10 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
         value={{
           shown: scene?.key ?? null,
           show: setScene,
+          peek: (scene) => {
+            setSceneShown(scene)
+            setIsPeek(true)
+          },
           point: setPointed,
           find,
           visit: (name, place) =>
@@ -136,6 +146,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
           plumes={plumes.data?.plumes}
           pointed={pointed}
           scene={scene}
+          isPeek={isPeek}
           onScene={setScene}
           water={pick?.water ?? null}
           onPick={(water, at) => setPick({ water, at })}
@@ -154,6 +165,7 @@ function AskMap({
   plumes,
   pointed,
   scene,
+  isPeek,
   onScene,
   water,
   onPick,
@@ -164,6 +176,7 @@ function AskMap({
   plumes: Plume[] | undefined
   pointed: Place | null
   scene: Scene | null
+  isPeek: boolean
   onScene: (scene: Scene | null) => void
   water: Water | null
   onPick: (water: Water, at: NonNullable<Pick["at"]>) => void
@@ -359,6 +372,7 @@ function AskMap({
                   : []
               }
               scene={scene}
+              isPeek={isPeek}
               stage={stage}
               onLook={explore.canLook ? explore.look : undefined}
               sidePanel={isWide && answers}

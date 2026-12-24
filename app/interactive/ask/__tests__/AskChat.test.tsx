@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import { http, HttpResponse } from "msw"
 import { setupServer } from "msw/node"
 import { SWRConfig } from "swr"
@@ -192,6 +198,7 @@ describe("AskChat", () => {
     const onScene = vi.fn<(scene: Scene | null) => void>()
     const onQuestion = vi.fn<(text: string) => void>()
     const show = vi.fn<(scene: Scene) => void>()
+    const peek = vi.fn<(scene: Scene) => void>()
     const point = vi.fn()
     const visit = vi.fn()
     const place = { waters: ["a", "b"], rivers: [] }
@@ -206,6 +213,7 @@ describe("AskChat", () => {
             value={{
               shown: null,
               show,
+              peek,
               point,
               visit,
               find: (text) =>
@@ -230,7 +238,13 @@ describe("AskChat", () => {
     expect(onQuestion).toHaveBeenCalledWith("How is it?")
     expect(onScene).toHaveBeenCalledOnce()
     expect(onScene.mock.calls[0][0]).toMatchObject(plume)
-    fireEvent.click(screen.getByRole("button", { name: "the tide falls" }))
+    const phrase = screen.getByRole("button", { name: "the tide falls" })
+    // Pointed at, it is shown without the camera going there
+    const over = new MouseEvent("pointerover", { bubbles: true })
+    fireEvent(phrase, Object.assign(over, { pointerType: "mouse" }))
+    await waitFor(() => expect(peek.mock.calls[0]?.[0]).toMatchObject(tide))
+    expect(show).not.toHaveBeenCalled()
+    fireEvent.click(phrase)
     expect(show.mock.calls[0][0]).toMatchObject(tide)
 
     const name = screen.getByRole("button", { name: "Puget Sound" })
