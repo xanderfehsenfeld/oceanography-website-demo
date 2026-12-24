@@ -1,4 +1,5 @@
 import json
+import time
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -6,11 +7,12 @@ import responses
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from world.archive import archive_forecast
-from world.ask import samples, scenes, tools
+from world.ask import fields, gemini, samples, scenes, tools
 from world.ask.gemini import URL
 from world.ask.ocean import BASE
 from world.ask.places import places
 from world.ask.regions import water_name
+from world.ask.waters import named_in
 
 GEMINI = URL.format("test-model")
 START = datetime(2026, 12, 21, 16)
@@ -135,12 +137,18 @@ class ToolTests(SimpleTestCase):
         self.assertEqual(water_name(47.75, -122.85), "Dabob Bay")
         self.assertEqual(water_name(47.62, -121.0), "water without a name")
 
+    def test_finds_the_waters_in_a_question(self):
+        self.assertEqual(named_in("Is hood canal like Elliott Bay?"), ["Hood Canal", "Elliott Bay"])
+        self.assertEqual(named_in("How deep is the sea?"), [])
+
     def test_suggests_waters_with_a_similar_name(self):
         result = tools.run("drifters_released_in", {"water": "dabob", "area": "puget_sound"})
         self.assertIn("Dabob Bay", result["error"])
 
     @responses.activate
     def test_tides_turn_where_the_sea_level_does(self):
+        fields._newest.clear()
+        self.addCleanup(fields._newest.clear)
         responses.get(f"{BASE}/forecast/latest.json", json={"manifest": "d/manifest.json"})
         responses.get(f"{BASE}/forecast/d/manifest.json", json={
             "start": "2026-12-22T00:00:00Z",
@@ -152,6 +160,17 @@ class ToolTests(SimpleTestCase):
                          [("high", "Mon 2026-12-21 18:00 Pacific")])
         self.assertEqual([(t["tide"], t["at"]) for t in tides["coming"]],
                          [("low", "Mon 2026-12-21 20:00 Pacific")])
+
+    @responses.activate
+    def test_does_not_go_back_to_an_older_forecast(self):
+        fields._newest.clear()
+        self.addCleanup(fields._newest.clear)
+        for day in ("2026-12-24", "2026-12-23"):
+            responses.get(f"{BASE}/forecast/latest.json", json={"manifest": f"{day}/manifest.json"})
+        with patch("world.ask.fields.read_json", side_effect=lambda path: path), \
+                patch("world.ask.fields.LATEST_SECONDS", -1):
+            self.assertEqual({fields.latest(), fields.latest()},
+                             {"forecast/2026-12-24/manifest.json"})
 
     def test_finds_places(self):
         names = [p["name"] for p in tools.run("find_place", {"name": "hood canal"})["places"]]
@@ -241,8 +260,19 @@ class AskViewTests(TestCase):
             "messages": [{"role": "user", "text": "Why?"}], "context": "Hood Canal"}),
             content_type="application/json")
         sent = json.loads(responses.calls[0].request.body)["contents"]
-        self.assertEqual([p["text"] for p in sent[-1]["parts"]],
+        self.assertEqual([p["text"] for p in sent[-1]["parts"]][:2],
                          ["[The page shows: Hood Canal]", "Why?"])
+
+    @responses.activate
+    def test_a_named_water_is_looked_up_before_the_model_is_asked(self):
+        self.reply({"text": "Fresh."})
+        with patch("world.ask.tools.run", return_value={"water": "Dabob Bay"}):
+            events = self.stream("How is dabob bay?")
+        self.assertEqual(events[0], {
+            "tool": {"name": "water_report", "arguments": {"water": "Dabob Bay"}}})
+        sent = json.loads(responses.calls[0].request.body)
+        self.assertIn("Already looked up", sent["contents"][-1]["parts"][1]["text"])
+        self.assertEqual(sent["toolConfig"]["functionCallingConfig"]["mode"], "AUTO")
 
     @responses.activate
     def test_stops_at_the_daily_limit(self):
@@ -325,6 +355,7 @@ class SceneTests(SimpleTestCase):
             ("a [b] c", "a [b] c"), ("[x](http://y.z)", "[x](http://y.z)"),
             ("the [plume](show: plumes; Elliott", "the plume"), ("an open [bracket", "an open bracket"),
             ("no words [ (show: sample@temp; 7060) ].", "no words ."), ("nor (show: tide; x) here", "nor  here"),
+            ("[warm](how_usual; temp; Hood Canal) now", "warm now"),
             ("cut off (show: ti", "cut off "), ("a (see b) c (s", "a (see b) c (s"),
         ):
             marks = scenes.Marks()
@@ -356,6 +387,12 @@ class SampleTests(SimpleTestCase):
         self.assertEqual(result["samples_then"], "none")
         self.assertRegex(result["nearest_in_time"]["taken"], "201[45]")
 
+    def test_a_sample_for_every_variable(self):
+        with patch("world.ask.tools._now_and_measured", return_value=None):
+            result = tools.run("samples_against_model", {"water": "Hood Canal", "variable": "all"})
+        self.assertEqual(list(result), samples.VARIABLES)
+        self.assertIn("(show: sample@oxygen; ", result["oxygen"]["mark"])
+
     def test_words_fit_the_record(self):
         """`CLOSE` is what half and three quarters of all casts keep within"""
         for variable, limits in samples.CLOSE.items():
@@ -369,3 +406,21 @@ class SampleTests(SimpleTestCase):
         self.assertIn("variable must be", result["error"])
         self.assertIn("nobody took samples", tools.run("real_samples", {"water": "Budd Inlet",
                       "first_year": 2020, "last_year": 2020, "calendar_month": 5})["error"])
+
+
+class PatienceTests(SimpleTestCase):
+    def test_a_long_wait_has_signs_of_life(self):
+        def slow():
+            time.sleep(0.2)
+            yield {"a": 1}
+
+        def broken():
+            yield {"a": 1}
+            raise gemini.Busy("too busy", 503)
+
+        with patch.object(gemini, "STILL_HERE_SECONDS", 0.05):
+            pieces = list(gemini._with_signs_of_life(slow()))
+            self.assertIsNone(pieces[0])
+            self.assertEqual(pieces[-1], {"a": 1})
+            with self.assertRaises(gemini.Busy):
+                list(gemini._with_signs_of_life(broken()))

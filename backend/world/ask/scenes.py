@@ -35,7 +35,9 @@ FORECAST_HOURS = 72
 DEFAULT_HOURS = 24
 MIN_HOURS = 3
 
-MARK = re.compile(r"\[([^\[\]\n]{1,300})\]\(\s*show:([^()\n]{1,200})\)")
+# "show:" is forgotten now and then: whatever is no link is a mark all the same
+MARK = re.compile(r"\[([^\[\]\n]{1,300})\]\(\s*(?:show:)?([^()\n;]*(?:;[^()\n]*)?)\)")
+IS_LINK = re.compile(r"\s*(https?:|/|#)")
 # A mark round no words: "(show: tide; Elliott Bay)", also in brackets
 BARE = re.compile(r"\[?\s*\(\s*show:[^()\n]*\)\s*\]?")
 # Where a mark can begin, though only its first letters may have come
@@ -214,7 +216,7 @@ class Marks:
                 break
             start = begins.start()
             ready, self.held = ready + self.held[:start], self.held[start:]
-            if mark := MARK.match(self.held):
+            if (mark := MARK.match(self.held)) and not IS_LINK.match(mark[2]):
                 phrase, asked = mark.groups()
                 scene = scene_of(asked)
                 if scene:

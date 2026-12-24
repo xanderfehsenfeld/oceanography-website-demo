@@ -41,6 +41,8 @@ class FieldTests(SimpleTestCase):
         ):
             patched.start()
             self.addCleanup(patched.stop)
+        fields._newest.clear()
+        self.addCleanup(fields._newest.clear)
         self.clear()
         self.addCleanup(self.clear)
         mocked = responses.RequestsMock(assert_all_requests_are_fired=False)

@@ -4,8 +4,11 @@ https://aistudio.google.com/api-reference/generate-content"""
 
 import json
 import logging
+import re
 import time
 from collections.abc import Iterator
+from queue import Empty, Queue
+from threading import Event, Thread
 
 import requests
 from django.conf import settings
@@ -13,30 +16,40 @@ from django.utils import timezone
 
 from . import tools
 from .scenes import FIELDS, OTHERS, Marks, scene_of
+from .waters import named_in
 
 logger = logging.getLogger(__name__)
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?alt=sse"
-# By when the answer has to begin. The website's proxy gives up after about
-# 30 s in which nothing comes
-DEADLINE_SECONDS = 27
+# By when the answer has to begin: a question about everything takes several
+# rounds of looking things up
+DEADLINE_SECONDS = 100
 # How long it may then take to be written
-WRITING_SECONDS = 30
+WRITING_SECONDS = 60
 # How long to wait for a model while there is another to try
-PATIENCE_SECONDS = 9
-MAX_ROUNDS = 6
+PATIENCE_SECONDS = 25
+# The website's proxy gives up after about 30 s in which nothing comes, so
+# something is sent this often while the model thinks
+STILL_HERE_SECONDS = 10
+MAX_ROUNDS = 8
+SESSION = requests.Session()
+# A question with these is not answered by the report on a water
+OTHER_SUBJECTS = re.compile(
+    r"\b(where is|speed|fast|currents?|drifters?|usual|common|normal|typical|standard|samples?|"
+    r"history|record|19\d\d|20\d\d)\b", re.IGNORECASE)
 
 INSTRUCTIONS = """\
 You answer questions about the ocean data on the LiveOcean website: Puget Sound,
 the Salish Sea and the coast from Oregon to Vancouver Island. LiveOcean is a computer model
-run by the University of Washington. It is now {now} Pacific time.
+run by the University of Washington.
 
 What to say
 - Use the tools for anything about this data or the forecast. Every number about it
   must come from a tool result, or from what the page shows, in this conversation.
   If no tool answers exactly, give the nearest thing one does, and say what it is.
-- For how a water is or what is going on in it, call water_report first, and other
-  tools only for what it lacks. Ask for all the tools you need at once.
+- For how a water is or what is going on in it, call water_report first, unless it is
+  already looked up, and other tools only for what it lacks. Ask for all the tools you need
+  at once: each time you ask, the reader waits.
 - Then put it together: begin with what is most interesting or unusual, and explain
   how things hang together, such as a river's plume that makes the surface fresh, the
   tide and wind that move it, the drifters that show where it goes, and what that
@@ -132,6 +145,17 @@ Show it on the map
   must be about the main point and the water asked about. Do not mention the marks.
 - Mark nothing that the forecast does not have, such as past years."""
 
+EVERYTHING = re.compile(
+    r"\b(everything|(every|each) (single )?(variable|measure\w*)|(all|full|complete) (of )?"
+    r"(the |your )?(data|variables|report|numbers|details))\b", re.IGNORECASE)
+# Said only with such a question: with any other it makes lists of answers
+LEAVE_NOTHING_OUT = """\
+[Everything was asked for: leave nothing out, also what is ordinary, and be as long as that
+takes. After one or two sentences on what matters most, a "- " list with an item for each of
+temperature, salinity, oxygen, phytoplankton, nitrate, pH and aragonite, then river plumes,
+tide, wind, where the water goes and the real samples. Each item has the value now, where it is
+going, how usual it is if a tool says so, and a mark of its own, up to 12 in all.]"""
+
 
 class AskError(Exception):
     """The assistant could not answer; `status` is for our own response"""
@@ -150,9 +174,13 @@ def _generate(model, contents, seconds_left, mode) -> Iterator[dict]:
     now = timezone.now().astimezone(tools.PACIFIC)
     body = {
         "systemInstruction": {"parts": [{"text": INSTRUCTIONS.format(
-            now=f"{now:%A %Y-%m-%d %H:%M}", today=f"{now:%Y-%m-%d}",
+            today=f"{now:%Y-%m-%d}",
             layers=", ".join(FIELDS + OTHERS))}]},
-        "contents": contents,
+        # The time is said last: Gemini is quicker with a beginning that it has
+        # seen before, which it has not if that changes every minute
+        "contents": [*contents[:-1], {**contents[-1], "parts": [
+            *contents[-1]["parts"],
+            {"text": f"[It is now {now:%A %Y-%m-%d %H:%M} Pacific time.]"}]}],
         "tools": [{"functionDeclarations": tools.DECLARATIONS}],
         "toolConfig": {"functionCallingConfig": {
             "mode": mode}},
@@ -162,7 +190,7 @@ def _generate(model, contents, seconds_left, mode) -> Iterator[dict]:
         },
     }
     try:
-        with requests.post(
+        with SESSION.post(
                 URL.format(model), json=body, stream=True,
                 headers={"x-goog-api-key": settings.GEMINI_API_KEY},
                 timeout=max(1, seconds_left)) as response:
@@ -186,30 +214,85 @@ def _generate(model, contents, seconds_left, mode) -> Iterator[dict]:
         raise AskError("The assistant cannot be reached right now.")
 
 
+def _with_signs_of_life(pieces) -> Iterator[dict | None]:
+    """The pieces as they come, and None whenever there has been none for a
+    while. They are read in a thread, as reading waits"""
+    waiting, done, stopped = Queue(), object(), Event()
+
+    def read():
+        try:
+            for piece in pieces:
+                waiting.put(piece)
+                if stopped.is_set():
+                    break
+            waiting.put(done)
+        except Exception as error:
+            waiting.put(error)
+
+    Thread(target=read, daemon=True).start()
+    try:
+        while True:
+            try:
+                piece = waiting.get(timeout=STILL_HERE_SECONDS)
+            except Empty:
+                yield None
+                continue
+            if piece is done:
+                return
+            if isinstance(piece, Exception):
+                raise piece
+            yield piece
+    finally:
+        # The reader has gone: no more is read than the piece that is coming
+        stopped.set()
+
+
 def answer(messages, context="") -> Iterator[dict]:
     """`messages`: [{"role": "user" or "assistant", "text": ...}], the last
     one the question; `context`: what the page shows beside the chat.
 
     The answer as events: {"tool": what is being looked up}, {"scene": what
     the map can show}, always before the {"text": piece} that links to it,
-    and {"reset": True} when the text so far does not count after all."""
+    {"reset": True} when the text so far does not count after all, and
+    {"waiting": True} when there has been nothing to send for a while."""
     deadline = time.monotonic() + DEADLINE_SECONDS
     contents = [{"role": "user" if m["role"] == "user" else "model",
                  "parts": [{"text": m["text"]}]} for m in messages]
     if context:
         contents[-1]["parts"].insert(0, {"text": f"[The page shows: {context}]"})
+    # What it would look up first is looked up before it is asked, which saves
+    # its first reply
+    is_ready = False
+    question = messages[-1]["text"]
+    waters = named_in(question)
+    if len(waters) == 1 and not OTHER_SUBJECTS.search(question):
+        water = {"water": waters[0]}
+        calls = [("water_report", water)]
+        if EVERYTHING.search(question):
+            calls += [("samples_against_model", {**water, "variable": "all"}),
+                      *(("forecast_conditions", {**water, "variable": v}) for v in FIELDS)]
+        for name, arguments in calls:
+            yield {"tool": {"name": name, "arguments": arguments}}
+        found = [(name, arguments, result) for (name, arguments), result
+                 in zip(calls, tools.run_all(calls)) if "error" not in result]
+        is_ready = bool(found)
+        contents[-1]["parts"] += [
+            {"text": f"[Already looked up: {name} {json.dumps(arguments)}: {json.dumps(result)}]"}
+            for name, arguments, result in found]
+    if EVERYTHING.search(question):
+        contents[-1]["parts"].append({"text": LEAVE_NOTHING_OUT})
     *others, last = settings.GEMINI_MODELS
     for model in others:
         try:
-            yield from _converse(model, contents, deadline, PATIENCE_SECONDS)
+            yield from _converse(model, contents, deadline, PATIENCE_SECONDS, is_ready)
             return
         except Busy as busy:
             logger.warning("%s: %s", model, busy)
             yield {"reset": True}
-    yield from _converse(last, contents, deadline, DEADLINE_SECONDS)
+    yield from _converse(last, contents, deadline, DEADLINE_SECONDS, is_ready)
 
 
-def _converse(model, contents, deadline, patience) -> Iterator[dict]:
+def _converse(model, contents, deadline, patience, is_ready) -> Iterator[dict]:
     # Its own copy: a model starts afresh, without another's thought signatures
     contents = list(contents)
     lead = None
@@ -220,9 +303,13 @@ def _converse(model, contents, deadline, patience) -> Iterator[dict]:
         parts, calls, marks, wrote, reason = [], [], Marks(), False, None
         # It has to look something up before it says anything: left to choose,
         # it sometimes makes the numbers up
-        mode = ("ANY" if round_number == 0 else
+        mode = ("ANY" if round_number == 0 and not is_ready else
                 "AUTO" if round_number < MAX_ROUNDS - 1 else "NONE")
-        for piece in _generate(model, contents, min(seconds_left, patience), mode):
+        for piece in _with_signs_of_life(
+                _generate(model, contents, min(seconds_left, patience), mode)):
+            if piece is None:
+                yield {"waiting": True}
+                continue
             candidate = (piece.get("candidates") or [{}])[0]
             reason = candidate.get("finishReason") or piece.get("promptFeedback") or reason
             for part in (candidate.get("content") or {}).get("parts") or []:
@@ -257,10 +344,8 @@ def _converse(model, contents, deadline, patience) -> Iterator[dict]:
         results = []
         for call in calls:
             yield {"tool": {"name": call["name"], "arguments": call.get("args") or {}}}
-            try:
-                result = tools.run(call["name"], call.get("args"))
-            except requests.RequestException:
-                result = {"error": "the data could not be read right now"}
+        found = tools.run_all([(call["name"], call.get("args")) for call in calls])
+        for call, result in zip(calls, found):
             lead = result.get(tools.MARK, lead)
             results.append({"functionResponse": {
                 "name": call["name"], "response": result,

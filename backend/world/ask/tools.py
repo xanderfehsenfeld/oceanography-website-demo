@@ -951,6 +951,13 @@ def _now_and_measured(water, variable, chosen):
 
 
 def samples_against_model(water, variable="salt", year=None, calendar_month=None):
+    if variable == "all":
+        found = {v: run("samples_against_model", {
+            "water": water, "variable": v, "year": year, "calendar_month": calendar_month})
+            for v in samples.VARIABLES}
+        return {v: {"for_example": one["for_example"],
+                    "mark": f"(show: sample@{v}; {one['id_of_the_example']})"}
+                if "for_example" in one else one for v, one in found.items()}
     _one_of(variable, "variable", samples.VARIABLES)
     name, taken = _sampled(water, year, year, calendar_month)
     can_compare = [c for c in taken if samples.off_by(c, variable) is not None]
@@ -1276,8 +1283,8 @@ _TOOLS = [
           "now beside what was measured. For whether the model can be trusted there, and to back "
           "up or question an answer with a real measurement. This time of year unless told.",
           {"water": _WATER["water"],
-           "variable": {"type": "STRING", "enum": samples.VARIABLES, "description":
-                        "default salt"},
+           "variable": {"type": "STRING", "enum": [*samples.VARIABLES, "all"], "description":
+                        "default salt; all gives one sample for each"},
            "year": {"type": "INTEGER", "description": "2013 to 2023"},
            "calendar_month": {"type": "INTEGER", "description": "1 to 12"}}, ["water"]),
     _tool(forecast_conditions,
@@ -1347,6 +1354,23 @@ _TOOLS = [
 ]
 DECLARATIONS = [declaration for _, declaration in _TOOLS]
 _FUNCTIONS = {declaration["name"]: function for function, declaration in _TOOLS}
+
+
+# These do not read the database, whose connections belong to one thread
+_SIDE_BY_SIDE = {f.__name__ for f in (
+    notable_now, find_place, tide_forecast, real_samples, samples_against_model,
+    forecast_conditions, rank_waters_now, river_plumes, how_usual, ocean_history,
+    monthly_history, normal_temperature, bloom_start, depth_profile, model_accuracy,
+    low_oxygen_area)}
+
+
+def run_all(calls) -> list[dict]:
+    """The results of several (name, arguments), looked up at the same time"""
+    with ThreadPoolExecutor(8) as pool:
+        waiting = [pool.submit(run, *call) if call[0] in _SIDE_BY_SIDE else None
+                   for call in calls]
+        here = [None if later else run(*call) for later, call in zip(waiting, calls)]
+        return [later.result() if later else now for later, now in zip(waiting, here)]
 
 
 def run(name, arguments) -> dict:

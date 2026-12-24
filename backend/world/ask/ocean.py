@@ -9,16 +9,20 @@ from functools import cache
 
 import numpy as np
 import requests
+from requests.adapters import HTTPAdapter
 
 BASE = os.environ.get(
     "OCEAN_DATA_BASE",
     "https://storage.googleapis.com/oceanography-gis-ocean-data/ocean")
 TIMEOUT_SECONDS = 10
 NO_DATA = 255
+# Keeps its connections open: a new one for every file takes longer than the file
+SESSION = requests.Session()
+SESSION.mount("https://", HTTPAdapter(pool_maxsize=16))
 
 
 def _get(path):
-    response = requests.get(f"{BASE}/{path}", timeout=TIMEOUT_SECONDS)
+    response = SESSION.get(f"{BASE}/{path}", timeout=TIMEOUT_SECONDS)
     response.raise_for_status()
     return response
 

@@ -2,6 +2,7 @@
 Puget Sound's basins, or a group of them. Free of the database, so that the
 pipeline (oceanpipe/digest.py) can use it too."""
 
+import re
 from collections.abc import Callable
 from functools import cache
 
@@ -68,3 +69,15 @@ def all_waters() -> list[str]:
     return list(dict.fromkeys(
         [group.title() for group in GROUPS] + [PUGET_SOUND, *basins.values()] +
         [name for low, name in named.items() if low not in basins]))
+
+
+@cache
+def _any_name():
+    # The longest first: "Hood Canal" is not to be found in "Inner Hood Canal"
+    names = sorted(all_waters(), key=len, reverse=True)
+    return re.compile(rf"\b({'|'.join(map(re.escape, names))})\b", re.IGNORECASE)
+
+
+def named_in(text) -> list[str]:
+    """The waters that a text names, as the map has them"""
+    return list(dict.fromkeys(find_water(found)[0] for found in _any_name().findall(text)))
