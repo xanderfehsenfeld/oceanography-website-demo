@@ -54,6 +54,8 @@ export interface Scene {
   km?: [path: number, straight: number][]
   /** For samples: where they were taken, as latitude and longitude */
   points?: [number, number][]
+  /** How deep the bottles of each of the points were, m, shallowest first */
+  depths?: number[][]
   casts?: number
   sample?: Sample
 }

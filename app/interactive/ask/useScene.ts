@@ -49,6 +49,8 @@ import {
 } from "./smoothDrifters"
 import type { OceanWaters } from "./waters"
 
+/** How much of the water round a single sample is seen, km */
+const SAMPLE_KM = 1.6
 const HOUR_MS = 3_600_000
 /** However long a scene's hours are, they play in about this long… */
 const PLAY_MS = 4500
@@ -501,13 +503,12 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
       for (const [lng, lat] of scene.paths.flat()) grow(all, lng, lat)
       return circleRound(all)
     }
-    if (scene && !scene.waters.length) {
-      // A sample can be in a water without a name
-      const [at] = (scene.layer === "sample" && scene.points) || []
-      if (!at) return WHOLE_REGION
-      const [lat, lng] = at
-      return circleRound({ west: lng, south: lat, east: lng, north: lat })
+    // A single sample from close by, to tell its bottles from each other
+    if (scene?.layer === "sample" && scene.points?.length) {
+      const [[lat, lng]] = scene.points
+      return { lat, lng, km: SAMPLE_KM }
     }
+    if (scene && !scene.waters.length) return WHOLE_REGION
     if (!waterBounds) return null
     // The drifters' whole way, once it is known
     if (isDrift && !drifts && !error) return null

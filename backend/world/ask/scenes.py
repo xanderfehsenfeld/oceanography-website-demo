@@ -149,7 +149,7 @@ def _single_sample(number, variable) -> dict | None:
     depths, measured, model = cast.profiles[variable]
     return {"layer": "sample", "water": cast.region["name"] if cast.region else "Unnamed water",
             "waters": [cast.region["id"]] if cast.region else [],
-            "points": [[cast.lat, cast.lon]],
+            "points": [[cast.lat, cast.lon]], "depths": [depths],
             "sample": {"day": cast.day, "station": cast.station, "by": cast.source,
                        "variable": variable, "depths": depths, "measured": measured,
                        "model": model,
@@ -204,11 +204,13 @@ def scene_of(text) -> dict | None:
         return scene | ({"deepest": [*deepest[:2], round(deepest[2])]} if deepest else {})
     if layer == "samples":
         checks = [find_water(name)[1] for name in names]
-        points = [[cast.lat, cast.lon] for cast in samples.casts_in(
-            lambda region: any(is_in(region) for is_in in checks))]
-        if not points:
+        casts = samples.casts_in(lambda region: any(is_in(region) for is_in in checks))
+        if not casts:
             return None
-        return scene | {"points": points[::-(-len(points) // MAX_POINTS)], "casts": len(points)}
+        shown = casts[::-(-len(casts) // MAX_POINTS)]
+        return scene | {"points": [[cast.lat, cast.lon] for cast in shown],
+                        "depths": [samples.depths_of(cast) for cast in shown],
+                        "casts": len(casts)}
     try:
         if layer in WITH_RIVERS and not is_whole:
             scene |= _rivers(numbers)

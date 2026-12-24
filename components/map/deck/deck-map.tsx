@@ -372,6 +372,8 @@ export interface MapFocus {
   /** Camera pitch in degrees (0 = straight down). When only this changes the
    * map is tilted where it is */
   pitch?: number
+  /** The closest the camera goes, deck.gl's zoom, for what is very small */
+  maxZoom?: number
 }
 
 export interface MapSwitch {
@@ -462,7 +464,11 @@ const FLIGHT_MS = 1800
  * is left by what covers its `right` and `bottom`, px.
  */
 export function viewOfFocus(
-  { bounds: { west, south, east, north }, pitch = 0 }: Omit<MapFocus, "key">,
+  {
+    bounds: { west, south, east, north },
+    pitch = 0,
+    maxZoom = FOCUS_MAX_ZOOM,
+  }: Omit<MapFocus, "key">,
   size: { width: number; height: number },
   covered: { right: number; bottom: number }
 ) {
@@ -478,7 +484,7 @@ export function viewOfFocus(
     [west, south],
     [east, north],
   ])
-  const zoom = Math.min(FOCUS_MAX_ZOOM, Math.max(MIN_ZOOM, fitted.zoom))
+  const zoom = Math.min(maxZoom, Math.max(MIN_ZOOM, fitted.zoom))
   // Then so that its middle is in the middle of that part, however tilted
   const { longitude, latitude } = new WebMercatorViewport({
     ...size,

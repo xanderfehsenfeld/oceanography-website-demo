@@ -84,11 +84,11 @@ describe("tile hosts", () => {
 })
 
 describe("terrain detail", () => {
-  test("mesh error is 3 m where tiles are finest and doubles per zoom out", () => {
-    expect(meshErrorForZoom(13)).toBe(3)
-    expect(meshErrorForZoom(12)).toBe(3)
-    expect(meshErrorForZoom(11)).toBe(6)
-    expect(meshErrorForZoom(8)).toBe(48)
+  test("mesh error is 9 m where tiles are finest and doubles per zoom out", () => {
+    expect(meshErrorForZoom(13)).toBe(9)
+    expect(meshErrorForZoom(12)).toBe(9)
+    expect(meshErrorForZoom(11)).toBe(18)
+    expect(meshErrorForZoom(8)).toBe(144)
     // and stops growing, so a far view still has relief
     expect(meshErrorForZoom(5)).toBe(meshErrorForZoom(7))
   })

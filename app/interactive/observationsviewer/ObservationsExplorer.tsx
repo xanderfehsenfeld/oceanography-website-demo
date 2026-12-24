@@ -1,6 +1,5 @@
 "use client"
 
-import { Where } from "@/components/map/water-name"
 import { ReactNode, useCallback, useMemo, useState } from "react"
 import { useTheme } from "next-themes"
 
@@ -20,6 +19,7 @@ import CastChart, {
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientCastsMap from "@/components/map/client-casts-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
+import { Where } from "@/components/map/water-name"
 
 import DataNotice from "../ocean/_shared/DataNotice"
 import ExplorerLayout, {
@@ -180,6 +180,11 @@ export default function ObservationsExplorer({
       { id: "month", casts: inMonth, color: colors.month, radius: 6 },
     ]
   }, [others, inArea, inMonth, theme])
+
+  const depthsOf = useCallback(
+    (id: string) => bottles?.get(id)?.depths,
+    [bottles]
+  )
 
   // One cast is shown everywhere at once: ringed on the map and drawn
   // over the others in the charts. The pointer's, or else the one clicked.
@@ -544,6 +549,7 @@ export default function ObservationsExplorer({
               zoom={camera[2]}
               heightClassName={EXPLORER_MAP_HEIGHT}
               groups={dots}
+              depthsOf={depthsOf}
               highlight={highlight}
               onHover={setHovered}
               onSelect={select}

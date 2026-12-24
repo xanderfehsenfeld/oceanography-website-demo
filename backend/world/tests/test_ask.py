@@ -619,10 +619,15 @@ class SceneTests(SimpleTestCase):
         scene = scenes.scene_of("samples; Hood Canal")
         self.assertGreater(scene["casts"], 400)
         self.assertLessEqual(len(scene["points"]), scenes.MAX_POINTS)
+        self.assertEqual(len(scene["depths"]), len(scene["points"]))
+        self.assertTrue(all(depths and depths == sorted(set(depths))
+                            for depths in scene["depths"]))
 
     def test_one_sample_comes_with_the_model(self, *_):
         cast = next(c for c in samples.casts() if "salt" in c.profiles and c.region)
-        sample = scenes.scene_of(f"sample@salt; {cast.number}")["sample"]
+        scene = scenes.scene_of(f"sample@salt; {cast.number}")
+        sample = scene["sample"]
+        self.assertEqual(scene["depths"], [sample["depths"]])
         self.assertEqual(sample["day"], cast.day)
         self.assertEqual(len(sample["measured"]), len(sample["model"]))
         for wrong in ("sample@salt; 99999999", "sample@salt; Elliott Bay"):

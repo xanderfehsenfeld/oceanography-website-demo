@@ -9,6 +9,10 @@ import { RxCross2 } from "react-icons/rx"
 import { FEET, signedFeet, tideAt, tideTrend } from "@/lib/ocean/tide"
 import ColorLegend from "@/components/charts/color-legend"
 import TimelineStrip from "@/components/charts/timeline-strip"
+import {
+  castColumnLayers,
+  type CastColumn,
+} from "@/components/map/deck/cast-layers"
 import { SEA_LEVEL_OVERLAY } from "@/components/map/deck/deck-map"
 import { driftPathLayer } from "@/components/map/deck/drifter-layers"
 import {
@@ -157,23 +161,64 @@ export function sceneLayers(
       }),
     ]
   }
-  if (scene.points)
-    return [
-      new ScatterplotLayer<[number, number]>({
-        id: "scene-samples",
-        data: scene.points,
-        getPosition: ([lat, lng]) => [lng, lat],
-        getRadius: scene.sample ? 8 : 4.5,
-        radiusUnits: "pixels",
-        getFillColor: [...SAMPLE, scene.sample ? 255 : 170],
-        stroked: true,
-        getLineColor: [60, 35, 0, 220],
-        getLineWidth: 1,
-        lineWidthUnits: "pixels",
-        parameters: SEA_LEVEL_OVERLAY,
-      }),
-    ]
   return []
+}
+
+const columnsOf = new WeakMap<Scene, CastColumn[]>()
+/** Where samples were taken, and how deep: one list for each scene */
+function columns(scene: Scene): CastColumn[] {
+  let found = columnsOf.get(scene)
+  if (!found) {
+    found = (scene.points ?? []).map(([lat, lng], i) => ({
+      lng,
+      lat,
+      depths: scene.depths?.[i] ?? [],
+    }))
+    columnsOf.set(scene, found)
+  }
+  return found
+}
+
+/**
+ * The samples of a scene, for the map's `overlayLayers`: they are markers,
+ * not to be cut along the coast. Down to their bottles where there is a floor.
+ */
+export function sampleLayers(
+  scene: Scene,
+  hasFloor: boolean,
+  zoom: number
+): LayersList {
+  if (!scene.points) return []
+  const casts = columns(scene)
+  const isOne = Boolean(scene.sample)
+  const color: [number, number, number, number] = [...SAMPLE, isOne ? 255 : 170]
+  return [
+    ...(hasFloor
+      ? castColumnLayers({
+          id: "scene-samples-below",
+          casts,
+          color,
+          radius: isOne ? 4 : 2.5,
+          width: isOne ? 2 : 1.25,
+          zoom,
+        })
+      : []),
+    new ScatterplotLayer<CastColumn>({
+      id: "scene-samples",
+      data: casts,
+      getPosition: ({ lng, lat }) => [lng, lat],
+      // Smaller over a line, which it would hide
+      getRadius: (isOne ? 8 : 4.5) - (hasFloor && scene.depths ? 1 : 0),
+      radiusUnits: "pixels",
+      getFillColor: color,
+      stroked: true,
+      getLineColor: [60, 35, 0, 220],
+      getLineWidth: 1,
+      lineWidthUnits: "pixels",
+      updateTriggers: { getRadius: hasFloor },
+      parameters: { depthCompare: "always", depthWriteEnabled: false },
+    }),
+  ]
 }
 
 /** The sea level at a scene's water now, "+6.3 ft, rising", if it is known */
