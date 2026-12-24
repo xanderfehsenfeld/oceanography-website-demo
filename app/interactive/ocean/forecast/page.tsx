@@ -96,10 +96,12 @@ export default async function Pages() {
           time with the arrow buttons. Point at the water to read the value
           there. The colours fit themselves to the water in view over all three
           days, so they hold still while the hours play; zoom in to bring out
-          detail. Below the surface, the map shows the sea floor where it is
-          shallower than the depth chosen. Click the water to drop up to three
-          pins and chart the forecast there, beside an area average, and use{" "}
-          <strong>Download CSV</strong> for the numbers.
+          detail. At 10, 30 or 100 m the values lie on a level sheet at that
+          depth, and the sea floor rises through it where it is shallower; tilt
+          the map to see it. At the bottom they lie on the sea floor itself.
+          Click the water to drop up to three pins and chart the forecast there,
+          beside an area average, and use <strong>Download CSV</strong> for the
+          numbers.
         </p>
 
         <h4>The forecast in words</h4>

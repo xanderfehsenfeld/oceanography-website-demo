@@ -65,6 +65,7 @@ import { heldZooms, holdView, keepWestOf } from "./hold-view"
 import { MapFrameContext, useWideWindow } from "./land/map-frame"
 import { effectiveZoom, placeLabelLayers } from "./place-labels"
 import {
+  depthZ,
   ELEVATION_SOURCE,
   LOW_GROUND_Z,
   reliefForZoom,
@@ -201,10 +202,10 @@ export type HeldFieldSpec = Omit<FieldSpec, "values" | "valuesNext"> & {
   values: Held<Float32Array> | null
   valuesNext?: Held<Float32Array> | null
   /**
-   * A field of one depth, m: on the floor it shows only where the floor is
-   * deeper than that (see SeaFloorLook's `fieldMinDepth`)
+   * A field of one depth, m, and not of the floor: a level sheet at that
+   * depth, with the bare floor rising through it where it is shallower
    */
-  minDepth?: number
+  depth?: number
 }
 
 export interface DeckMapRenderContext {
@@ -713,7 +714,7 @@ function DeckMap({
   const floorBlend = heldFloorField?.blend
   const floorContour = heldFloorField?.contour
   const floorNoValue = heldFloorField?.noValue
-  const floorMinDepth = heldFloorField?.minDepth ?? 0
+  const floorDepth = heldFloorField?.depth ?? 0
   const floorField = useMemo(
     (): FieldSpec | null =>
       floorGrid && floorScale
@@ -737,6 +738,8 @@ function DeckMap({
       floorNoValue,
     ]
   )
+  // On the floor's relief, unless it is a sheet above it
+  const paintedField = floorDepth > 0 ? null : floorField
   // How tall the land and the sea floor are drawn at this zoom
   const relief = reliefForZoom(viewState.zoom)
   const terrain = useTerrainMode()
@@ -805,7 +808,7 @@ function DeckMap({
         // near the edges the view reaches past MAX_BOUNDS
         extent: BASEMAP_TILES.bounds,
         material: TERRAIN_MATERIAL,
-        floorField,
+        floorField: paintedField,
         relief,
         seaFloor: {
           floorColor: isDark ? SEA_FLOOR_COLOR.dark : SEA_FLOOR_COLOR.light,
@@ -813,11 +816,10 @@ function DeckMap({
             Math.round(c * DEEP_WATER_SHADE[isDark ? "dark" : "light"])
           ) as [number, number, number],
           tint: seaFloorTint,
-          fieldMinDepth: floorMinDepth,
         },
         pickable: false,
       }),
-    [seaFloorTint, terrainMode, isDark, waterColor, floorField, relief, floorMinDepth]
+    [seaFloorTint, terrainMode, isDark, waterColor, paintedField, relief]
   )
 
   // See needsSharperCover in terrain.ts
@@ -889,13 +891,17 @@ function DeckMap({
   // on. With a floor it goes under it, and shows only where a floor tile is
   // missing or still loading; nothing is written to the depth buffer, so
   // the floor and the land simply paint over it.
+  // A field of one depth instead lies over the floor, level at that depth:
+  // the depth buffer hides it where the floor, or the land, is higher.
+  const isSheet = floorDepth > 0 && !!seaFloorLayer
   const flatFloorField =
     floorField &&
     fieldLayer({
       ...floorField,
       id: "floor-field-flat",
       opacity: 0.92,
-      parameters: seaFloorLayer
+      z: isSheet ? depthZ(floorDepth, viewState.zoom) : 0,
+      parameters: seaFloorLayer && !isSheet
         ? { depthWriteEnabled: false, depthCompare: "always" }
         : SEA_LEVEL_OVERLAY,
     } as never)
@@ -903,8 +909,9 @@ function DeckMap({
     masks,
     base: [
       waterSurface,
-      ...(seaFloorLayer && flatFloorField ? [flatFloorField] : []),
+      ...(seaFloorLayer && flatFloorField && !isSheet ? [flatFloorField] : []),
       ...(seaFloorLayer ? [seaFloorLayer] : []),
+      ...(flatFloorField && isSheet ? [flatFloorField] : []),
       terrainLayer,
       ...basemap,
     ],

@@ -961,8 +961,8 @@ export default function ForecastExplorer({
                   : null
               }
               controls={controls}
-              // A depth below the surface, like the bottom, is drawn on the
-              // sea floor, and only where the floor is deeper than it
+              // The bottom is drawn on the sea floor's relief, a depth as a
+              // level sheet above it
               surface={level === "surface" ? "sea-level" : "sea-floor"}
               depth={Number(level) || undefined}
               heights={

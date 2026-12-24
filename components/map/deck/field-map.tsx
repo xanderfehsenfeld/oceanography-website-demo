@@ -35,6 +35,8 @@ import {
 } from "./height-layer"
 import type { LandPanel } from "./land/land-overlay"
 import RegionLabels, { type MapRegion } from "./region-labels"
+import { depthZ } from "./terrain"
+import { useSeaFloorShown } from "./use-terrain-mode"
 import { ExplorerWindMark, type MapWind } from "./wind-mark"
 
 export interface MapPin {
@@ -120,9 +122,9 @@ export interface FieldMapProps {
    */
   surface?: "sea-level" | "sea-floor"
   /**
-   * For a field of one depth below the surface, m (with `sea-floor`): it is
-   * drawn on the floor only where the floor is deeper, so its edge follows
-   * the floor rather than the model's cells
+   * For a field of one depth below the surface, m (with `sea-floor`): a
+   * level sheet at that depth, which the floor rises through where it is
+   * shallower
    */
   depth?: number
   /**
@@ -213,17 +215,21 @@ function FieldMap({
   // and the pointer is on whatever of it is in front
   const raisedAt = (viewport: Viewport) =>
     heights && field ? raisedBy({ ...field, ...heights }, viewport.zoom) : null
+  // A sheet at a depth is as far below, where there is a floor to see it on
+  const hasFloor = useSeaFloorShown()
+  const levelAt = (viewport: Viewport) =>
+    onFloor && depth && hasFloor ? depthZ(depth, viewport.zoom) : 0
   const positionAt = (viewport: Viewport, x: number, y: number) => {
     const raised = raisedAt(viewport)
     const [lng, lat] = raised
       ? placeUnder(viewport, [x, y], raised)
-      : viewport.unproject([x, y], { targetZ: 0 })
+      : viewport.unproject([x, y], { targetZ: levelAt(viewport) })
     return { lng, lat }
   }
   const positionOf = (info: PickingInfo): MapPosition | null =>
     !info.coordinate
       ? null
-      : heights && info.viewport
+      : info.viewport
         ? positionAt(info.viewport, info.x, info.y)
         : { lng: info.coordinate[0], lat: info.coordinate[1] }
 
@@ -328,7 +334,7 @@ function FieldMap({
               blend,
               contour,
               noValue,
-              minDepth: depth,
+              depth,
             }
           : null
       }
@@ -426,7 +432,12 @@ function FieldMap({
       ]}
       overlay={({ viewport: ground }) => {
         const raised = raisedAt(ground)
-        const viewport = raised ? raisedViewport(ground, raised) : ground
+        const level = levelAt(ground)
+        const viewport = raised
+          ? raisedViewport(ground, raised)
+          : level
+            ? raisedViewport(ground, { liftAt: () => level })
+            : ground
         return (
           <>
             <ExplorerWindMark viewport={viewport} at={wind} />

@@ -546,7 +546,10 @@ export function raisedBy(
 }
 
 /** A viewport that puts places at sea on the raised surface */
-export const raisedViewport = (viewport: Viewport, { liftAt }: Raised) =>
+export const raisedViewport = (
+  viewport: Viewport,
+  { liftAt }: Pick<Raised, "liftAt">
+) =>
   Object.create(viewport, {
     project: {
       value: (
