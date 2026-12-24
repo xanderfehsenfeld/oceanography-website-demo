@@ -39,6 +39,13 @@ function unmeasured(variable: string) {
         chlorophyll than in temperature or salinity.
       </>
     )
+  if (variable === "zeta")
+    return (
+      <>
+        <strong>Not checked here.</strong> At Seattle it is typically within 23
+        cm (9 in) of the NOAA tide gauge, according to {testsLink}.
+      </>
+    )
   if (variable === "PH" || variable === "ARAG")
     return (
       <>

@@ -17,7 +17,7 @@ export default async function Pages() {
         about={{
           title: "The next three days",
           summary:
-            "LiveOcean's newest forecast, hour by hour: salinity and temperature, blooms, oxygen and corrosive water, from the surface to the sea floor. It opens at the present hour. Click the water to chart the forecast there.",
+            "LiveOcean's newest forecast, hour by hour: salinity and temperature, blooms, oxygen and corrosive water, and the tide in 3D, from the surface to the sea floor. It opens at the present hour. Click the water to chart the forecast there.",
         }}
       >
         <h3>About this visualization</h3>
@@ -59,6 +59,17 @@ export default async function Pages() {
             1 (orange-brown), the water is corrosive to the shells of oysters,
             clams and the tiny swimming snails called pteropods. Upwelled and
             deep water is often corrosive.
+          </li>
+          <li>
+            <strong>Water height</strong> (every hour, whole coast only): the
+            tide in three dimensions. The map tilts, and the water stands as
+            high as it is, thousands of times taller than life; the legend says
+            how much. Watch the tide run up the coast and slosh into Puget
+            Sound, which is often low while the coast is high.{" "}
+            <Link href="/docs/background/tides_background#spatial-patterns-of-the-tide">
+              Why the tide has these patterns
+            </Link>
+            . Drag with the right mouse button to turn the map.
           </li>
         </ul>
 

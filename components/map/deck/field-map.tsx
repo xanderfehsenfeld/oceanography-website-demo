@@ -21,8 +21,18 @@ import {
   type CheckDot,
   type CheckSpec,
 } from "../model-check"
-import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
+import DeckMap, {
+  DEFAULT_3D_PITCH,
+  SEA_LEVEL_OVERLAY,
+  toSiteZoom,
+} from "./deck-map"
 import { fieldLayer, type FieldContour, type FieldNoValue } from "./field-layer"
+import {
+  heightLayer,
+  placeUnder,
+  raisedBy,
+  raisedViewport,
+} from "./height-layer"
 import type { LandPanel } from "./land/land-overlay"
 import RegionLabels, { type MapRegion } from "./region-labels"
 import { ExplorerWindMark, type MapWind } from "./wind-mark"
@@ -115,6 +125,12 @@ export interface FieldMapProps {
    * the floor rather than the model's cells
    */
   depth?: number
+  /**
+   * Draws the field as a surface that stands as high as its values, in one
+   * colour, and tilts the map to show it (height-layer.ts). `base` is the
+   * value at the map's own level.
+   */
+  heights?: { base: number; color: [number, number, number] } | null
 }
 
 const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
@@ -123,9 +139,6 @@ const dashed = [new PathStyleExtension({ dash: true })]
 const DRAG_THRESHOLD_PX = 3
 /** How long the map rests before the model check follows it */
 const CHECK_SETTLE_MS = 400
-
-const positionOf = (info: PickingInfo): MapPosition | null =>
-  info.coordinate ? { lng: info.coordinate[0], lat: info.coordinate[1] } : null
 
 const boxPath = (b: Box): [number, number][] => [
   [b.west, b.south],
@@ -180,6 +193,7 @@ function FieldMap({
   surface = "sea-level",
   depth,
   wind,
+  heights,
 }: FieldMapProps) {
   const onFloor = surface === "sea-floor"
   const field = grid
@@ -194,6 +208,24 @@ function FieldMap({
       }
     : null
   const [drag, setDrag] = useState<Drag | null>(null)
+
+  // Raised water hides what is behind it: things at sea are placed on it,
+  // and the pointer is on whatever of it is in front
+  const raisedAt = (viewport: Viewport) =>
+    heights && field ? raisedBy({ ...field, ...heights }, viewport.zoom) : null
+  const positionAt = (viewport: Viewport, x: number, y: number) => {
+    const raised = raisedAt(viewport)
+    const [lng, lat] = raised
+      ? placeUnder(viewport, [x, y], raised)
+      : viewport.unproject([x, y], { targetZ: 0 })
+    return { lng, lat }
+  }
+  const positionOf = (info: PickingInfo): MapPosition | null =>
+    !info.coordinate
+      ? null
+      : heights && info.viewport
+        ? positionAt(info.viewport, info.x, info.y)
+        : { lng: info.coordinate[0], lat: info.coordinate[1] }
 
   // ----------------------------------------------------------- model check
   const question = check?.question ?? null
@@ -217,7 +249,7 @@ function FieldMap({
   )
   const pointedDot = showDots && dot && dots.includes(dot) ? dot : null
 
-  const renderPins = (viewport: Viewport) =>
+  const renderPins = (viewport: Viewport, ground: Viewport) =>
     pins.map((pin) => {
       const dragging = drag?.id === pin.id ? drag : null
       const [x, y] = dragging
@@ -264,9 +296,7 @@ function FieldMap({
               dragging.y - dragging.startY
             )
             if (moved >= DRAG_THRESHOLD_PX) {
-              const [lng, lat] = viewport.unproject([dragging.x, dragging.y], {
-                targetZ: 0,
-              })
+              const { lng, lat } = positionAt(ground, dragging.x, dragging.y)
               // When refused the pin goes back to where it was
               onMovePin(pin.id, lat, lng)
             }
@@ -284,7 +314,8 @@ function FieldMap({
       initialLat={initialLat}
       initialLong={initialLong}
       zoom={zoom}
-      initialPitch={0}
+      initialPitch={heights ? DEFAULT_3D_PITCH : 0}
+      tilted={!!heights}
       // the field covers the water, unless it lies on the floor itself
       bathymetry={onFloor ? "on" : "off"}
       floorField={
@@ -341,7 +372,11 @@ function FieldMap({
         // DeckMap draws this only where the basemap has water, so land is
         // never painted over and the coastline is the basemap's own.
         field &&
+          heights &&
+          heightLayer({ id: "ocean-heights", ...field, ...heights }),
+        field &&
           !onFloor &&
+          !heights &&
           fieldLayer({
             id: "ocean-field",
             ...field,
@@ -350,8 +385,10 @@ function FieldMap({
             // hills in front of the water hide it
             parameters: SEA_LEVEL_OVERLAY,
           } as never),
-        // Among the data, so drawn on the water only
+        // Among the data, so drawn on the water only (raised water would
+        // hide them)
         regions &&
+          !heights &&
           new PathLayer<MapRegion>({
             id: "region-boxes",
             data: regions.filter((r) => r.box),
@@ -387,29 +424,33 @@ function FieldMap({
           } as never),
         ...(dots.length ? checkLayers(dots) : []),
       ]}
-      overlay={({ viewport }) => (
-        <>
-          <ExplorerWindMark viewport={viewport} at={wind} />
-          {regions && <RegionLabels regions={regions} viewport={viewport} />}
-          {renderPins(viewport)}
-          {pointedDot && measured && question && !drag ? (
-            <MapReadout viewport={viewport} at={pointedDot.cell}>
-              <CheckDotText
-                check={measured}
-                dot={pointedDot}
-                question={question}
-              />
-            </MapReadout>
-          ) : (
-            readout &&
-            !drag && (
-              <MapReadout viewport={viewport} at={readout}>
-                {readout.content}
+      overlay={({ viewport: ground }) => {
+        const raised = raisedAt(ground)
+        const viewport = raised ? raisedViewport(ground, raised) : ground
+        return (
+          <>
+            <ExplorerWindMark viewport={viewport} at={wind} />
+            {regions && <RegionLabels regions={regions} viewport={viewport} />}
+            {renderPins(viewport, ground)}
+            {pointedDot && measured && question && !drag ? (
+              <MapReadout viewport={viewport} at={pointedDot.cell}>
+                <CheckDotText
+                  check={measured}
+                  dot={pointedDot}
+                  question={question}
+                />
               </MapReadout>
-            )
-          )}
-        </>
-      )}
+            ) : (
+              readout &&
+              !drag && (
+                <MapReadout viewport={viewport} at={readout}>
+                  {readout.content}
+                </MapReadout>
+              )
+            )}
+          </>
+        )
+      }}
       controls={controls}
       landPanels={[
         ...(legend

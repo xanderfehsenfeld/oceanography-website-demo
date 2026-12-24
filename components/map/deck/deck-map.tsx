@@ -42,6 +42,7 @@ import type { Held } from "@/lib/ocean/held"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ModeToggle } from "@/components/theme-toggle"
+import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
 import { Attribution } from "../attribution"
 import MapScale, { MapBounds } from "../map-scale"
@@ -109,6 +110,8 @@ export const SEA_LEVEL_OVERLAY = { depthWriteEnabled: false } as const
 
 /** Zooms closer together than this are the same */
 const AT_HOME = 1e-3
+/** How long the camera takes to tilt for a map of heights */
+const TILT_MS = 900
 const ZOOM_STEPS = new LinearInterpolator(["longitude", "latitude", "zoom"])
 
 /** Gap kept between a fullscreen scale and the controls at its ends, px */
@@ -218,6 +221,12 @@ export interface DeckMapProps {
   showScale?: boolean
   /** Initial camera pitch in degrees (0 = straight down). */
   initialPitch?: number
+  /**
+   * For a map that shows heights some of the time: when this turns on the
+   * camera tilts, and when it turns off it looks straight down again. In
+   * between, the reader can turn it as on any map.
+   */
+  tilted?: boolean
   /**
    * Data layers, drawn on top of the terrain and only over water: each is
    * clipped to the basemap's water, per pixel, so nothing is ever painted
@@ -423,6 +432,7 @@ function DeckMap({
   zoom,
   showScale = true,
   initialPitch = DEFAULT_3D_PITCH,
+  tilted = false,
   layers,
   overlayLayers,
   onHover,
@@ -492,6 +502,20 @@ function DeckMap({
         transitionDuration: 1200,
         transitionInterpolator: new FlyToInterpolator(),
       }))
+  }
+
+  // ── tilting for heights ───────────────────────────────────────────────────
+  const reducedMotion = useReducedMotion()
+  const [wasTilted, setWasTilted] = useState(tilted)
+  if (tilted !== wasTilted) {
+    setWasTilted(tilted)
+    setViewState((vs) => ({
+      ...vs,
+      pitch: tilted ? DEFAULT_3D_PITCH : 0,
+      bearing: 0,
+      transitionDuration: reducedMotion ? 0 : TILT_MS,
+      transitionInterpolator: new FlyToInterpolator(),
+    }))
   }
 
   // ── fullscreen ────────────────────────────────────────────────────────────
