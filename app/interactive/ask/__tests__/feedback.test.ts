@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+
 import { describe, expect, test } from "vitest"
 
 import { feedbackUrl, type AnswerToReport } from "../feedback"
@@ -20,34 +22,42 @@ const report: AnswerToReport = {
   askedAt: Date.UTC(2026, 0, 2),
   seconds: 2.34,
 }
-const bodyOf = (url: string) => new URL(url).searchParams.get("body") ?? ""
+const fieldsOf = (url: string) =>
+  Object.fromEntries(new URL(url).searchParams) as Record<string, string>
 
 describe("the feedback link", () => {
-  test("has the question, the answer and all about it in the issue", () => {
+  test("fills in the form with the answer and all about it", () => {
     const url = feedbackUrl(report)
     expect(url).toMatch(/^https:\/\/github\.com\/.+\/issues\/new\?/)
-    const body = bodyOf(url)
+    const { template, title, details, ...fields } = fieldsOf(url)
+    expect(title).toBe("Ask the Data: And at the bottom & beyond?")
+    expect(fields).toEqual({
+      question: "And at the bottom & beyond?",
+      answer: "It is saltier there.",
+      shown: "- salt@bottom; Budd Inlet; “saltier there”; **on the map now**",
+      tools: "- Depth of the sea floor (water Budd Inlet)",
+      earlier: "**How is Budd Inlet?**\n\nFresh.",
+    })
     for (const part of [
-      "### Question\n\nAnd at the bottom & beyond?",
-      "### Answer\n\nIt is saltier there.",
       "gemini-test",
       "2026-01-02T00:00:00.000Z",
       "2.3 s",
       "picked Budd Inlet",
-      "salt@bottom; Budd Inlet; “saltier there”; **on the map now**",
-      "Depth of the sea floor (water Budd Inlet)",
-      "**How is Budd Inlet?**\n\nFresh.",
       navigator.userAgent,
     ])
-      expect(body).toContain(part)
+      expect(details).toContain(part)
+
+    // GitHub drops what the form has no field for
+    const form = readFileSync(`.github/ISSUE_TEMPLATE/${template}`, "utf8")
+    for (const id of ["details", ...Object.keys(fields)])
+      expect(form).toContain(`id: ${id}\n`)
   })
 
   test("has what was typed beside what it was taken to ask", () => {
     const question = "What are the tides doing in Budd Inlet?"
     const conversation = [{ role: "user" as const, text: "tides" }]
-    expect(
-      bodyOf(feedbackUrl({ ...report, conversation, question }))
-    ).toContain(`### Question\n\n${question}\n\n(typed: tides)`)
+    const url = feedbackUrl({ ...report, conversation, question })
+    expect(fieldsOf(url).question).toBe(`${question}\n\n(typed: tides)`)
   })
 
   test("a long conversation is cut before the answer is", () => {
@@ -59,8 +69,7 @@ describe("the feedback link", () => {
       ],
     })
     expect(url.length).toBeLessThanOrEqual(7000)
-    expect(bodyOf(url)).toContain("It is saltier there.")
-    expect(bodyOf(url)).toContain("gemini-test")
+    expect(fieldsOf(url).answer).toBe("It is saltier there.")
   })
 
   test("a long answer is cut to what GitHub takes", () => {
@@ -69,12 +78,14 @@ describe("the feedback link", () => {
       answer: "Très salé, “oui”. ".repeat(900),
     })
     expect(url.length).toBeLessThanOrEqual(7000)
-    expect(bodyOf(url)).toMatch(/Très salé.*… \(cut\)\n\n### Details/)
-    expect(bodyOf(url)).toContain("And at the bottom & beyond?")
+    const { answer, question, details } = fieldsOf(url)
+    expect(answer).toMatch(/^Très salé.*… \(cut\)$/)
+    expect(question).toBe("And at the bottom & beyond?")
+    expect(details).toContain("gemini-test")
   })
 
   test("an answer that failed says how", () => {
     const url = feedbackUrl({ ...report, answer: "", error: "Broke off." })
-    expect(bodyOf(url)).toContain("### Answer\n\n**Error:** Broke off.")
+    expect(fieldsOf(url).answer).toBe("**Error:** Broke off.")
   })
 })

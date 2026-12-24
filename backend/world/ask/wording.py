@@ -37,7 +37,7 @@ natural, grammatically correct question that ends with a question mark.
   map, else the one the conversation is about. Only without any of these name none.
 - When they only name a time, a depth or a water, ask the question before it about that.
 - Correct their spelling. Keep every place, time, depth and subject they gave, and add no other.
-- If the words are no question about the sea, repeat them unchanged.
+- If they ask nothing about the sea, such as a greeting or thanks, write only: NONE
 Write only the question."""
 
 

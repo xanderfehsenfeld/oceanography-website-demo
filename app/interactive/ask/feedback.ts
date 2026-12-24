@@ -3,11 +3,13 @@ import { GitHubLink } from "@/settings/navigation"
 import { describeTool, type AskMessage, type AskTool } from "./askApi"
 import { withoutLinks, type Scene } from "./scenes"
 
+/** .github/ISSUE_TEMPLATE, once it is on main */
+const TEMPLATE = "ask-feedback.yml"
 /** GitHub refuses an address of more than about 8000 characters */
 const MAX_URL_LENGTH = 7000
 const MAX_TITLE_LENGTH = 80
-/** Of the details, when the answer is too long to go with all of them */
-const LEAST_DETAILS = 900
+/** Kept of what was shown and looked up, however long the answer */
+const LEAST_OF_A_LIST = 300
 const CUT = "… (cut)"
 
 export interface AnswerToReport {
@@ -48,74 +50,60 @@ function describeScene(scene: Scene, answer: string, shown: string | null) {
     .join("; ")
 }
 
-function detailsOf(report: AnswerToReport) {
-  const { answer, scenes, shown, tools, model, askedAt, seconds } = report
+function detailsOf({ model, askedAt, seconds, context }: AnswerToReport) {
   const { innerWidth, innerHeight, devicePixelRatio, location } = window
   const isDark = document.documentElement.classList.contains("dark")
-  return [
-    model && `**Model:** ${model}`,
-    askedAt && `**Asked:** ${new Date(askedAt).toISOString()}`,
-    seconds !== undefined && `**Answered in:** ${seconds.toFixed(1)} s`,
-    report.context && `**Told about the page:** ${report.context}`,
-    scenes.length > 0 &&
-      `**On the map:**\n${list(scenes.map((scene) => describeScene(scene, answer, shown)))}`,
-    tools.length > 0 && `**Looked up:**\n${list(tools.map(describeTool))}`,
-    `**Page:** ${location.origin}${location.pathname}`,
-    `**Window:** ${innerWidth} x ${innerHeight} at ${devicePixelRatio}x, ${isDark ? "dark" : "light"}`,
-    `**Time zone and language:** ${Intl.DateTimeFormat().resolvedOptions().timeZone}, ${navigator.language}`,
-    `**Browser:** ${navigator.userAgent}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n")
+  return list(
+    [
+      model && `Model: ${model}`,
+      askedAt && `Asked: ${new Date(askedAt).toISOString()}`,
+      seconds !== undefined && `Answered in: ${seconds.toFixed(1)} s`,
+      context && `Told about the page: ${context}`,
+      `Page: ${location.origin}${location.pathname}`,
+      `Window: ${innerWidth} x ${innerHeight} at ${devicePixelRatio}x, ${isDark ? "dark" : "light"}`,
+      `Time zone and language: ${Intl.DateTimeFormat().resolvedOptions().timeZone}, ${navigator.language}`,
+      `Browser: ${navigator.userAgent}`,
+    ].filter((line) => typeof line === "string" && line !== "") as string[]
+  )
 }
 
-/** A new issue on GitHub about an answer, which the reader can still change.
- * All of it is in the body: fields of a form are lost where there is none. */
+/** A new issue on GitHub about an answer, which the reader can still change */
 export function feedbackUrl(report: AnswerToReport): string {
+  const { answer, error, scenes, shown, tools } = report
   const typed = report.conversation.at(-1)?.text ?? ""
   const question = report.question ?? typed
-  const parts = {
+  // By the ids of the form's fields
+  const fields = {
     question: question === typed ? typed : `${question}\n\n(typed: ${typed})`,
-    answer: [
-      withoutLinks(report.answer),
-      report.error && `**Error:** ${report.error}`,
-    ]
+    answer: [withoutLinks(answer).trim(), error && `**Error:** ${error}`]
       .filter(Boolean)
       .join("\n\n"),
+    shown: list(scenes.map((scene) => describeScene(scene, answer, shown))),
+    tools: list(tools.map(describeTool)),
     details: detailsOf(report),
     earlier: report.conversation
       .slice(0, -1)
       .map(({ role, text }) =>
-        role === "user" ? `**${text}**` : withoutLinks(text)
+        role === "user" ? `**${text}**` : withoutLinks(text).trim()
       )
       .join("\n\n"),
   }
-  const url = () => {
-    const body = [
-      "### What was wrong, or good?",
-      "<!-- Please write here. This will be public: take out anything personal, also below. -->\n\n",
-      `### Question\n\n${parts.question}`,
-      `### Answer\n\n${parts.answer || "(none)"}`,
-      `### Details\n\n${parts.details}`,
-      parts.earlier && `### Earlier in the conversation\n\n${parts.earlier}`,
-    ]
-      .filter(Boolean)
-      .join("\n\n")
-    const title = `Ask the Data: ${question.replace(/\s+/g, " ").slice(0, MAX_TITLE_LENGTH)}`
-    return `${GitHubLink.href}/issues/new?${new URLSearchParams({ title, body }).toString()}`
-  }
+  const url = () =>
+    `${GitHubLink.href}/issues/new?${new URLSearchParams({
+      template: TEMPLATE,
+      title: `Ask the Data: ${question.replace(/\s+/g, " ").slice(0, MAX_TITLE_LENGTH)}`,
+      ...Object.fromEntries(Object.entries(fields).filter(([, text]) => text)),
+    }).toString()}`
 
   // Cut until it fits, what matters most the last
-  for (const [name, least] of [
-    ["earlier", 0],
-    ["details", LEAST_DETAILS],
-    ["answer", 0],
-  ] as const)
+  for (const name of ["earlier", "tools", "shown", "answer"] as const) {
+    const least = name === "tools" || name === "shown" ? LEAST_OF_A_LIST : 0
     while (url().length > MAX_URL_LENGTH) {
-      const text = Array.from(parts[name].replace(CUT, ""))
+      const text = Array.from(fields[name].replace(CUT, ""))
       const kept = Math.floor(text.length * 0.9)
       if (!kept || kept < least) break
-      parts[name] = text.slice(0, kept).join("") + CUT
+      fields[name] = text.slice(0, kept).join("") + CUT
     }
+  }
   return url()
 }
