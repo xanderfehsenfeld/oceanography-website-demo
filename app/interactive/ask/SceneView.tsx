@@ -28,7 +28,7 @@ import {
   variableById,
 } from "@/app/interactive/ocean/forecast/variables"
 
-import type { Scene } from "./scenes"
+import type { River, Scene } from "./scenes"
 import { fieldOf, placeAt, type Drift, type useScene } from "./useScene"
 
 type Stage = ReturnType<typeof useScene>
@@ -45,6 +45,8 @@ const MAX_DRAWN = 600
 const STEP_HOURS = 1
 /** The tide's curve has this many points an hour, for its dot to glide */
 const PER_HOUR = 12
+/** What is pointed at, on the map or in an answer */
+export const LIT: [number, number, number] = [245, 158, 11]
 const SAMPLE: [number, number, number] = [245, 158, 11]
 
 /** What a scene shows, for its legend: "Salinity, river plume" */
@@ -141,14 +143,18 @@ export function sceneLayers(
   return []
 }
 
-/** The mouths of the rivers, named: over the land, where they come from */
-export function riverLayers(scene: Scene, isDark: boolean): LayersList {
-  if (!scene.rivers?.length) return []
-  type River = NonNullable<Scene["rivers"]>[number]
+/** Rivers' mouths, named: over the land, where they come from */
+export function riverLayers(
+  rivers: River[],
+  isDark: boolean,
+  /** The names of those pointed at */
+  lit: readonly string[]
+): LayersList {
+  if (!rivers.length) return []
   const ink: [number, number, number] = isDark ? [220, 235, 255] : [15, 50, 90]
   const halo: [number, number, number] = isDark ? [10, 16, 28] : [255, 255, 255]
   const shared = {
-    data: scene.rivers,
+    data: rivers,
     getPosition: ([, lat, lng]: River): [number, number] => [lng, lat],
     pickable: false,
   }
@@ -156,9 +162,10 @@ export function riverLayers(scene: Scene, isDark: boolean): LayersList {
     new ScatterplotLayer<River>({
       ...shared,
       id: "scene-river-mouths",
-      getRadius: 4,
+      getRadius: ([name]) => (lit.includes(name) ? 8 : 4),
       radiusUnits: "pixels",
-      getFillColor: ink,
+      getFillColor: ([name]) => (lit.includes(name) ? LIT : ink),
+      updateTriggers: { getRadius: lit.join(), getFillColor: lit.join() },
       stroked: true,
       getLineColor: halo,
       getLineWidth: 1.5,

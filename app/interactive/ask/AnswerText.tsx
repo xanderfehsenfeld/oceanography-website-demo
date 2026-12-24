@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
+import type { Place } from "./places"
 import { useShownScene } from "./SceneContext"
 import { parseAnswer, upTo, type Block, type Scene } from "./scenes"
 
@@ -91,20 +92,63 @@ function inLists(blocks: Block[]): Block[][] {
 }
 
 function Spans({ block, scenes }: { block: Block; scenes: Scene[] }) {
+  const { find } = useShownScene()
+  // Each place once in a paragraph: more would be hard to read
+  const named = new Set<string>()
+  const withPlaces = (text: string) =>
+    find
+      ? find(text).map((piece, i) => {
+          if (!piece.place || named.has(piece.text)) return piece.text
+          named.add(piece.text)
+          return <PlaceName key={i} name={piece.text} place={piece.place} />
+        })
+      : text
   return block.spans.map((span, i) => {
-    if (span.kind === "strong") return <strong key={i}>{span.text}</strong>
+    if (span.kind === "strong")
+      return <strong key={i}>{withPlaces(span.text)}</strong>
     const scene =
       span.kind === "scene" && scenes.find(({ id }) => id === span.id)
     return scene ? (
       <Phrase key={i} scene={scene} text={span.text} />
     ) : (
-      <span key={i}>{span.text}</span>
+      <span key={i}>{withPlaces(span.text)}</span>
     )
   })
 }
 
+/** A water or a river: pointed at, it is outlined on the map */
+function PlaceName({ name, place }: { name: string; place: Place }) {
+  const { shown, point, visit } = useShownScene()
+  // It can go while it is pointed at
+  const letGo = useEffectEvent(() => point(null))
+  useEffect(() => () => letGo(), [])
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      title="Go there on the map"
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return
+        event.preventDefault()
+        visit(name, place)
+      }}
+      onClick={() => visit(name, place)}
+      onFocus={() => point(place)}
+      onBlur={() => point(null)}
+      onPointerEnter={() => point(place)}
+      onPointerLeave={() => point(null)}
+      className={cn(
+        "cursor-pointer rounded-sm underline decoration-amber-500 decoration-1 underline-offset-4 transition-colors hover:bg-amber-500/25 focus-visible:ring-2 focus-visible:ring-map-panel-ring focus-visible:outline-none",
+        shown === `place-${name}` && "bg-amber-500/25"
+      )}
+    >
+      {name}
+    </span>
+  )
+}
+
 function Phrase({ scene, text }: { scene: Scene; text: string }) {
-  const { shown, show } = useShownScene()
+  const { shown, show, point } = useShownScene()
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
   const isShown = shown === scene.key
@@ -125,10 +169,17 @@ function Phrase({ scene, text }: { scene: Scene; text: string }) {
         show(scene)
       }}
       onPointerEnter={({ pointerType }) => {
-        if (pointerType === "mouse" && !isShown)
+        if (pointerType !== "mouse") return
+        // A drifter leaves the water it is named by
+        if (scene.layer !== "drifter")
+          point({ waters: scene.waters, rivers: [] })
+        if (!isShown)
           timer.current = window.setTimeout(() => show(scene), REST_MS)
       }}
-      onPointerLeave={() => window.clearTimeout(timer.current)}
+      onPointerLeave={() => {
+        window.clearTimeout(timer.current)
+        point(null)
+      }}
       className={cn(
         "cursor-pointer rounded-sm box-decoration-clone underline decoration-map-panel-ring decoration-dotted decoration-2 underline-offset-4 transition-colors hover:bg-map-panel-ring/20 focus-visible:ring-2 focus-visible:ring-map-panel-ring focus-visible:outline-none",
         isShown && "bg-map-panel-ring/25 decoration-solid"

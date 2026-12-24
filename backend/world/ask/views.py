@@ -14,6 +14,7 @@ from world.models import AskUsage
 
 from .gemini import AskError, answer
 from .outlines import plumes_json
+from .rivers import RIVERS
 from .scenes import without_marks
 
 logger = logging.getLogger(__name__)
@@ -110,9 +111,10 @@ def ask(request):
 
 @require_http_methods(["GET"])
 def plumes(request):
-    """River plumes in the latest forecast now, for the map"""
+    """River plumes in the latest forecast now, for the map, and where all the
+    rivers are"""
     try:
-        response = JsonResponse(plumes_json())
+        response = JsonResponse({**plumes_json(), "rivers": RIVERS})
     except requests.RequestException:
         return JsonResponse({"error": "The forecast could not be read."}, status=502)
     # The forecast is hourly

@@ -61,6 +61,11 @@ export type FieldLayerProps = Omit<
   contour?: FieldContour | null
   /** Draw cells holding a marker value flat, instead of as a colour of the scale */
   noValue?: FieldNoValue | null
+  /**
+   * How much of the field to show in each cell, 0 to 1, for a map of only a
+   * part of it. All of it without. Pass the same array while it is the same.
+   */
+  within?: Float32Array | null
 }
 
 /** The marker `FieldNoValue` cells hold: far above any real value. */
@@ -271,11 +276,30 @@ out vec4 fragColor;
 
 ${FIELD_GLSL}
 
+uniform highp sampler2D withinTexture;
+
+// How much of the field to show here; a texture of one cell is everywhere
+float shownAt(vec2 uv) {
+  ivec2 last = textureSize(withinTexture, 0) - 1;
+  vec2 p = vec2(
+    cellCoordinate(colLookupTexture, uv.x),
+    cellCoordinate(rowLookupTexture, uv.y)
+  ) - 0.5;
+  ivec2 base = ivec2(floor(p));
+  vec2 f = p - vec2(base);
+  float a = texelFetch(withinTexture, clamp(base, ivec2(0), last), 0).r;
+  float b = texelFetch(withinTexture, clamp(base + ivec2(1, 0), ivec2(0), last), 0).r;
+  float c = texelFetch(withinTexture, clamp(base + ivec2(0, 1), ivec2(0), last), 0).r;
+  float d = texelFetch(withinTexture, clamp(base + ivec2(1, 1), ivec2(0), last), 0).r;
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
 void main(void) {
   vec4 color;
   if (!fieldColor(vTexCoord, color)) {
     discard;
   }
+  color.a *= shownAt(vTexCoord);
   fragColor = vec4(color.rgb, color.a * layer.opacity);
 
   geometry.uv = vTexCoord;
@@ -460,10 +484,14 @@ const defaultProps: DefaultProps<FieldLayerProps> = {
   blend: { type: "number", value: 0 },
   contour: { type: "object", value: null },
   noValue: { type: "object", value: null },
+  within: { type: "object", value: null },
 }
+
+const EVERYWHERE = new Float32Array([1])
 
 interface FieldState {
   textures?: FieldTextures
+  within?: { texture: Texture; source: Float32Array }
   model?: {
     shaderInputs: { setProps: (props: Record<string, unknown>) => void }
     draw: (renderPass: unknown) => void
@@ -487,10 +515,23 @@ class FieldBitmapLayer extends BitmapLayer<FieldLayerProps> {
       this.context.device,
       params.props as unknown as FieldLayerProps
     )
+    const { grid, within } = params.props as unknown as FieldLayerProps
+    const source = within ?? EVERYWHERE
+    if (state.within?.source !== source) {
+      state.within?.texture.destroy()
+      const texture = this.context.device.createTexture({
+        format: "r32float",
+        width: within ? grid.cols : 1,
+        height: within ? grid.rows : 1,
+        sampler: NEAREST,
+      })
+      texture.writeData(source)
+      state.within = { texture, source }
+    }
   }
 
   draw() {
-    const { model, textures } = this.state as unknown as FieldState
+    const { model, textures, within } = this.state as unknown as FieldState
     if (!model || !textures?.hasValues) return
     model.shaderInputs.setProps({
       // The vertex shader is BitmapLayer's and reads this
@@ -501,16 +542,21 @@ class FieldBitmapLayer extends BitmapLayer<FieldLayerProps> {
         tintColor: [1, 1, 1],
         transparentColor: [0, 0, 0, 0],
       },
-      field: textures.uniforms(
-        this.props as unknown as FieldLayerProps,
-        this.context.device.canvasContext?.cssToDeviceRatio() ?? 1
-      ),
+      field: {
+        ...textures.uniforms(
+          this.props as unknown as FieldLayerProps,
+          this.context.device.canvasContext?.cssToDeviceRatio() ?? 1
+        ),
+        withinTexture: within!.texture,
+      },
     })
     model.draw(this.context.renderPass)
   }
 
   finalizeState(context: Parameters<BitmapLayer["finalizeState"]>[0]) {
-    ;(this.state as unknown as FieldState).textures?.destroy()
+    const { textures, within } = this.state as unknown as FieldState
+    textures?.destroy()
+    within?.texture.destroy()
     super.finalizeState(context)
   }
 }

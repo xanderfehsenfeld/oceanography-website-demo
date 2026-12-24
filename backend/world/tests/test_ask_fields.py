@@ -111,6 +111,7 @@ class FieldTests(SimpleTestCase):
         response = self.client.get("/api/ask/plumes")
         self.assertEqual(response.json()["at"], "2026-12-22T04:00:00+00:00")
         [plume] = response.json()["plumes"]
+        self.assertIn("Duwamish River (Green River)", [r[0] for r in response.json()["rivers"]])
         [[ring]] = plume["outline"]["coordinates"]
         self.assertAlmostEqual(min(x for x, _ in ring), LON[-4] - 0.004, delta=0.002)
         self.assertAlmostEqual(max(y for _, y in ring), LAT[15] + 0.003, delta=0.002)

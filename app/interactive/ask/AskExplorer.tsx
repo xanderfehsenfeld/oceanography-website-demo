@@ -1,6 +1,12 @@
 "use client"
 
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react"
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react"
 import dynamic from "next/dynamic"
 import { useAui } from "@assistant-ui/react"
 import { LuDroplets } from "react-icons/lu"
@@ -13,6 +19,7 @@ import { MapPanel } from "@/components/map/map-panel"
 import ExplorerLayout from "@/app/interactive/ocean/_shared/ExplorerLayout"
 
 import { AskAnswers, AskDock, AskProvider, useHasConversation } from "./AskChat"
+import { placeFinder, sceneOfPlace, type Place } from "./places"
 import { SceneContext } from "./SceneContext"
 import { meansThePick, watersNamedIn, type Scene } from "./scenes"
 import { CloseScene, SceneDock, SceneLegend } from "./SceneView"
@@ -21,6 +28,7 @@ import {
   fetchPlumes,
   fetchWaters,
   type OceanWaters,
+  type Plume,
   type Water,
 } from "./waters"
 
@@ -38,7 +46,14 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
   const waters = useSWR("ocean-waters", fetchWaters, {
     revalidateOnFocus: false,
   })
+  const plumes = useSWR("ask-plumes", fetchPlumes, { revalidateOnFocus: false })
   const [scene, setScene] = useState<Scene | null>(null)
+  const [pointed, setPointed] = useState<Place | null>(null)
+  const rivers = plumes.data?.rivers
+  const find = useMemo(
+    () => (waters.data ? placeFinder(waters.data, rivers ?? []) : null),
+    [waters.data, rivers]
+  )
 
   const namedIn = (question: string) =>
     waters.data ? watersNamedIn(question, waters.data) : []
@@ -77,9 +92,20 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
       onQuestion={lookThere}
       onScene={setScene}
     >
-      <SceneContext value={{ shown: scene?.key ?? null, show: setScene }}>
+      <SceneContext
+        value={{
+          shown: scene?.key ?? null,
+          show: setScene,
+          point: setPointed,
+          find,
+          visit: (name, place) =>
+            waters.data && setScene(sceneOfPlace(name, place, waters.data)),
+        }}
+      >
         <AskMap
           waters={waters}
+          plumes={plumes.data?.plumes}
+          pointed={pointed}
           scene={scene}
           onScene={setScene}
           water={pick?.water ?? null}
@@ -96,6 +122,8 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
 /** Inside the provider: the map knows whether there are answers to show */
 function AskMap({
   waters,
+  plumes,
+  pointed,
   scene,
   onScene,
   water,
@@ -104,6 +132,8 @@ function AskMap({
   children,
 }: {
   waters: SWRResponse<OceanWaters, unknown>
+  plumes: Plume[] | undefined
+  pointed: Place | null
   scene: Scene | null
   onScene: (scene: Scene | null) => void
   water: Water | null
@@ -111,7 +141,6 @@ function AskMap({
   onClear: () => void
   children: ReactNode
 }) {
-  const plumes = useSWR("ask-plumes", fetchPlumes, { revalidateOnFocus: false })
   const [showPlumes, setShowPlumes] = useState(true)
   const hasConversation = useHasConversation()
   const aui = useAui()
@@ -163,8 +192,9 @@ function AskMap({
         <>
           <WaterMap
             waters={waters.data ?? null}
-            plumes={(showPlumes && plumes.data) || []}
+            plumes={(showPlumes && plumes) || []}
             picked={water}
+            pointed={pointed}
             onPick={(picked, at) => {
               onPick(picked, at)
               // Into the question that is being written, if there is one
@@ -177,7 +207,7 @@ function AskMap({
                 composer.setText(`${text.trimEnd()} ${picked.name}`)
             }}
             switches={
-              plumes.data?.length && !scene
+              plumes?.length && !scene
                 ? [
                     {
                       label: "River plumes",

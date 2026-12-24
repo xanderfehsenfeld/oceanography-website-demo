@@ -31,6 +31,7 @@ import {
   variableById,
 } from "@/app/interactive/ocean/forecast/variables"
 
+import { reachKm, weightsRound } from "./reach"
 import {
   boundsOf,
   boundsRound,
@@ -202,6 +203,24 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [variable, scene, manifest.data, series, frames, grid.data, circle])
 
+  // Only the waters it is about and what is next to them: the rest would draw
+  // the eye away
+  const [sample] = frames.bytes
+  const within = useMemo(() => {
+    if (!variable && scene?.layer !== "tide") return null
+    if (!scene || !circle || !waters || !grid.data || !manifest.data || !sample)
+      return null
+    const { encoding } = manifest.data.variables[variable ?? "zeta"]
+    return weightsRound(
+      grid.data,
+      decodeFrame(sample, encoding),
+      waters,
+      scene.waters,
+      circle,
+      reachKm(scene, circle)
+    )
+  }, [variable, scene, circle, waters, grid.data, manifest.data, sample])
+
   // ── drifters ──────────────────────────────────────────────────────────────
   // Single drifters come with their paths
   const setId =
@@ -316,6 +335,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
             values: decodeFrame(pair.now, encoding),
             valuesNext: decodeFrame(pair.next, encoding),
             blend: pair.blend,
+            within,
           }
         : null,
     colours,

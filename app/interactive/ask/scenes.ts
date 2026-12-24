@@ -2,6 +2,9 @@ import type { MapBounds } from "@/components/map/map-scale"
 
 import type { OceanWaters, Water } from "./waters"
 
+/** A river, by its mouth */
+export type River = [name: string, lat: number, lng: number]
+
 /** What the map shows for a phrase of an answer (backend/world/ask/scenes.py) */
 export interface Scene {
   /** Unlike any other scene's on the page */
@@ -35,7 +38,7 @@ export interface Scene {
   river?: string
   edge?: number
   /** The mouths of rivers to name, where fresh water is the subject */
-  rivers?: [name: string, lat: number, lng: number][]
+  rivers?: River[]
   /** The sea level there (or `where`) over the forecast, hourly from `start` */
   tide?: { where: string; start: string; metres: (number | null)[] }
   /** For single drifters: where each is at `hours` from the start, and how far
@@ -138,7 +141,7 @@ export function grow(bounds: MapBounds, lng: number, lat: number) {
   bounds.north = Math.max(bounds.north, lat)
 }
 
-const KM_PER_DEGREE = 111.2
+export const KM_PER_DEGREE = 111.2
 /** Smaller than this there is too little round a water to know it by */
 const MIN_RADIUS_KM = 4
 /** Larger than this an area is seen flat: a tilted sea is mostly horizon */
@@ -194,7 +197,7 @@ const ALSO_CALLED: Record<string, string[]> = {
 }
 
 /** Every name a question can use, longest first, and the waters it means */
-function namesOf({ grid, byId }: OceanWaters): [string, string[]][] {
+export function namesOf({ grid, byId }: OceanWaters): [string, string[]][] {
   const names = new Map<string, string[]>()
   const add = (name: string, id: string) =>
     names.set(name.toLowerCase(), [

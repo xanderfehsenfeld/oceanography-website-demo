@@ -176,13 +176,16 @@ describe("AskChat", () => {
         { scene: plume },
         { text: "[A plume](#1) is out, " },
         { scene: tide },
-        { text: "and [the tide falls](#2)." },
+        { text: "and [the tide falls](#2) in Puget Sound." },
         { done: true }
       )
     )
     const onScene = vi.fn<(scene: Scene) => void>()
     const onQuestion = vi.fn<(text: string) => void>()
     const show = vi.fn<(scene: Scene) => void>()
+    const point = vi.fn()
+    const visit = vi.fn()
+    const place = { waters: ["a", "b"], rivers: [] }
     render(
       <SWRConfig value={{ provider: () => cache }}>
         <AskProvider
@@ -190,7 +193,19 @@ describe("AskChat", () => {
           onScene={onScene}
           onQuestion={onQuestion}
         >
-          <SceneContext value={{ shown: null, show }}>
+          <SceneContext
+            value={{
+              shown: null,
+              show,
+              point,
+              visit,
+              find: (text) =>
+                text.split(/(Puget Sound)/).map((piece) => ({
+                  text: piece,
+                  place: piece === "Puget Sound" ? place : null,
+                })),
+            }}
+          >
             <AskAnswers />
             <AskDock water={null} />
           </SceneContext>
@@ -198,12 +213,22 @@ describe("AskChat", () => {
       </SWRConfig>
     )
     await ask("How is it?")
-    await screen.findByText(typed("A plume is out, and the tide falls."))
+    await screen.findByText(
+      typed("A plume is out, and the tide falls in Puget Sound.")
+    )
     expect(onQuestion).toHaveBeenCalledWith("How is it?")
     expect(onScene).toHaveBeenCalledOnce()
     expect(onScene.mock.calls[0][0]).toMatchObject(plume)
     fireEvent.click(screen.getByRole("button", { name: "the tide falls" }))
     expect(show.mock.calls[0][0]).toMatchObject(tide)
+
+    const name = screen.getByRole("button", { name: "Puget Sound" })
+    fireEvent.pointerEnter(name)
+    expect(point).toHaveBeenLastCalledWith(place)
+    fireEvent.pointerLeave(name)
+    expect(point).toHaveBeenLastCalledWith(null)
+    fireEvent.click(name)
+    expect(visit).toHaveBeenCalledWith("Puget Sound", place)
   })
 
   test("an answer that breaks off is an error, not a short answer", async () => {

@@ -5,6 +5,8 @@ import {
   type RegionGrid,
 } from "@/lib/places/regions"
 
+import type { River } from "./scenes"
+
 /**
  * The waters of the whole model, from `pnpm run waters:build`: a grid that
  * says which one a point is in, and their smoothed outlines to draw.
@@ -104,10 +106,14 @@ export interface Plume {
   outline: { type: "MultiPolygon"; coordinates: Ring[][] }
 }
 
-export async function fetchPlumes(): Promise<Plume[]> {
+/** The plumes now, and where every river of the region meets the sea */
+export async function fetchPlumes(): Promise<{
+  plumes: Plume[]
+  rivers?: River[]
+}> {
   const response = await fetch("/api/ask/plumes")
   if (!response.ok) throw new Error("The plumes could not be loaded")
-  return ((await response.json()) as { plumes: Plume[] }).plumes
+  return (await response.json()) as { plumes: Plume[]; rivers?: River[] }
 }
 
 /** Even-odd: inside the outline and not in a hole */

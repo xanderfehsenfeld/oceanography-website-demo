@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import type { PickingInfo } from "@deck.gl/core"
 import type { MaskExtensionProps } from "@deck.gl/extensions"
 import { GeoJsonLayer, PathLayer, SolidPolygonLayer } from "@deck.gl/layers"
@@ -17,8 +17,9 @@ import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 import { ShoreLineExtension } from "@/components/map/deck/smooth-mask"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
-import { boundsRound, pitchFor, type Scene } from "./scenes"
-import { riverLayers, sceneLayers } from "./SceneView"
+import { plainName, type Place } from "./places"
+import { boundsRound, pitchFor, type River, type Scene } from "./scenes"
+import { LIT, riverLayers, sceneLayers } from "./SceneView"
 import type { useScene } from "./useScene"
 import {
   isDrawnAt,
@@ -41,9 +42,20 @@ const PLUME: Record<"light" | "dark", RGB> = {
   light: [4, 120, 87],
   dark: [110, 231, 183],
 }
-const PICKED: RGB = [245, 158, 11]
 const shoreLine = new ShoreLineExtension()
 const FLAT = { depthWriteEnabled: false } as const
+
+/** What is drawn of some waters: with all of a group, no lines within it */
+const drawnOf = (waters: OceanWaters | null, ids: readonly string[]) => {
+  const wanted = new Set(ids)
+  return {
+    shapes: waters?.shapes.filter(({ water }) => wanted.has(water.id)) ?? [],
+    borders:
+      waters?.borders.filter(
+        ({ between: [a, b] }) => wanted.has(a.id) !== wanted.has(b.id)
+      ) ?? [],
+  }
+}
 
 /** The waters of the whole model, to pick one from, and the river plumes */
 export default function WaterMap({
@@ -51,6 +63,7 @@ export default function WaterMap({
   plumes,
   picked,
   onPick,
+  pointed,
   controls,
   landPanels,
   switches,
@@ -65,6 +78,8 @@ export default function WaterMap({
   plumes: Plume[]
   picked: Water | null
   onPick: (water: Water, at: { lng: number; lat: number }) => void
+  /** Named in an answer, and pointed at there */
+  pointed: Place | null
   controls: ReactNode
   landPanels: LandPanel[]
   switches: MapSwitch[]
@@ -122,21 +137,50 @@ export default function WaterMap({
   // still be pointed at and picked
   const isPlace = !scene || scene.layer === "place"
 
-  const highlight = (id: string, water: Water, alpha: number, opacity = 1) => [
+  // Pointed at on the map, or by its name in an answer. The same lists while
+  // it is the same: the map is drawn again at every frame of a scene
+  const hoveredId = hover?.water.id
+  const lit = useMemo(
+    () => drawnOf(waters, pointed?.waters ?? (hoveredId ? [hoveredId] : [])),
+    [waters, pointed, hoveredId]
+  )
+  const pickedId = picked?.id
+  const chosen = useMemo(
+    () => drawnOf(waters, pickedId ? [pickedId] : []),
+    [waters, pickedId]
+  )
+  const isChosenLit = isPlace && !pointed && hoveredId === pickedId
+  const sceneRivers = scene?.rivers
+  const rivers = useMemo(() => {
+    const named = (sceneRivers ?? []).map(([name]) => name)
+    return [
+      ...(sceneRivers ?? []),
+      ...(pointed?.rivers ?? [])
+        .map(([name, ...at]): River => [plainName(name), ...at])
+        .filter(([name]) => !named.includes(name)),
+    ]
+  }, [sceneRivers, pointed])
+
+  const highlight = (
+    id: string,
+    { shapes, borders }: ReturnType<typeof drawnOf>,
+    alpha: number,
+    opacity = 1
+  ) => [
     new SolidPolygonLayer<WaterShape>({
       id: `water-${id}`,
-      data: waters?.shapes.filter((shape) => shape.water === water) ?? [],
+      data: shapes,
       getPolygon: ({ polygon }) => polygon as never,
-      getFillColor: [...PICKED, alpha],
+      getFillColor: [...LIT, alpha],
       opacity,
+      updateTriggers: { getFillColor: alpha },
       parameters: FLAT,
     }),
     new PathLayer<WaterBorder>({
       id: `water-${id}-border`,
-      data:
-        waters?.borders.filter(({ between }) => between.includes(water)) ?? [],
+      data: borders,
       getPath: ({ path }) => path,
-      getColor: [...PICKED, 255],
+      getColor: [...LIT, 255],
       getWidth: 3,
       widthUnits: "pixels",
       opacity,
@@ -146,9 +190,9 @@ export default function WaterMap({
     // to the shore
     new SolidPolygonLayer<WaterShape, MaskExtensionProps>({
       id: `water-${id}-shore`,
-      data: waters?.shapes.filter((shape) => shape.water === water) ?? [],
+      data: shapes,
       getPolygon: ({ polygon }) => polygon as never,
-      getFillColor: [...PICKED, 255],
+      getFillColor: [...LIT, 255],
       opacity,
       parameters: FLAT,
       extensions: [shoreLine],
@@ -176,7 +220,13 @@ export default function WaterMap({
       coastline={
         isPlace ? { color: [...WATER[theme], 255], width: 1.5 } : undefined
       }
-      overlayLayers={({ isDark }) => (scene ? riverLayers(scene, isDark) : [])}
+      overlayLayers={({ isDark }) =>
+        riverLayers(
+          rivers,
+          isDark,
+          (pointed?.rivers ?? []).map(([name]) => plainName(name))
+        )
+      }
       hoverTarget={hover ? "clickable" : "none"}
       onHover={(info) => {
         const at = under(info)
@@ -240,13 +290,13 @@ export default function WaterMap({
             parameters: FLAT,
           }),
           // Over the borders, which would hide theirs
-          ...(hover && !(isPlace && hover.water === picked)
-            ? highlight("hover", hover.water, isPlace ? 70 : 0)
+          ...(lit.shapes.length && !isChosenLit
+            ? highlight("hover", lit, isPlace ? 70 : 0)
             : []),
           ...(picked && isPlace
             ? highlight(
                 "picked",
-                picked,
+                chosen,
                 130,
                 reducedMotion ? 1 : pickedOpacity
               )
