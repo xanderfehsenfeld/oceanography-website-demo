@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, type ReactNode } from "react"
-import type { LayersList, Viewport } from "@deck.gl/core"
+import type { LayersList } from "@deck.gl/core"
 import { ScatterplotLayer, TextLayer } from "@deck.gl/layers"
 import { RxCross2 } from "react-icons/rx"
 
@@ -28,7 +28,7 @@ import {
   variableById,
 } from "@/app/interactive/ocean/forecast/variables"
 
-import type { Circle, Scene } from "./scenes"
+import type { Scene } from "./scenes"
 import { fieldOf, placeAt, type Drift, type useScene } from "./useScene"
 
 type Stage = ReturnType<typeof useScene>
@@ -193,39 +193,6 @@ function drawn(drifts: Drift[]) {
     thinned.set(drifts, some)
   }
   return some
-}
-
-/**
- * All but a circle of the map, dimmed: the circle's edge fades. In the
- * tilted view it lies on the water like the map, as an ellipse.
- */
-export function Spotlight({
-  circle: { lat, lng, km },
-  viewport,
-}: {
-  circle: Circle
-  viewport: Viewport
-}) {
-  const degrees = km / 111.2
-  const [x, y] = viewport.project([lng, lat])
-  const [east] = viewport.project([
-    lng + degrees / Math.cos((lat * Math.PI) / 180),
-    lat,
-  ])
-  const [, north] = viewport.project([lng, lat + degrees])
-  const [, south] = viewport.project([lng, lat - degrees])
-  const radius = { x: Math.abs(east - x), y: Math.abs(south - north) / 2 }
-  const size = `${Math.round(radius.x)}px ${Math.round(radius.y)}px`
-  return (
-    <div
-      aria-hidden
-      data-testid="spotlight"
-      className="pointer-events-none absolute inset-0 z-[4] animate-in duration-700 fade-in motion-reduce:animate-none"
-      style={{
-        background: `radial-gradient(ellipse ${size} at ${Math.round(x)}px ${Math.round(y)}px, transparent 82%, color-mix(in oklab, var(--background) 45%, transparent) 104%, color-mix(in oklab, var(--background) 86%, transparent) 135%)`,
-      }}
-    />
-  )
 }
 
 /** What the colours mean, in the card that finds itself a place on the land */

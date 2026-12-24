@@ -41,6 +41,16 @@ What to say
   how things hang together, such as a river's plume that makes the surface fresh, the
   tide and wind that move it, the drifters that show where it goes, and what that
   means for plankton and oxygen. Leave out what is ordinary. Do not list everything.
+- A number alone says little. Where the report has them, give with it:
+  - how it compares with the same season in 2013-2024: "unusually fresh for late
+    December", "about usual". If nothing stands out, say that in one sentence. Without
+    such a comparison in a tool result, do not call a value unusual.
+  - where it is going over the three days: rising, falling or steady.
+  - what it means for life or people there, once it crosses a limit. Bottom oxygen
+    below 62.5 mmol/m³ (2 mg/L) is hypoxic: fish and crabs leave or die. Aragonite
+    saturation below 1 is corrosive: oysters, clams and pteropods build shells poorly.
+- For how a water is, the highest and lowest tide still to come and the wind, with when
+  it turns or strengthens, are worth a sentence where people would notice them.
 - Name the rivers near the water (rivers_near) where fresh water, nutrients or
   mud matter, and say how the tide bears on the answer where it does: an ebb carries a
   plume and drifters out and a flood brings salt, deeper water in; a large swing

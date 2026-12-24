@@ -15,7 +15,7 @@ import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
 import { boundsRound, pitchFor, type Scene } from "./scenes"
-import { riverLayers, sceneLayers, Spotlight } from "./SceneView"
+import { riverLayers, sceneLayers } from "./SceneView"
 import type { useScene } from "./useScene"
 import {
   isDrawnAt,
@@ -229,27 +229,24 @@ export default function WaterMap({
           }),
         ]
       }}
-      overlay={({ viewport }) => (
-        <>
-          {scene && area && <Spotlight circle={area} viewport={viewport} />}
-          {hover && (
-            <span
-              aria-hidden
-              className="map-surface pointer-events-none absolute top-0 left-0 z-[5] rounded border px-1.5 py-0.5 text-center text-xs font-medium whitespace-nowrap"
-              style={{
-                transform: `translate(${hover.x}px, ${hover.y}px) translate(-50%, calc(-100% - 12px))`,
-              }}
-            >
-              {hover.water.name}
-              {hover.plume && (
-                <span className="block font-normal">
-                  Fresh patch, probably from the {hover.plume.river}
-                </span>
-              )}
-            </span>
-          )}
-        </>
-      )}
+      overlay={
+        hover && (
+          <span
+            aria-hidden
+            className="map-surface pointer-events-none absolute top-0 left-0 z-[5] rounded border px-1.5 py-0.5 text-center text-xs font-medium whitespace-nowrap"
+            style={{
+              transform: `translate(${hover.x}px, ${hover.y}px) translate(-50%, calc(-100% - 12px))`,
+            }}
+          >
+            {hover.water.name}
+            {hover.plume && (
+              <span className="block font-normal">
+                Fresh patch, probably from the {hover.plume.river}
+              </span>
+            )}
+          </span>
+        )
+      }
     />
   )
 }

@@ -135,7 +135,13 @@ export function AskDock({
     return (
       <div className="flex flex-wrap items-center gap-3 text-sm">
         {children}
-        {!isLoading && <p>The assistant is not switched on.</p>}
+        {!isLoading && (
+          <p role="alert" className="py-2 text-base text-destructive">
+            The assistant is not switched on, so it cannot answer questions.
+            {process.env.NODE_ENV === "development" &&
+              " Set GEMINI_API_KEY in backend/.env and restart the backend."}
+          </p>
+        )}
       </div>
     )
   return (

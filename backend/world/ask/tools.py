@@ -792,7 +792,7 @@ def _wind(manifest, inside):
 
 
 LIVE = [("temp", "surface"), ("salt", "surface"), ("phytoplankton", "surface"),
-        ("oxygen", "bottom")]
+        ("oxygen", "bottom"), ("ARAG", "surface")]
 
 
 def _live_report(manifest, inside):
