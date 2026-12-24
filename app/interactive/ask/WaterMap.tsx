@@ -2,16 +2,19 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import type { PickingInfo } from "@deck.gl/core"
+import type { MaskExtensionProps } from "@deck.gl/extensions"
 import { GeoJsonLayer, PathLayer, SolidPolygonLayer } from "@deck.gl/layers"
 import { animate } from "motion"
 import { useTheme } from "next-themes"
 
 import { regionAt } from "@/lib/places/regions"
 import DeckMap, {
+  SEA_MASK_ID,
   type MapFocus,
   type MapSwitch,
 } from "@/components/map/deck/deck-map"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
+import { ShoreLineExtension } from "@/components/map/deck/smooth-mask"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
 import { boundsRound, pitchFor, type Scene } from "./scenes"
@@ -39,6 +42,7 @@ const PLUME: Record<"light" | "dark", RGB> = {
   dark: [110, 231, 183],
 }
 const PICKED: RGB = [245, 158, 11]
+const shoreLine = new ShoreLineExtension()
 const FLAT = { depthWriteEnabled: false } as const
 
 /** The waters of the whole model, to pick one from, and the river plumes */
@@ -133,10 +137,23 @@ export default function WaterMap({
         waters?.borders.filter(({ between }) => between.includes(water)) ?? [],
       getPath: ({ path }) => path,
       getColor: [...PICKED, 255],
-      getWidth: 2,
+      getWidth: 3,
       widthUnits: "pixels",
       opacity,
       parameters: FLAT,
+    }),
+    // The rest of its outline: the shape goes on inland, and is seen only up
+    // to the shore
+    new SolidPolygonLayer<WaterShape, MaskExtensionProps>({
+      id: `water-${id}-shore`,
+      data: waters?.shapes.filter((shape) => shape.water === water) ?? [],
+      getPolygon: ({ polygon }) => polygon as never,
+      getFillColor: [...PICKED, 255],
+      opacity,
+      parameters: FLAT,
+      extensions: [shoreLine],
+      maskId: SEA_MASK_ID,
+      maskByInstance: false,
     }),
   ]
 
@@ -207,17 +224,6 @@ export default function WaterMap({
             updateTriggers: { getFillColor: theme, getLineColor: theme },
             parameters: FLAT,
           }),
-          ...(hover && hover.water !== picked
-            ? highlight("hover", hover.water, isPlace ? 70 : 0)
-            : []),
-          ...(picked && isPlace
-            ? highlight(
-                "picked",
-                picked,
-                130,
-                reducedMotion ? 1 : pickedOpacity
-              )
-            : []),
           new PathLayer<WaterBorder>({
             id: "water-borders",
             visible: isPlace,
@@ -233,6 +239,18 @@ export default function WaterMap({
             updateTriggers: { getColor: [theme, zoom] },
             parameters: FLAT,
           }),
+          // Over the borders, which would hide theirs
+          ...(hover && !(isPlace && hover.water === picked)
+            ? highlight("hover", hover.water, isPlace ? 70 : 0)
+            : []),
+          ...(picked && isPlace
+            ? highlight(
+                "picked",
+                picked,
+                130,
+                reducedMotion ? 1 : pickedOpacity
+              )
+            : []),
         ]
       }}
       overlay={

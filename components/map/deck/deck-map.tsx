@@ -131,7 +131,7 @@ const HOVER_REFRESH_MS = 250
 const MAP_VIEW = new MapView({ id: "map", repeat: false, farZMultiplier: 60 })
 
 /** Mask of the basemap's sea: the terrain is cut out along it */
-const SEA_MASK_ID = "sea-mask"
+export const SEA_MASK_ID = "sea-mask"
 /** Mask of all the basemap's water: data layers are clipped to it */
 export const WATER_MASK_ID = "water-mask"
 /**
