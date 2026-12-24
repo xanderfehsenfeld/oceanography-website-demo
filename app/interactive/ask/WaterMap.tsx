@@ -184,6 +184,7 @@ export default function WaterMap({
             ...heights,
             values: field.values.array,
             valuesNext: field.valuesNext.array,
+            within: field.within?.array,
           },
           viewport.zoom
         )
@@ -375,8 +376,8 @@ export default function WaterMap({
         if (!isFullscreen) forgetFullscreen()
         onFullscreenChange?.(isFullscreen)
       }}
-      // The raised sea covers it
-      bathymetry={scene?.layer === "tide" ? "off" : "on"}
+      // The raised sea covers it where it is all of the map
+      bathymetry={scene?.layer === "tide" && !field?.within ? "off" : "on"}
       placeLabels={scene?.layer !== "tide"}
       floorField={
         field && level !== null

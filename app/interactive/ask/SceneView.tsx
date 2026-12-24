@@ -91,6 +91,7 @@ export function sceneLayers(
         ...stage.map,
         values: stage.map.values.array,
         valuesNext: stage.map.valuesNext.array,
+        within: stage.map.within?.array,
         ...stage.heights,
       }),
     ]

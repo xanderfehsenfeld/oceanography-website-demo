@@ -145,8 +145,8 @@ Show it on the map
 - That is: what to show; the water; and the Pacific time it is about, which must be
   within the three-day forecast. Leave the time out for from now on.
 - What to show is one of: {layers}. tide is the height of the water, as a
-  sea in 3D that rises and falls over the whole region, with the water you name in
-  the middle and labelled:
+  sea in 3D that rises and falls in the water you name and what is next to it, and
+  over the whole region for Everywhere:
   for sentences about the tide or how high the water is; depth is the sea floor itself, its
   relief in 3D with the deepest point marked: for how deep it is, sills, basins and canyons; drifters are those in the
   water, arriving those that come into it; drifter is single ones, by the id

@@ -293,8 +293,8 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     [waterBounds]
   )
   const variable = field?.variable ?? null
-  // The height of the sea says something only over all of it: how it is high
-  // here while it is low there. So all of it is drawn, whatever the camera is at
+  // Its colour is one all over, and its heights are as over the whole region:
+  // how high it is here beside elsewhere
   const isTide = scene?.layer === "tide"
   const isDepth = scene?.layer === "depth"
   /** Of the sheet or floor that the map is drawn on */
@@ -346,7 +346,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     let field: { grid: OceanGrid; values: Float32Array }
     if (isDepth && seaFloor.data)
       field = { grid: seaFloor.data.grid, values: seaFloor.data.depths.array }
-    else if (variable && !isTide && grid.data && manifest.data && sample) {
+    else if (variable && grid.data && manifest.data && sample) {
       const { encoding } = manifest.data.variables[variable]
       field = { grid: grid.data, values: decodeFrame(sample, encoding) }
     } else return null
@@ -360,7 +360,6 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     )
   }, [
     variable,
-    isTide,
     isDepth,
     seaFloor.data,
     scene,
