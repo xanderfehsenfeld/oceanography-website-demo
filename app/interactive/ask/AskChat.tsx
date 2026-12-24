@@ -15,6 +15,7 @@ import {
   type ChatModelAdapter,
   type ThreadMessage,
 } from "@assistant-ui/react"
+import { LuArrowUp, LuSquare } from "react-icons/lu"
 import useSWR from "swr"
 
 import { Button } from "@/components/ui/button"
@@ -157,13 +158,20 @@ export function AskDock({
         <QuestionInput suggestions={suggestions} />
         <AuiIf condition={({ thread }) => !thread.isRunning}>
           <ComposerPrimitive.Send asChild>
-            <Button className="h-auto px-6 text-base">Ask</Button>
+            <Button aria-label="Ask" title="Ask" className="h-auto w-14">
+              <LuArrowUp aria-hidden className="size-6" />
+            </Button>
           </ComposerPrimitive.Send>
         </AuiIf>
         <AuiIf condition={({ thread }) => thread.isRunning}>
           <ComposerPrimitive.Cancel asChild>
-            <Button variant="outline" className="h-auto px-6 text-base">
-              Stop
+            <Button
+              variant="outline"
+              aria-label="Stop"
+              title="Stop"
+              className="h-auto w-14"
+            >
+              <LuSquare aria-hidden className="size-5 fill-current" />
             </Button>
           </ComposerPrimitive.Cancel>
         </AuiIf>

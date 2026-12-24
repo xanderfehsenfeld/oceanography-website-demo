@@ -22,6 +22,7 @@ interface Sent {
   context: string
 }
 let sent: Sent[] = []
+let hasMouse = true
 const server = setupServer()
 
 beforeAll(() => {
@@ -29,6 +30,13 @@ beforeAll(() => {
 })
 beforeEach(() => {
   sent = []
+  hasMouse = true
+  // jsdom has none
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: hasMouse && query === "(pointer: fine)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }))
   server.use(http.get("/api/ask", () => HttpResponse.json({ enabled: true })))
 })
 afterEach(() => {
@@ -99,6 +107,18 @@ describe("AskChat", () => {
         text: "Is there a river plume in Dabob Bay?",
       },
     ])
+  })
+
+  test("is ready to be typed in, but not on a touch screen", async () => {
+    render(chat())
+    const input = await screen.findByLabelText("Your question")
+    expect(document.activeElement).toBe(input)
+    cleanup()
+
+    hasMouse = false
+    render(chat())
+    await screen.findByLabelText("Your question")
+    expect(document.activeElement).toBe(document.body)
   })
 
   test("completes what is typed, until it is told not to", async () => {

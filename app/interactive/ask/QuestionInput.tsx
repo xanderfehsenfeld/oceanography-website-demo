@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
 import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react"
 
 import { MAX_QUESTION_LENGTH } from "./askApi"
@@ -29,6 +29,17 @@ export default function QuestionInput({
   const typed = useAuiState(({ composer }) => composer.text)
   const input = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
+
+  // Ready to be typed in, on the page's load and when it moves to the answers.
+  // Not on a touch screen, where the keyboard would cover the map, and not
+  // when the reader is already somewhere else
+  useEffect(() => {
+    if (
+      document.activeElement === document.body &&
+      window.matchMedia("(pointer: fine)").matches
+    )
+      input.current?.focus({ preventScroll: true })
+  }, [])
 
   // What was typed when the reader sent the suggestion away
   const [dismissed, setDismissed] = useState<string | null>(null)
