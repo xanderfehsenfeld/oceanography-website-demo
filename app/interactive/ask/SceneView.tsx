@@ -28,7 +28,8 @@ import {
   variableById,
 } from "@/app/interactive/ocean/forecast/variables"
 
-import type { River, Scene } from "./scenes"
+import SampleProfile from "./SampleProfile"
+import { SAMPLED, type River, type Scene } from "./scenes"
 import { fieldOf, placeAt, type Drift, type useScene } from "./useScene"
 
 type Stage = ReturnType<typeof useScene>
@@ -58,6 +59,8 @@ export function titleOf(scene: Scene): string {
   if (scene.layer === "drifter")
     return scene.paths?.length === 1 ? "One drifter’s path" : "Drifters’ paths"
   if (scene.layer === "samples") return "Real samples, 2013-2023"
+  if (scene.sample)
+    return `Real sample: ${SAMPLED[scene.sample.variable].label.toLowerCase()}`
   if (scene.layer === "place") return scene.water
   const level = scene.level ?? "surface"
   return `${variableById(scene.layer).label}, ${
@@ -133,9 +136,9 @@ export function sceneLayers(
         id: "scene-samples",
         data: scene.points,
         getPosition: ([lat, lng]) => [lng, lat],
-        getRadius: 4.5,
+        getRadius: scene.sample ? 8 : 4.5,
         radiusUnits: "pixels",
-        getFillColor: [...SAMPLE, 170],
+        getFillColor: [...SAMPLE, scene.sample ? 255 : 170],
         stroked: true,
         getLineColor: [60, 35, 0, 220],
         getLineWidth: 1,
@@ -265,6 +268,7 @@ export function SceneLegend({ scene, stage }: { scene: Scene; stage: Stage }) {
         ) : (
           <p>No simulated drifter does this in these hours.</p>
         ))}
+      {scene.sample && <SampleProfile sample={scene.sample} />}
       {scene.casts !== undefined && (
         <p>
           {scene.casts.toLocaleString("en-US")} times that bottles were lowered

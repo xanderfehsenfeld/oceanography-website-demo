@@ -76,7 +76,14 @@ export const fieldOf = ({ layer, level = "surface" }: Scene) =>
     ? { variable: "zeta", level: "surface" }
     : layer === "plumes"
       ? { variable: "salt", level: "surface" }
-      : ["drifters", "arriving", "drifter", "samples", "place"].includes(layer)
+      : [
+            "drifters",
+            "arriving",
+            "drifter",
+            "samples",
+            "sample",
+            "place",
+          ].includes(layer)
         ? null
         : { variable: layer, level }
 

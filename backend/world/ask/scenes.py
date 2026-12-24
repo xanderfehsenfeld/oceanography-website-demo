@@ -22,8 +22,10 @@ from .waters import UnknownWater, find_water, numbers_of
 FIELDS = ["temp", "salt", "oxygen", "phytoplankton", "NO3", "PH", "ARAG"]
 LEVELS = ["surface", "10", "30", "100", "bottom"]
 # What else can be shown: the sea level, drifters that are in a water or that
-# come into it, single drifters by their ids, fresh plumes, where samples were taken, or only where it is
-OTHERS = ["tide", "drifters", "arriving", "drifter", "plumes", "samples", "place"]
+# come into it, single drifters by their ids, fresh plumes, where samples
+# were taken, one sample beside the model, or only where it is
+OTHERS = ["tide", "drifters", "arriving", "drifter", "plumes", "samples", "sample",
+          "place"]
 MAX_WATERS = 4
 MAX_POINTS = 400
 # The fresh water's own subject: elsewhere the rivers' names would be clutter
@@ -34,6 +36,10 @@ DEFAULT_HOURS = 24
 MIN_HOURS = 3
 
 MARK = re.compile(r"\[([^\[\]\n]{1,300})\]\(\s*show:([^()\n]{1,200})\)")
+# A mark round no words: "(show: tide; Elliott Bay)", also in brackets
+BARE = re.compile(r"\[?\s*\(\s*show:[^()\n]*\)\s*\]?")
+# Where a mark can begin, though only its first letters may have come
+BEGINS = re.compile(r"\[|\(\s*(?:show:|(?:s|sh|sho|show)?$)")
 # The longest a mark can be: text is held back no longer for one
 LONGEST = 540
 
@@ -124,12 +130,30 @@ def _single_drifters(ids) -> dict | None:
     return scene
 
 
+def _single_sample(number, variable) -> dict | None:
+    """One sample, bottle by bottle, with the model's values beside it"""
+    cast = samples.cast_by_number(int(number)) if number.isdecimal() else None
+    variable = next((v for v in samples.VARIABLES if v.lower() == variable.lower()), "salt")
+    if cast is None or samples.off_by(cast, variable) is None:
+        return None
+    depths, measured, model = cast.profiles[variable]
+    return {"layer": "sample", "water": cast.region["name"] if cast.region else "Unnamed water",
+            "waters": [cast.region["id"]] if cast.region else [],
+            "points": [[cast.lat, cast.lon]],
+            "sample": {"day": cast.day, "station": cast.station, "by": cast.source,
+                       "variable": variable, "depths": depths, "measured": measured,
+                       "model": model,
+                       "was": samples.in_words(variable, samples.off_by(cast, variable))}}
+
+
 def scene_of(text) -> dict | None:
     """The scene a mark asks for: "layer; water + water; from to until". None
     if there is no such thing"""
     layer, waters, when, *_ = [*(part.strip() for part in text.split(";")), "", "", ""]
     layer, _, level = layer.partition("@")
     layer = next((known for known in FIELDS + OTHERS if known.lower() == layer.lower()), None)
+    if layer == "sample":
+        return _single_sample(waters, level.strip())
     # "30", "30 m" or "30m"
     level = re.sub(r"(?<=\d)\s*m$", "", level.strip().lower()) or "surface"
     if layer is None or level not in LEVELS:
@@ -184,10 +208,11 @@ class Marks:
         self.held += piece
         ready, new = "", []
         while True:
-            start = self.held.find("[")
-            if start < 0:
+            begins = BEGINS.search(self.held)
+            if not begins:
                 ready, self.held = ready + self.held, ""
                 break
+            start = begins.start()
             ready, self.held = ready + self.held[:start], self.held[start:]
             if mark := MARK.match(self.held):
                 phrase, asked = mark.groups()
@@ -200,6 +225,10 @@ class Marks:
                 ready, self.held = ready + phrase, self.held[mark.end():]
             elif self._may_become_a_mark():
                 break
+            elif bare := BARE.match(self.held):
+                self.held = self.held[bare.end():]
+            elif self.held[0] == "(":
+                ready, self.held = ready + "(", self.held[1:]
             else:
                 # A bracket like any other. A broken mark leaves its phrase
                 broken = re.match(r"\[([^\[\]\n]*)\]\(\s*show:[^)\n]*\)?", self.held)
@@ -209,12 +238,13 @@ class Marks:
 
     def _may_become_a_mark(self):
         return len(self.held) < LONGEST and re.fullmatch(
-            r"\[[^\[\]\n]*(\](\([^()\n]*)?)?", self.held) is not None
+            r"\[[^\[\]\n]*(\](\([^()\n]*)?)?|\(\s*(s|sh|sho|show|show:[^()\n]*)?",
+            self.held) is not None
 
     def finish(self) -> str:
         """What was held back, when nothing more comes"""
-        broken = re.match(r"\[([^\[\]\n]*)", self.held)
-        rest, self.held = (broken[1] if broken else self.held), ""
+        broken = re.match(r"\[([^\[\]\n]*)|\(\s*show:()", self.held)
+        rest, self.held = ((broken[1] or "") if broken else self.held), ""
         return rest
 
 

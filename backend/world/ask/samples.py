@@ -5,6 +5,7 @@ time. The file is written by `pnpm run samples:build`."""
 import gzip
 import json
 from collections import Counter
+from datetime import date
 from functools import cache
 from statistics import mean
 from typing import NamedTuple
@@ -22,8 +23,16 @@ UNITS = {"temp": "°C", "salt": "g/kg (nearly the same number as psu)",
 BANDS = {"0-5 m": (0, 5), "5-20 m": (5, 20), "20-60 m": (20, 60), "below 60 m": (60, 1e9)}
 
 
+# How far the model is from a cast, on average over its bottles, to be called
+# close, or still not far off: what half and three quarters of all casts keep
+# within (`test_words_fit_the_record`)
+CLOSE = {"temp": (0.55, 0.85), "salt": (0.5, 0.8), "oxygen": (23, 38), "NO3": (5, 8.5),
+         "DIC": (56, 90), "alkalinity": (25, 37)}
+
+
 class Cast(NamedTuple):
     """One lowering of the bottles"""
+    number: int  # its place in the file, which is its id
     lat: float
     lon: float
     day: str  # YYYY-MM-DD, UTC
@@ -39,9 +48,9 @@ def casts() -> list[Cast]:
     """Every cast, oldest first"""
     data = json.loads(gzip.decompress(FILE.read_bytes()))
     return sorted((
-        Cast(lat, lon, day, data["sources"][source], station, region_at(lat, lon),
+        Cast(number, lat, lon, day, data["sources"][source], station, region_at(lat, lon),
              {name: profile for name, profile in zip(VARIABLES, profiles) if profile})
-        for lat, lon, day, source, station, profiles in data["casts"]),
+        for number, (lat, lon, day, source, station, profiles) in enumerate(data["casts"])),
         key=lambda cast: cast.day)
 
 
@@ -99,3 +108,31 @@ def newest(chosen, variable) -> dict | None:
                     "bottles": [{"metres_deep": z, "measured": r, "model": m} for z, r, m in
                                 list(zip(depths, real, model))[::step]]}
     return None
+
+
+def cast_by_number(number) -> Cast | None:
+    return next((cast for cast in casts() if cast.number == number), None)
+
+
+def off_by(cast, variable) -> float | None:
+    """How far the model is from what a cast measured, up or down, on average"""
+    _, real, model = cast.profiles.get(variable, ((), (), ()))
+    apart = [abs(m - r) for r, m in zip(real, model) if m is not None]
+    return mean(apart) if apart else None
+
+
+def in_words(variable, off) -> str:
+    close, fair = CLOSE[variable]
+    return "close" if off <= close else "somewhat off" if off <= fair else "far off"
+
+
+def against_model(cast, variable) -> dict:
+    """One cast beside the model's values for the same place, depth and day"""
+    depths, real, model = cast.profiles[variable]
+    pairs = [(z, r, m) for z, r, m in zip(depths, real, model) if m is not None]
+    off = off_by(cast, variable)
+    row = "{0} m deep: measured {1}, model {2}".format
+    return {"id": cast.number, "taken": f"{date.fromisoformat(cast.day):%-d %B %Y}",
+            "station": cast.station, "measured_by": cast.source,
+            "model_was": in_words(variable, off), "off_by_on_average": round(off, 2),
+            "bottles": [row(*pairs[i]) for i in sorted({0, len(pairs) // 2, len(pairs) - 1})]}

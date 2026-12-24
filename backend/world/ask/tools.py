@@ -922,6 +922,88 @@ def real_samples(water, variable=None, first_year=None, last_year=None, calendar
     return result
 
 
+# The samples' salinity is absolute, the forecast's practical
+G_PER_KG_IN_A_PSU = 35.16504 / 35
+SAMPLES_SHOWN = 5
+
+
+def _now_and_measured(water, variable, chosen):
+    """The forecast at the surface now, beside what the samples had there"""
+    if variable not in FORECAST_UNITS:
+        return None
+    scale = 1 / G_PER_KG_IN_A_PSU if variable == "salt" else 1
+    tops = [sum(top) / len(top) * scale for cast in chosen
+            if (top := [value for z, value in zip(*cast.profiles[variable][:2]) if z < 5])]
+    if not tops:
+        return None
+    _, _, inside = _cells(water)
+    _, manifest, times = _forecast_choice(variable, "surface")
+    now = fields.mean(fields.forecast_field(
+        manifest, variable, "surface", fields.step_now(times)), inside)
+    if now is None:
+        return None
+    low, high = min(tops), max(tops)
+    where = "below" if now < low else "above" if now > high else "within"
+    return {"units": FORECAST_UNITS[variable], "forecast_mean_of_the_water": round(now, 2),
+            "measured_mean": round(sum(tops) / len(tops), 2), "measured_lowest": round(low, 2),
+            "measured_highest": round(high, 2), "samples": len(tops),
+            "the_forecast_is": f"{where} the range that was measured"}
+
+
+def samples_against_model(water, variable="salt", year=None, calendar_month=None):
+    _one_of(variable, "variable", samples.VARIABLES)
+    name, taken = _sampled(water, year, year, calendar_month)
+    can_compare = [c for c in taken if samples.off_by(c, variable) is not None]
+    if not can_compare:
+        ever = [c for c in _sampled(water, None, None, None)[1]
+                if samples.off_by(c, variable) is not None]
+        if not ever:
+            raise ToolError(f"nobody took samples of {variable} in {name}: ask about the larger "
+                            "water around it")
+        wanted = 12 * (year or int(ever[-1].day[:4])) + (calendar_month or 6)
+        near = min(ever, key=lambda c: abs(12 * int(c.day[:4]) + int(c.day[5:7]) - wanted))
+        return {"water": name, "variable": variable, "units": samples.UNITS[variable],
+                "samples_then": "none", "samples_in_all": len(ever),
+                "nearest_in_time": samples.against_model(near, variable),
+                "note": "Say that there are none from then, and give the nearest one instead."}
+    which = "those asked for"
+    chosen = can_compare
+    if not year and not calendar_month:
+        month = timezone.now().astimezone(PACIFIC).month
+        season = [c for c in can_compare if (int(c.day[5:7]) - month + 1) % 12 <= 2]
+        chosen = season or can_compare
+        which = ("this time of year (a month either side), 2013-2023" if season else
+                 "all year, 2013-2023: none were taken at this time of year")
+    words = Counter(samples.in_words(variable, samples.off_by(c, variable)) for c in chosen)
+    # Spread over the years, the newest among them
+    count = min(SAMPLES_SHOWN, len(chosen))
+    shown = [chosen[-1 - round(i * (len(chosen) - 1) / max(1, count - 1))] for i in range(count)]
+    example = samples.against_model(chosen[-1], variable)
+    result = {
+        "water": name, "variable": variable, "units": samples.UNITS[variable],
+        "for_example": f"A sample taken on {example['taken']} by {example['measured_by']}, "
+                       f"{example['bottles'][0]} that day ({example['model_was']}). The model was "
+                       f"close to {words['close']} of the {len(chosen)} samples from {which}.",
+        "id_of_the_example": example["id"],
+        "samples_compared": which, "how_many": len(chosen),
+        "model_was": {word: f"{words[word]} of {len(chosen)}"
+                      for word in ("close", "somewhat off", "far off")},
+        "samples": [samples.against_model(cast, variable) for cast in shown],
+        "note": "Each sample is set against the model's record of the past for the same place, "
+                "depth and day, not against today's forecast. Close is as near as the model comes "
+                "to about half of all samples everywhere (within "
+                f"{samples.CLOSE[variable][0]} on average). If you name one that was close, also "
+                "say how many of them were.",
+    }
+    try:
+        now = _now_and_measured(water, variable, chosen)
+    except requests.RequestException:
+        now = None
+    if now:
+        result["surface_in_the_forecast_now_and_in_these_samples"] = now
+    return result
+
+
 # -------------------------------------------------------- all about one water
 
 def _wind(manifest, inside):
@@ -1011,6 +1093,7 @@ def water_report(water):
     _, taken = _sampled(name, None, None, None)
     this_season = [c for c in taken if (int(c.day[5:7]) - month + 1) % 12 <= 2]
     area = _drifter_area(inside)
+    beside = run("samples_against_model", {"water": name})
     report = {
         "water": name, "km2": round(float(fields.grid()["area"][inside].sum()), 1),
         "forecast": _forecast_report(manifest, name, inside),
@@ -1027,6 +1110,10 @@ def water_report(water):
                 v: samples.by_depth(this_season, v) for v in ("temp", "salt", "oxygen", "NO3")}
             if this_season else "none",
         } if taken else "none were taken in it",
+        "one_real_sample_for_the_answer": {
+            "salinity": beside["for_example"],
+            "mark": f"(show: sample@salt; {beside['id_of_the_example']})",
+        } if "for_example" in beside else "none",
         "note": "The forecast and drifters are modelled; the samples were measured. The tide's "
                 "heights are from about mean sea level. Say what connects these, not all of them.",
     }
@@ -1182,6 +1269,16 @@ _TOOLS = [
                         "leave out for all; DIC is dissolved inorganic carbon"},
            "first_year": {"type": "INTEGER", "description": "2013 to 2023"},
            "last_year": {"type": "INTEGER", "description": "2013 to 2023"},
+           "calendar_month": {"type": "INTEGER", "description": "1 to 12"}}, ["water"]),
+    _tool(samples_against_model,
+          "Single real samples in a water, each with its date and who took it, beside the model's "
+          "value for the same place, depth and day, with how close the model was; and the forecast "
+          "now beside what was measured. For whether the model can be trusted there, and to back "
+          "up or question an answer with a real measurement. This time of year unless told.",
+          {"water": _WATER["water"],
+           "variable": {"type": "STRING", "enum": samples.VARIABLES, "description":
+                        "default salt"},
+           "year": {"type": "INTEGER", "description": "2013 to 2023"},
            "calendar_month": {"type": "INTEGER", "description": "1 to 12"}}, ["water"]),
     _tool(forecast_conditions,
           "Temperature, salinity, oxygen, plankton, nitrate or acidity of a named water in the "

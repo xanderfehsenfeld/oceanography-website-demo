@@ -6,7 +6,7 @@ import responses
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from world.archive import archive_forecast
-from world.ask import scenes, tools
+from world.ask import samples, scenes, tools
 from world.ask.gemini import URL
 from world.ask.ocean import BASE
 from world.ask.places import places
@@ -312,10 +312,20 @@ class SceneTests(SimpleTestCase):
         self.assertGreater(scene["casts"], 400)
         self.assertLessEqual(len(scene["points"]), scenes.MAX_POINTS)
 
+    def test_one_sample_comes_with_the_model(self, *_):
+        cast = next(c for c in samples.casts() if "salt" in c.profiles and c.region)
+        sample = scenes.scene_of(f"sample@salt; {cast.number}")["sample"]
+        self.assertEqual(sample["day"], cast.day)
+        self.assertEqual(len(sample["measured"]), len(sample["model"]))
+        for wrong in ("sample@salt; 99999999", "sample@salt; Elliott Bay"):
+            self.assertIsNone(scenes.scene_of(wrong), wrong)
+
     def test_other_brackets_stay_and_broken_marks_leave_their_phrase(self, *_):
         for text, expected in (
             ("a [b] c", "a [b] c"), ("[x](http://y.z)", "[x](http://y.z)"),
             ("the [plume](show: plumes; Elliott", "the plume"), ("an open [bracket", "an open bracket"),
+            ("no words [ (show: sample@temp; 7060) ].", "no words ."), ("nor (show: tide; x) here", "nor  here"),
+            ("cut off (show: ti", "cut off "), ("a (see b) c (s", "a (see b) c (s"),
         ):
             marks = scenes.Marks()
             ready = "".join(marks.feed(letter)[0] for letter in text)
@@ -330,6 +340,28 @@ class SampleTests(SimpleTestCase):
         deep, shallow = (result["by_depth"]["oxygen"][b] for b in ("20-60 m", "0-5 m"))
         self.assertLess(deep["measured_mean"], shallow["measured_mean"])
         self.assertIn("2016", result["newest_cast"]["date"])
+
+    def test_samples_against_the_model(self):
+        with patch("world.ask.tools._now_and_measured", return_value=None):
+            result = tools.run("samples_against_model", {
+                "water": "Puget Sound", "year": 2014, "calendar_month": 10})
+        self.assertEqual(result["how_many"], sum(
+            int(share.split()[0]) for share in result["model_was"].values()))
+        self.assertTrue(all("October 2014" in s["taken"] for s in result["samples"]))
+        self.assertEqual(len({s["id"] for s in result["samples"]}), len(result["samples"]))
+
+    def test_the_nearest_sample_stands_in_for_none(self):
+        result = tools.run("samples_against_model", {
+            "water": "Elliott Bay", "year": 2014, "calendar_month": 12})
+        self.assertEqual(result["samples_then"], "none")
+        self.assertRegex(result["nearest_in_time"]["taken"], "201[45]")
+
+    def test_words_fit_the_record(self):
+        """`CLOSE` is what half and three quarters of all casts keep within"""
+        for variable, limits in samples.CLOSE.items():
+            off = [o for c in samples.casts() if (o := samples.off_by(c, variable)) is not None]
+            for limit, share in zip(limits, (0.5, 0.75)):
+                self.assertAlmostEqual(sum(o <= limit for o in off) / len(off), share, delta=0.03)
 
     def test_says_when_there_are_none(self):
         result = tools.run("real_samples", {"water": "Elliott Bay", "first_year": 2013,

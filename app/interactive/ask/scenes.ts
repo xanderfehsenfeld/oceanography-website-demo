@@ -25,6 +25,7 @@ export interface Scene {
     | "drifter"
     | "plumes"
     | "samples"
+    | "sample"
     | "place"
   /** The water's name, or the names of several */
   water: string
@@ -49,6 +50,32 @@ export interface Scene {
   /** For samples: where they were taken, as latitude and longitude */
   points?: [number, number][]
   casts?: number
+  sample?: Sample
+}
+
+/** One real sample, bottle by bottle, and the model at the same place and day */
+export interface Sample {
+  /** YYYY-MM-DD */
+  day: string
+  station: string | null
+  by: string
+  variable: keyof typeof SAMPLED
+  /** Metres, shallowest first */
+  depths: number[]
+  measured: number[]
+  model: (number | null)[]
+  /** How near the model is: "close", "somewhat off" or "far off" */
+  was: string
+}
+
+/** What bottles are tested for (backend/world/ask/samples.py) */
+export const SAMPLED = {
+  temp: { label: "Temperature", units: "°C", digits: 1 },
+  salt: { label: "Salinity", units: "g/kg", digits: 1 },
+  oxygen: { label: "Dissolved oxygen", units: "mmol/m³", digits: 0 },
+  NO3: { label: "Nitrate", units: "mmol/m³", digits: 1 },
+  DIC: { label: "Inorganic carbon", units: "mmol/m³", digits: 0 },
+  alkalinity: { label: "Total alkalinity", units: "mmol/m³", digits: 0 },
 }
 
 /** The answer's text with its phrases as plain words */
