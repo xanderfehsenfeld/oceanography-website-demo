@@ -76,6 +76,61 @@ uv run --group pipeline python -m oceanpipe.sections
 uv run --group pipeline python -m oceanpipe.currents
 ```
 
+## The drifter archive
+
+LiveOcean publishes only its latest drifter forecast, so
+`manage.py archive_drifters` keeps each one: a `DriftForecast` with a
+`DrifterTrack` (a PostGIS line, one point an hour) per drifter, for Puget Sound
+and for Willapa Bay and Grays Harbor. That is about 2,400 tracks and 4 MB a
+day. It skips a forecast it already has.
+
+In the cloud the `process-upstream-data` job runs it twice a day.
+[`schedule-archive.sh`](schedule-archive.sh) sets that up: run it once, after
+deploying. `archive_drifters --from-cache` archives the past forecasts that
+`LiveOceanDrifterForecast` still holds.
+
+## The assistant
+
+`/api/ask` answers questions about the data, for the website's page
+`/interactive/ask`. Google's Gemini picks from the
+read-only tools in `world/ask/tools.py`, we run them, and it words the answer;
+it never sees the database. To let it answer something new, add a tool there.
+
+It is off until there is a key. Settings, in `.env` locally and in the
+`django_settings` secret in production:
+
+| Setting | Default | |
+|---|---|---|
+| `GEMINI_API_KEY` | none | from [AI Studio](https://aistudio.google.com/apikey) |
+| `GEMINI_MODELS` | `gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3.8-flash` | the next is asked when one is busy or out of free requests |
+| `ASK_DAILY_LIMIT` | 100 | questions a day over all visitors; each takes about 2 to 4 requests to Gemini |
+
+The page sends the water picked on its map as `context` (up to 3000
+characters). It goes only into that reader's own question. All analysis is
+here; the page only draws and asks:
+
+- `ask/fields.py` averages the pipeline's files in the bucket (the forecast and
+  the 2013-2024 hindcast) over any named water. The first question about a
+  dataset downloads it (up to about 30 MB) and keeps only the averages.
+- `ask/plumes.py` finds river plumes in the forecast's surface salinity, for the
+  assistant and, at `/api/ask/plumes`, for the map: water at least 2 psu fresher
+  than its surroundings, joined to a river's mouth (`ask/rivers.py`, placed by
+  hand) and put down to the nearest river by water. An estimate: the model has
+  no tracer for each river.
+- The waters are in `world/data/ocean-waters.bin`, the map's own outlines, and
+  `water-cells.bin.gz`, the same for each cell of the model's grid. Both are
+  written by `pnpm run waters:build`, which has to be run again if the grid
+  changes.
+
+If Gemini answers 403 (see the log), the "Generative Language API" is not
+enabled in the key's project, or the key's API restrictions leave it out.
+
+A key is free only in a Google Cloud project **without** billing, so not in
+`oceanography-gis`. Google's [terms](https://aistudio.google.com/docs/terms)
+for free use: it may use and read what is typed, and an app offered to people
+in the EEA, Switzerland or the UK must use a paid key. So use a free key for
+trying it out, and a paid one, with a budget, on the public site.
+
 # CI/CD
 
 - **CI** (GitHub Actions, `.github/workflows/backend-ci.yml` at the repository
@@ -146,16 +201,6 @@ uv run --group pipeline python -m unittest discover -s oceanpipe/tests
 #Run and watch tests with entr
 
 find . -name '*.py' | entr -c uv run --env-file=.env python manage.py test
-```
-
-### Regenerate fixture data. Usually only necessary after changing database schema
-
-```shell
-uv run --env-file=.env python manage.py dumpdata \
-    --indent=4 \
-    --natural-foreign \
-    --natural-primary \
-    > world/fixtures/one-forecast.json
 ```
 
 ## Helpful resources

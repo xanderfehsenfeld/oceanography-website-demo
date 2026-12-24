@@ -1,0 +1,874 @@
+"""What the assistant can look up. Each tool only reads, checks its own
+arguments, and returns a small summary: the model never sees the database,
+and never writes a query."""
+
+import json
+import math
+from collections import Counter
+from datetime import date, datetime, timedelta
+from functools import cache, lru_cache
+from inspect import signature
+from statistics import median
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import requests
+from django.contrib.gis.db.models import LineStringField
+from django.contrib.gis.db.models.functions import Distance
+from django.contrib.gis.geos import Point
+from django.contrib.gis.measure import D
+from django.db.models import Count, Max
+from django.db.models.functions import Cast
+from django.utils import timezone
+
+from world.models import DriftForecast
+
+from . import fields, ocean
+from .places import find, km_between
+from .plumes import plumes_now
+from .regions import DATA, UNNAMED, region_at, regions, water_name
+
+AREAS = {
+    "puget_sound": "PS_tracks.json",
+    "willapa_grays_harbor": "wgh0_tracks.json",
+}
+MAX_FORECASTS = 31
+MAX_ROWS = 100
+PACIFIC = ZoneInfo("America/Los_Angeles")
+PUGET_SOUND = "Puget Sound"
+# Waters made of others, by the names or the starts of the names of their parts
+GROUPS = {
+    "everywhere": ("",),
+    "washington and oregon shelf": ("Washington shelf", "Oregon shelf"),
+    "open ocean": ("Open ocean off ",),
+    "salish sea": ("Strait of Georgia", "Strait of Juan de Fuca", "Haro Strait",
+                   "Rosario Strait", "San Juan Channel"),
+}
+# The large areas' ids, as waters; the Columbia's is a box in the open sea
+AS_WATER = {
+    "all": "everywhere", "offshore": "open ocean", "shelf": "washington and oregon shelf",
+    "juandefuca": "strait of juan de fuca", "georgia": "strait of georgia",
+    "pugetsound": "puget sound", "hoodcanal": "hood canal",
+}
+# A water with fewer drifters says more about them than about the water
+MIN_DRIFTERS = 5
+
+UNITS = {
+    "temp": "°C",
+    "salt": "psu",
+    "oxygen": "mmol O2/m³",
+    "phytoplankton": "mmol N/m³",
+    "NO3": "mmol N/m³ (nitrate)",
+}
+FORECAST_UNITS = {
+    "temp": "°C",
+    "salt": "psu",
+    "oxygen": "mmol O2/m³ (below about 60 is hypoxic)",
+    "phytoplankton": "mmol N/m³",
+    "NO3": "mmol N/m³ (nitrate)",
+    "PH": "pH",
+    "ARAG": "aragonite saturation (below 1, shells dissolve)",
+}
+LEVELS = ["surface", "10", "30", "100", "bottom"]
+# The large areas the pipeline averages every day
+REGIONS = ["all", "offshore", "shelf", "columbia", "juandefuca", "pugetsound", "georgia"]
+HYPOXIA_REGIONS = ["all", "shelf", "hoodcanal", "pugetsound", "georgia"]
+
+
+class ToolError(Exception):
+    """A request that cannot be answered, with a reason the model can act on"""
+
+
+def _number(value, name, low, high):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        raise ToolError(f"{name} must be a number")
+    if not low <= value <= high:
+        raise ToolError(f"{name} must be from {low} to {high}")
+    return value
+
+
+def _one_of(value, name, options):
+    if value not in options:
+        raise ToolError(f"{name} must be one of {', '.join(options)}")
+    return value
+
+
+def _day(value, name):
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise ToolError(f"{name} must be a date, YYYY-MM-DD")
+
+
+def _pacific(moment):
+    return f"{moment.astimezone(PACIFIC):%a %Y-%m-%d %H:%M} Pacific"
+
+
+def _speed(km_per_hour):
+    return {"mph": round(km_per_hour / 1.609344, 2), "knots": round(km_per_hour / 1.852, 2),
+            "cm_per_s": round(km_per_hour / 0.036)}
+
+
+# ------------------------------------------------------------------ drifters
+
+def _water(name):
+    """The name as the map has it, and whether a region (or None) is in that
+    water: a named one, one of Puget Sound's basins, or a group of them"""
+    named = {r["name"].lower(): r["name"] for r in regions()}
+    basins = {r["basin"].lower(): r["basin"] for r in regions() if "basin" in r}
+    asked = str(name).strip().lower()
+    asked = AS_WATER.get(asked, asked)
+    # "All of the Salish Sea" is Puget Sound too
+    if asked in GROUPS:
+        with_sound = asked == "salish sea"
+        return asked.title(), lambda region: bool(region) and (
+            region["name"].startswith(GROUPS[asked]) or (with_sound and "basin" in region))
+    if asked in basins:
+        return basins[asked], lambda region: (
+            bool(region) and region.get("basin") == basins[asked])
+    if asked in named:
+        return named[asked], lambda region: bool(region) and region["name"] == named[asked]
+    if asked == PUGET_SOUND.lower():
+        return PUGET_SOUND, lambda region: bool(region) and "basin" in region
+    close = sorted(n for low, n in {**named, **basins}.items() if asked and asked in low)[:10]
+    raise ToolError(f"no water is called that; similar: {', '.join(close) or 'none'}")
+
+
+def _cells(water):
+    """The water's name, its regions' numbers, and its cells in the model"""
+    name, is_in = _water(water)
+    values = frozenset(i for i, region in enumerate(regions(), 1) if is_in(region))
+    inside = fields.cells_in(values)
+    if not inside.any():
+        raise ToolError(f"{name} is too small for the model's grid: ask about the water around it")
+    return name, values, inside
+
+
+@lru_cache(maxsize=3)
+def _read_paths(forecast_id, newest_track):
+    """Every drifter's positions and the region each is in. `newest_track`
+    is only there to read them again when a forecast is archived again."""
+    paths = [path.coords for path in DriftForecast.objects.get(id=forecast_id)
+             .tracks.order_by("id").values_list("path", flat=True)]
+    return [(path, [region_at(lat, lon) for lon, lat in path]) for path in paths]
+
+
+def _paths(forecast):
+    return _read_paths(forecast.id, forecast.tracks.aggregate(newest=Max("id"))["newest"])
+
+
+def _steps(forecast, path):
+    """km/h over each step of a path"""
+    return [km_between(a[1], a[0], b[1], b[0]) / ((then - now).total_seconds() / 3600)
+            for a, b, now, then in zip(path, path[1:], forecast.times, forecast.times[1:])]
+
+
+def _forecasts(area, first_date, last_date):
+    """The archived forecasts asked for, newest first: the latest one, unless
+    there are dates."""
+    kept = DriftForecast.objects.filter(
+        tracks_filename=AREAS[_one_of(area, "area", AREAS)])
+    if not first_date and not last_date:
+        chosen = list(kept[:1])
+    else:
+        first = _day(first_date or last_date, "first_date")
+        last = _day(last_date or first_date, "last_date")
+        chosen = list(kept.filter(start__date__gte=first,
+                                  start__date__lte=last)[:MAX_FORECASTS + 1])
+        if len(chosen) > MAX_FORECASTS:
+            raise ToolError(f"at most {MAX_FORECASTS} forecasts at a time: narrow the dates")
+    if not chosen:
+        raise ToolError("no archived forecast for those dates: see list_data")
+    return chosen
+
+
+def _circle(lat, lon, radius_km):
+    return (Point(_number(lon, "lon", -180, 180), _number(lat, "lat", -90, 90), srid=4326),
+            _number(radius_km, "radius_km", 0.1, 50))
+
+
+def _where(points):
+    """Where a group of drifters is, in words and as a middle point"""
+    waters = Counter(water_name(lat, lon) for lon, lat in points)
+    return {
+        "waters": dict(waters.most_common(6)),
+        "middle": {"lat": round(median(p[1] for p in points), 3),
+                   "lon": round(median(p[0] for p in points), 3)},
+    }
+
+
+def _later(forecast, paths):
+    """Where a group of drifters is one, two and three days after its release"""
+    result = {}
+    for hours in (24, 48, 72):
+        moment = forecast.start + timedelta(hours=hours)
+        if moment not in forecast.times:
+            continue
+        at = forecast.times.index(moment)
+        now = [path[at] for path in paths]
+        result[f"after_{hours}_hours"] = {
+            **_where(now),
+            "median_km_from_release": round(median(
+                km_between(p[0][1], p[0][0], q[1], q[0])
+                for p, q in zip(paths, now)), 1),
+        }
+    return result
+
+
+def drifters_released_near(lat, lon, radius_km=3, area="puget_sound",
+                           first_date=None, last_date=None):
+    point, radius = _circle(lat, lon, radius_km)
+    results = []
+    for forecast in _forecasts(area, first_date, last_date):
+        tracks = list(forecast.tracks.filter(release__dwithin=(point, D(km=radius))))
+        row = {"released": forecast.start.isoformat(), "drifters": len(tracks)}
+        if tracks:
+            row |= _later(forecast, [track.path.coords for track in tracks])
+        else:
+            closest = (forecast.tracks.annotate(d=Distance("release", point))
+                       .order_by("d").first())
+            row["nearest_release_km"] = round(closest.d.km, 1)
+        results.append(row)
+    return {"forecasts": results}
+
+
+def drifters_released_in(water, area="puget_sound", first_date=None, last_date=None):
+    name, is_in = _water(water)
+    results = []
+    for forecast in _forecasts(area, first_date, last_date):
+        paths = [path for path, where in _paths(forecast) if is_in(where[0])]
+        results.append({"released": forecast.start.isoformat(), "drifters": len(paths),
+                        **(_later(forecast, paths) if paths else {})})
+    return {"water": name, "forecasts": results}
+
+
+def drifters_arriving_in(water, area="puget_sound", first_date=None, last_date=None):
+    name, is_in = _water(water)
+    results = []
+    for forecast in _forecasts(area, first_date, last_date):
+        came = []
+        for path, where in _paths(forecast):
+            first = next((i for i, region in enumerate(where) if is_in(region)), 0)
+            if first:
+                hours = (forecast.times[first] - forecast.start).total_seconds() / 3600
+                came.append((path[0], hours))
+        row = {"released": forecast.start.isoformat(),
+               "drifters_released_outside_that_come_in": len(came)}
+        if came:
+            hours = [h for _, h in came]
+            row["released_from"] = _where([start for start, _ in came])["waters"]
+            row["hours_until_arrival"] = {
+                "first": min(hours), "median": median(hours), "last": max(hours)}
+        results.append(row)
+    return {"water": name, "forecasts": results}
+
+
+def drift_from_now(water, hours=12, area="puget_sound"):
+    name, is_in = _water(water)
+    hours = _number(hours, "hours", 1, 72)
+    [forecast] = _forecasts(area, None, None)
+    now = timezone.now()
+    first = max((i for i, t in enumerate(forecast.times) if t <= now), default=0)
+    last = max(i for i, t in enumerate(forecast.times)
+               if t <= forecast.times[first] + timedelta(hours=hours))
+    if last == first:
+        raise ToolError(f"the latest forecast ended {_pacific(forecast.times[-1])}")
+    paths = [path[first:last + 1] for path, where in _paths(forecast) if is_in(where[first])]
+    if not paths:
+        raise ToolError(f"no drifter is in {name} now: ask about the water around it")
+    lasting = (forecast.times[last] - forecast.times[first]).total_seconds() / 3600
+    travelled = [sum(km_between(a[1], a[0], b[1], b[0]) for a, b in zip(path, path[1:]))
+                 for path in paths]
+    ends = [path[-1] for path in paths]
+    return {
+        "water": name, "from": _pacific(forecast.times[first]),
+        "to": _pacific(forecast.times[last]), "drifters": len(paths),
+        "percent_still_in_it": round(100 * sum(
+            is_in(region_at(lat, lon)) for lon, lat in ends) / len(ends)),
+        "ends_in": _where(ends)["waters"],
+        "median_km_travelled": round(median(travelled), 1),
+        "median_km_from_where_it_was": round(median(
+            km_between(p[0][1], p[0][0], p[-1][1], p[-1][0]) for p in paths), 1),
+        "typical_speed": _speed(median(travelled) / lasting),
+    }
+
+
+def water_speed(water, area="puget_sound"):
+    name, is_in = _water(water)
+    [forecast] = _forecasts(area, None, None)
+    steps = [(speed, moment, path[i], where[i])
+             for path, where in _paths(forecast)
+             for i, (speed, moment) in enumerate(zip(_steps(forecast, path), forecast.times))
+             if is_in(where[i])]
+    if not steps:
+        raise ToolError(f"no drifter of the latest forecast is ever in {name}")
+
+    def fastest(steps):
+        if not steps:
+            return None
+        speed, moment, (lon, lat), region = max(steps, key=lambda step: step[0])
+        return {**_speed(speed), "in_the_hour_from": _pacific(moment), "in": region["name"],
+                "lat": round(lat, 3), "lon": round(lon, 3)}
+
+    now = timezone.now()
+    return {
+        "water": name,
+        "forecast_from": _pacific(forecast.start), "forecast_to": _pacific(forecast.times[-1]),
+        "fastest_still_to_come": fastest([step for step in steps if step[1] >= now]),
+        "fastest_of_whole_forecast": fastest(steps),
+        "typical": _speed(median(step[0] for step in steps)),
+        "note": "Surface speeds of simulated drifters, each averaged over an hour: where no "
+                "drifter goes is not counted, and brief peaks can be faster.",
+    }
+
+
+COMPARISONS = {
+    "track_length": "median_km_travelled",
+    "distance_from_start": "median_km_from_start",
+    "staying": "percent_ending_where_released",
+}
+
+
+def compare_waters(by, area="puget_sound"):
+    key = COMPARISONS[_one_of(by, "by", COMPARISONS)]
+    [forecast] = _forecasts(area, None, None)
+    hours = (forecast.times[-1] - forecast.start).total_seconds() / 3600
+    groups, longest = {}, None
+    for path, where in _paths(forecast):
+        travelled = sum(km_between(a[1], a[0], b[1], b[0]) for a, b in zip(path, path[1:]))
+        start, end = ((r["name"] if r else UNNAMED) for r in (where[0], where[-1]))
+        from_start = km_between(path[0][1], path[0][0], path[-1][1], path[-1][0])
+        groups.setdefault(start, []).append((travelled, from_start, end == start))
+        if longest is None or travelled > longest["km_travelled"]:
+            longest = {"km_travelled": travelled, "km_from_start": round(from_start, 1),
+                       "released_in": start, "ends_in": end}
+    rows = [{
+        "released_in": name, "drifters": len(group),
+        "median_km_travelled": round(median(g[0] for g in group), 1),
+        "median_km_from_start": round(median(g[1] for g in group), 1),
+        "percent_ending_where_released": round(100 * sum(g[2] for g in group) / len(group)),
+    } for name, group in groups.items() if len(group) >= MIN_DRIFTERS and name != UNNAMED]
+    rows.sort(key=lambda row: -row[key])
+    longest["km_travelled"] = round(longest["km_travelled"], 1)
+    return {"released": _pacific(forecast.start), "hours": hours,
+            "single_longest_track": longest,
+            "sorted_by": key, "most": rows[:8], "least": rows[8:][-5:],
+            "note": f"Only waters where at least {MIN_DRIFTERS} drifters are released."}
+
+
+def drifters_arriving_near(lat, lon, radius_km=3, area="puget_sound",
+                           first_date=None, last_date=None):
+    point, radius = _circle(lat, lon, radius_km)
+    results = []
+    for forecast in _forecasts(area, first_date, last_date):
+        passing = list(
+            forecast.tracks
+            .annotate(line=Cast("path", LineStringField(srid=4326, geography=True)))
+            .filter(line__dwithin=(point, D(km=radius)))
+            .exclude(release__dwithin=(point, D(km=radius))))
+        row = {"released": forecast.start.isoformat(),
+               "drifters_released_elsewhere_that_come_within_radius": len(passing)}
+        if passing:
+            hours = []
+            for track in passing:
+                distances = [km_between(point.y, point.x, y, x) for x, y in track.path.coords]
+                first = next((i for i, km in enumerate(distances) if km <= radius),
+                             distances.index(min(distances)))
+                hours.append((forecast.times[first] - forecast.start).total_seconds() / 3600)
+            row["released_from"] = _where([t.path.coords[0] for t in passing])
+            row["hours_until_arrival"] = {
+                "first": min(hours), "median": median(hours), "last": max(hours)}
+        results.append(row)
+    return {"forecasts": results}
+
+
+# --------------------------------------------------------- the ocean forecast
+
+def _spot(field, inside, pick):
+    """The highest or lowest value of a water, and where it is"""
+    g = fields.grid()
+    at = np.flatnonzero(inside & np.isfinite(field))
+    cell = at[pick(field[at])]
+    lat, lon = float(g["lat"][cell]), float(g["lon"][cell])
+    return {"value": round(float(field[cell]), 2), "in": water_name(lat, lon),
+            "lat": round(lat, 3), "lon": round(lon, 3)}
+
+
+def _forecast_choice(variable, level):
+    _one_of(variable, "variable", FORECAST_UNITS)
+    level = _one_of(str(level), "level", LEVELS)
+    manifest = fields.latest()
+    return level, manifest, fields.forecast_steps(manifest, variable, level)
+
+
+def forecast_conditions(water, variable, level="surface"):
+    level, manifest, times = _forecast_choice(variable, level)
+    name, _, inside = _cells(water)
+    now = fields.step_now(times)
+    # Now, and a few moments of what is left
+    left = len(times) - 1 - now
+    steps = sorted({now + round(left * i / 4) for i in range(5)})
+    maps = fields.forecast_fields(manifest, variable, level, steps)
+    if fields.mean(maps[0], inside) is None:
+        raise ToolError(f"{name} is not as deep as {level} m")
+    return {
+        "water": name, "level": level if level in ("surface", "bottom") else f"{level} m deep",
+        "units": FORECAST_UNITS[variable],
+        "average": {_pacific(times[step]): round(fields.mean(field, inside), 2)
+                    for step, field in zip(steps, maps)},
+        "highest_now": _spot(maps[0], inside, np.argmax),
+        "lowest_now": _spot(maps[0], inside, np.argmin),
+    }
+
+
+def rank_waters_now(variable, level="surface", within="everywhere"):
+    level, manifest, times = _forecast_choice(variable, level)
+    name, values, _ = _cells(within)
+    step = fields.step_now(times)
+    means = fields.means_by_water(fields.forecast_field(manifest, variable, level, step))
+    # A water of a few cells says more about the shore than about the water
+    counts = np.bincount(fields.grid()["water"], minlength=means.size)
+    rows = sorted(((round(float(means[i]), 2), regions()[i - 1]["name"]) for i in values
+                   if np.isfinite(means[i]) and counts[i] >= 20), reverse=True)
+    if not rows:
+        raise ToolError(f"nothing in {name} at that level")
+    row = "{1}: {0}".format
+    return {"at": _pacific(times[step]), "within": name, "level": level,
+            "units": FORECAST_UNITS[variable], "waters_compared": len(rows),
+            "highest": [row(*r) for r in rows[:8]],
+            "lowest": [row(*r) for r in reversed(rows[8:][-8:])],
+            "note": "Averages over each water; only those with at least 20 of the model's cells."}
+
+
+def river_plumes(water=None):
+    when, plumes = plumes_now()
+    result = {"at": _pacific(when)}
+    if water:
+        name, values, inside = _cells(water)
+        g = fields.grid()
+        area = float(g["area"][inside].sum())
+        manifest = fields.latest()
+        times = fields.forecast_steps(manifest, "salt", "surface")
+        salt = fields.forecast_field(manifest, "salt", "surface", fields.step_now(times))
+        # Rivers make no salt: where it is saltier, deeper or ocean water is up
+        typical = float(np.nanmedian(salt[inside]))
+        result |= {"water": name, "typical_salinity": round(typical, 1),
+                   "percent_of_it_1_psu_saltier_than_typical": round(
+                       100 * float(g["area"][inside & (salt > typical + 1)].sum()) / area, 1),
+                   "freshest": _spot(salt, inside, np.argmin),
+                   "saltiest": _spot(salt, inside, np.argmax)}
+    rows = []
+    for plume in plumes:
+        cells = plume["cells"]
+        waters = Counter()
+        for number, km2 in zip(fields.grid()["water"][cells], fields.grid()["area"][cells]):
+            waters[regions()[number - 1]["name"]] += float(km2)
+        row = {
+            "river": plume["river"], "area_km2": round(plume["area_km2"]),
+            "reaches_km_from_mouth": round(plume["reaches_km"]),
+            "lies_to_the": plume["lies_to_the"] + " of the mouth",
+            "average_salinity": round(plume["salinity"], 1),
+            "salinity_of_surroundings": round(plume["surroundings"], 1),
+            "mostly_in": [name for name, _ in waters.most_common(4)],
+        }
+        if plume["joins"]:
+            row["joins_the_plume_of"] = plume["joins"]
+        if water:
+            covered = float(fields.grid()["area"][cells[inside[cells]]].sum())
+            if not covered:
+                continue
+            row["percent_of_the_water_covered"] = round(100 * covered / area, 1)
+        rows.append(row)
+    return result | {"plumes": rows, "note":
+                     "A plume is surface water at least 2 psu fresher than the water around, "
+                     "joined to a river's mouth. It is put down to the nearest river by water: "
+                     "an estimate, as the model does not mark each river's water. Where plumes "
+                     "join, the rivers are mixed. Salty patches are never from a river: they are "
+                     "ocean or deeper water, mixed up or flowing in. For small creeks there is "
+                     "no data."}
+
+
+# -------------------------------------------------------------- the hindcast
+
+def ocean_history(variable, water, group_by, start_date="2013-01-01",
+                  end_date="2024-12-31"):
+    _one_of(variable, "variable", UNITS)
+    _one_of(group_by, "group_by", ["day", "month", "year", "calendar_month"])
+    start, end = _day(start_date, "start_date"), _day(end_date, "end_date")
+    if water in REGIONS:
+        name = water
+        first, series = ocean.daily_series(variable)
+        values = series[water]
+    else:
+        name, chosen, _ = _cells(water)
+        first, values = fields.daily(variable, chosen)
+    rows = ocean.grouped(first, values, start, end, group_by)
+    if not rows:
+        raise ToolError("no data for those dates: the record is 2013-01-01 to 2024-12-31")
+    if len(rows) > MAX_ROWS:
+        raise ToolError(f"that is {len(rows)} rows, at most {MAX_ROWS}: "
+                        "group by a longer period or narrow the dates")
+    return {"water": name, "units": UNITS[variable], "surface_averages": rows}
+
+
+def _months(manifest, values):
+    year, month = manifest["start"]["year"], manifest["start"]["month"] - 1
+    return [(year + (month + i) // 12, (month + i) % 12 + 1, v)
+            for i, v in enumerate(values)]
+
+
+def low_oxygen_area(region, threshold_mg_l=2, year=None):
+    _one_of(region, "region", HYPOXIA_REGIONS)
+    threshold = str(int(_number(threshold_mg_l, "threshold_mg_l", 2, 5)))
+    _one_of(threshold, "threshold_mg_l", ["2", "3", "5"])
+    data = ocean.read_json("hypoxia/areas.json")["regions"][region]
+    months = _months(ocean.read_json("hypoxia/manifest.json"), data["below"][threshold])
+    result = {"region_km2": round(data["totalKm2"]),
+              "meaning": f"km² of sea floor with monthly mean oxygen below {threshold} mg/L"}
+    if year:
+        year = int(_number(year, "year", 2014, 2024))
+        result["months"] = {f"{y}-{m:02}": round(v) for y, m, v in months if y == year}
+    else:
+        by_year: dict[int, list] = {}
+        for y, m, v in months:
+            by_year.setdefault(y, []).append((v, m))
+        result["years"] = {
+            y: {"mean_km2": round(sum(v for v, _ in vs) / len(vs)),
+                "largest_km2": round(max(vs)[0]), "largest_in_month": max(vs)[1]}
+            for y, vs in by_year.items()}
+    return result
+
+
+MONTHLY = {
+    "temperature_anomaly": ("sst-anomaly", "°C above or below normal for the month, surface"),
+    "bottom_oxygen": ("hypoxia", "mg/L at the sea floor (below 2 is hypoxic)"),
+    "surface_current": ("currents", "cm/s, the monthly mean flow, which the tides are not in"),
+}
+
+
+def monthly_history(what, water, year=None):
+    dataset, units = MONTHLY[_one_of(what, "what", MONTHLY)]
+    name, values, _ = _cells(water)
+    start = 2014
+    if year:
+        start = int(_number(year, "year", 2014, 2024))
+    maps = fields.map_means(dataset, values, start - 2014 if year else None)
+    digits = 2
+    series = maps[:, 0]
+    if what == "surface_current":
+        series, digits = series * 100, 1
+    if not np.isfinite(series).any():
+        raise ToolError(f"no data in {name}")
+    months = [(y, m, round(float(v), digits))
+              for y, m, v in _months({"start": {"year": start, "month": 1}}, series)]
+    result = {"water": name, "units": units}
+    if what == "surface_current":
+        # The other two parts are the flow's: eastward and northward
+        east, north = np.nanmean(maps[:, 1]), np.nanmean(maps[:, 2])
+        result["mean_flow_towards_degrees"] = round(math.degrees(math.atan2(east, north)) % 360)
+    if year:
+        return result | {"months": {f"{y}-{m:02}": v for y, m, v in months}}
+
+    def averages(key):
+        groups: dict[int, list] = {}
+        for y, m, v in months:
+            groups.setdefault(y if key == "year" else m, []).append(v)
+        return {k: round(sum(v) / len(v), digits) for k, v in groups.items()}
+
+    ranked = sorted(months, key=lambda r: r[2])
+    return result | {
+        "by_year": averages("year"), "by_calendar_month": averages("month"),
+        "highest_months": [f"{y}-{m:02}: {v}" for y, m, v in ranked[:-6:-1]],
+        "lowest_months": [f"{y}-{m:02}: {v}" for y, m, v in ranked[:5]]}
+
+
+def normal_temperature(water):
+    name, _, inside = _cells(water)
+    return {"water": name, "units": "°C at the surface, mean of 2014-2024",
+            "by_calendar_month": {month: round(fields.mean(field, inside), 1) for month, field
+                                  in enumerate(fields.normal_temperature(), 1)}}
+
+
+def bloom_start(water):
+    name, values, _ = _cells(water)
+    days = fields.map_means("bloom", values)[:, 0]
+    years = ocean.read_json("bloom/manifest.json")["years"]
+    found = {year: f"{date(year, 1, 1) + timedelta(days=round(float(day)) - 1):%d %B}"
+             for year, day in zip(years, days) if np.isfinite(day)}
+    if not found:
+        raise ToolError(f"no spring bloom found in {name}")
+    return {"water": name, "mean_start_by_year": found,
+            "median_day_of_year": round(float(np.nanmedian(days))),
+            "note": "The first day that the phytoplankton, over a week, rises above the year's "
+                    "median by 5% and stays there."}
+
+
+SECTION_LINES = {
+    "salish": "from the Pacific through the Strait of Juan de Fuca to the South Sound",
+    "hoodcanal": "along Hood Canal, from its mouth to Lynch Cove",
+    "shelf": "from deep water to Long Beach, over the Washington shelf",
+}
+SECTION_UNITS = {"temp": "°C", "salt": "psu", "oxygen": "mg/L",
+                 "along": "m/s along the line, positive towards its end"}
+
+
+def depth_profile(line, variable, calendar_month=None, year=None):
+    _one_of(line, "line", SECTION_LINES)
+    _one_of(variable, "variable", SECTION_UNITS)
+    found, depths, values = fields.section(line, variable)
+    months = np.arange(len(values))
+    if calendar_month:
+        month = int(_number(calendar_month, "calendar_month", 1, 12))
+        months = months[months % 12 == month - 1]
+    if year:
+        year = int(_number(year, "year", 2014, 2024))
+        months = months[months // 12 == year - 2014]
+    chosen = np.nanmean(values[months], axis=0)
+    depth = np.abs(depths)
+    places = found["places"]
+    # Each station belongs to the place it is nearest to
+    station = np.array([min(range(len(places)), key=lambda i: abs(places[i]["km"] - km))
+                        for km in found["km"]])
+    bands = {"0-10 m": (0, 10), "10-30 m": (10, 30), "30-100 m": (30, 100),
+             "deeper than 100 m": (100, 1e9)}
+    rows = {}
+    for i, place in enumerate(places):
+        near = (station == i)[:, None]
+        rows[place["name"]] = {
+            band: round(float(np.nanmean(chosen[inside])), 2)
+            for band, (top, bottom) in bands.items()
+            if (inside := near & (depth >= top) & (depth < bottom) & np.isfinite(chosen)).any()}
+    return {"line": found["label"], "units": SECTION_UNITS[variable],
+            "months_averaged": len(months), "by_place_and_depth": rows}
+
+
+CHECK_BANDS = {"surface": "0-5 m", "upper": "5-20 m", "mid": "20-60 m", "deep": "below 60 m",
+               "bottom": "near the sea floor", "column": "all depths"}
+CHECK_UNITS = {"temp": "°C", "salt": "psu", "oxygen": "mmol O2/m³", "NO3": "mmol N/m³"}
+
+
+@cache
+def _model_check():
+    return json.loads((DATA / "model-check.json").read_text())
+
+
+def model_accuracy(variable, depth="surface"):
+    _one_of(variable, "variable", CHECK_UNITS)
+    _one_of(depth, "depth", CHECK_BANDS)
+    check = _model_check()
+    areas: dict[str, list] = {}
+    for cell in check["cells"]:
+        for half in cell["sums"].get(variable, {}).get(depth, []):
+            for area in (cell["area"], "all waters"):
+                areas[area] = [a + b for a, b in zip(areas.get(area, [0, 0, 0]), half)]
+    return {
+        "units": CHECK_UNITS[variable], "depth": CHECK_BANDS[depth],
+        "years": check["years"], "measured_by": check["sources"],
+        "areas": {area: {"casts": casts, "typical_error": round(math.sqrt(squared / casts), 2),
+                         "model_minus_measured": round(total / casts, 2)}
+                  for area, (casts, total, squared) in areas.items() if casts >= 20},
+        "note": "The model's hindcast against bottles lowered from ships."}
+
+
+def tide_forecast(station="seattle"):
+    # Not cached: there is a new one every day
+    latest = ocean.fetch_json("forecast/latest.json")
+    manifest = ocean.read_json("forecast/" + latest["manifest"])
+    stations = {tide["id"]: tide for tide in manifest.get("tides", [])}
+    tide = stations[_one_of(station, "station", stations)]
+    start = datetime.fromisoformat(manifest["start"])
+    levels = tide["values"]
+    passed, coming = [], []
+    for hour in range(1, len(levels) - 1):
+        before, level, after = levels[hour - 1:hour + 2]
+        kind = ("high" if before < level >= after else
+                "low" if before > level <= after else None)
+        if kind:
+            when = start + timedelta(hours=hour)
+            turns = passed if when < timezone.now() else coming
+            turns.append({"tide": kind, "at": _pacific(when),
+                          "metres": round(level, 2), "feet": round(level * 3.28084, 1)})
+    return {"station": tide["label"], "already_passed": passed, "coming": coming,
+            "note": "The model's hourly sea level, so times are to the nearest hour. Heights "
+                    "are from about mean sea level, not the chart datum of tide tables."}
+
+
+# ------------------------------------------------------------------- general
+
+def find_place(name):
+    found = find(str(name))
+    if not found:
+        raise ToolError("no such place in the site's list: use coordinates you know, "
+                        "and say that you did")
+    return {"places": found}
+
+
+def list_data():
+    archive = {}
+    for area, filename in AREAS.items():
+        kept = DriftForecast.objects.filter(tracks_filename=filename)
+        latest = kept.annotate(n=Count("tracks")).first()
+        archive[area] = {"forecasts": kept.count(), **({
+            "oldest_release": kept.last().start.isoformat(),
+            "newest_release": latest.start.isoformat(),
+            "newest_ends": latest.times[-1].isoformat(),
+            "drifters_in_newest": latest.n,
+        } if latest else {})}
+    return {
+        "drifter_forecast_archive": archive,
+        "tide_forecast": "the next three days at Seattle and Toke Point (Willapa Bay)",
+        "forecast_conditions": "three days from " + fields.latest()["start"] + ", from Oregon to "
+                               "northern Vancouver Island, at " + ", ".join(LEVELS) + " (m)",
+        "ocean_history": "daily surface averages of any water, 2013-01-01 to 2024-12-31",
+        "monthly_history": "2014 to 2024: " + ", ".join(MONTHLY),
+        "low_oxygen_area": "monthly, 2014 to 2024",
+        "bloom_start": "every spring, 2013 to 2024",
+        "depth_profile": "monthly along three lines, 2014 to 2024",
+        "model_accuracy": "against bottle samples, 2013 to 2023",
+    }
+
+
+_CIRCLE = {
+    "lat": {"type": "NUMBER"},
+    "lon": {"type": "NUMBER", "description": "negative: west"},
+    "radius_km": {"type": "NUMBER", "description": "0.1 to 50, default 3"},
+    "area": {"type": "STRING", "enum": list(AREAS)},
+    "first_date": {"type": "STRING", "description":
+                   "YYYY-MM-DD (UTC) of release. Leave out both dates for the latest forecast"},
+    "last_date": {"type": "STRING", "description": "YYYY-MM-DD (UTC)"},
+}
+_WATER = {
+    "water": {"type": "STRING", "description":
+              "a bay, strait or channel, such as Dabob Bay; a basin: Hood Canal, Main Basin, "
+              "South Sound, Whidbey Basin or Admiralty Inlet; Puget Sound or Salish Sea for all "
+              "of it; on the open coast: Oregon shelf, Washington shelf, Vancouver Island shelf, "
+              "Open ocean, Open ocean off Washington; or everywhere"},
+    "area": _CIRCLE["area"], "first_date": _CIRCLE["first_date"],
+    "last_date": _CIRCLE["last_date"],
+}
+_FORECAST = {
+    "variable": {"type": "STRING", "enum": list(FORECAST_UNITS), "description":
+                 "PH is acidity, ARAG aragonite saturation, NO3 nitrate"},
+    "level": {"type": "STRING", "enum": LEVELS, "description":
+              "metres deep, surface (default) or bottom"},
+}
+_YEAR = {"type": "INTEGER", "description": "2014 to 2024. Leave out to compare the years"}
+
+
+def _tool(function, description, properties=None, required=()):
+    declaration = {"name": function.__name__, "description": description}
+    if properties:
+        declaration["parameters"] = {
+            "type": "OBJECT", "properties": properties, "required": list(required)}
+    return function, declaration
+
+
+_TOOLS = [
+    _tool(list_data, "What data there is and which dates it covers."),
+    _tool(find_place, "Coordinates of a named bay, inlet, strait or city.",
+          {"name": {"type": "STRING"}}, ["name"]),
+    _tool(drifters_released_near,
+          "Where surface water from a place goes: the simulated drifters released within a "
+          "radius of a point, and where they are after 24, 48 and 72 hours.",
+          _CIRCLE, ["lat", "lon", "area"]),
+    _tool(drifters_released_in,
+          "The same for all the drifters released in a named water. Best when the question "
+          "names one.", _WATER, ["water", "area"]),
+    _tool(drifters_arriving_in,
+          "Where the drifters that come into a named water were released, and after how many "
+          "hours they arrive. Best when the question names a water.",
+          _WATER, ["water", "area"]),
+    _tool(drift_from_now,
+          "What the water now in a named water does over the next hours: how much of it stays, "
+          "where the rest goes, how far and how fast.",
+          {"water": _WATER["water"], "area": _CIRCLE["area"],
+           "hours": {"type": "NUMBER", "description": "1 to 72, default 12"}},
+          ["water", "area"]),
+    _tool(water_speed,
+          "How fast the surface water moves in a named water in the latest forecast: the "
+          "fastest, when and where, and the typical speed.",
+          {"water": _WATER["water"], "area": _CIRCLE["area"]}, ["water", "area"]),
+    _tool(compare_waters,
+          "Compares the waters by the drifters released in them, over the latest forecast, and "
+          "gives the single longest track. For questions such as which water, region or drifter "
+          "goes furthest, or where water stays the longest.",
+          {"by": {"type": "STRING", "enum": list(COMPARISONS)}, "area": _CIRCLE["area"]},
+          ["by", "area"]),
+    _tool(drifters_arriving_near,
+          "Where the surface water reaching a place comes from: the drifters released "
+          "elsewhere that come within a radius of a point, from where and how soon.",
+          _CIRCLE, ["lat", "lon", "area"]),
+    _tool(tide_forecast, "High and low tides over the latest forecast.",
+          {"station": {"type": "STRING", "enum": ["seattle", "tokepoint"]}}, ["station"]),
+    _tool(forecast_conditions,
+          "Temperature, salinity, oxygen, plankton, nitrate or acidity of a named water in the "
+          "latest forecast: now and over the next days, and where it is highest and lowest.",
+          {"water": _WATER["water"], **_FORECAST}, ["water", "variable"]),
+    _tool(rank_waters_now,
+          "Which waters are the warmest, saltiest, most acidic and so on now, and which least.",
+          {**_FORECAST, "within": {"type": "STRING", "description":
+                                   "a larger water to look in, such as Puget Sound; default "
+                                   "everywhere"}}, ["variable"]),
+    _tool(river_plumes,
+          "Patches of fresh water at the surface now, and the river each probably comes from; "
+          "with a water, those in it and where it is freshest and saltiest. For questions about "
+          "plumes, fresh or salty patches, and where a river's water is.",
+          {"water": {**_WATER["water"], "description":
+                     _WATER["water"]["description"] + ". Leave out for all plumes"}}),
+    _tool(ocean_history,
+          "Daily surface averages of any water from the 2013-2024 hindcast. calendar_month "
+          "averages each month over all the years (the seasonal cycle, and what is normal).",
+          {"variable": {"type": "STRING", "enum": list(UNITS)},
+           "water": {**_WATER["water"], "description": _WATER["water"]["description"] +
+                     "; or columbia for the box of the Columbia River's plume"},
+           "group_by": {"type": "STRING", "enum": ["day", "month", "year", "calendar_month"]},
+           "start_date": {"type": "STRING", "description": "YYYY-MM-DD"},
+           "end_date": {"type": "STRING", "description": "YYYY-MM-DD"}},
+          ["variable", "water", "group_by"]),
+    _tool(monthly_history,
+          "Monthly record of any water, 2014-2024: how much warmer or colder than normal its "
+          "surface was (marine heatwaves), the oxygen at its sea floor, or its mean current.",
+          {"what": {"type": "STRING", "enum": list(MONTHLY)}, "water": _WATER["water"],
+           "year": _YEAR}, ["what", "water"]),
+    _tool(normal_temperature, "The usual surface temperature of any water in each month.",
+          {"water": _WATER["water"]}, ["water"]),
+    _tool(bloom_start, "When the spring plankton bloom began in any water, 2013-2024.",
+          {"water": _WATER["water"]}, ["water"]),
+    _tool(depth_profile,
+          "How temperature, salinity, oxygen or the current change with depth along a line: "
+          + "; ".join(f"{k} is {v}" for k, v in SECTION_LINES.items()) + ". Monthly means, "
+          "2014-2024.",
+          {"line": {"type": "STRING", "enum": list(SECTION_LINES)},
+           "variable": {"type": "STRING", "enum": list(SECTION_UNITS)},
+           "calendar_month": {"type": "INTEGER", "description": "1 to 12"}, "year": _YEAR},
+          ["line", "variable"]),
+    _tool(model_accuracy,
+          "How far the model is from what was measured, by area.",
+          {"variable": {"type": "STRING", "enum": list(CHECK_UNITS)},
+           "depth": {"type": "STRING", "enum": list(CHECK_BANDS)}}, ["variable"]),
+    _tool(low_oxygen_area, "How much of a region's sea floor is low in oxygen (hypoxic below 2 mg/L).",
+          {"region": {"type": "STRING", "enum": HYPOXIA_REGIONS},
+           "threshold_mg_l": {"type": "INTEGER", "description": "2, 3 or 5"},
+           "year": _YEAR}, ["region"]),
+]
+DECLARATIONS = [declaration for _, declaration in _TOOLS]
+_FUNCTIONS = {declaration["name"]: function for function, declaration in _TOOLS}
+
+
+def run(name, arguments) -> dict:
+    """A tool's result, or {"error": ...} for the model to read"""
+    function = _FUNCTIONS.get(name)
+    if function is None:
+        return {"error": f"there is no tool {name}"}
+    try:
+        bound = signature(function).bind(**(arguments or {}))
+    except TypeError as error:
+        return {"error": f"wrong arguments: {error}"}
+    try:
+        return function(*bound.args, **bound.kwargs)
+    except ToolError as error:
+        return {"error": str(error)}
+    except requests.RequestException:
+        return {"error": "the data could not be read just now"}

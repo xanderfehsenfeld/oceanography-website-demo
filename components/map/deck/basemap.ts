@@ -20,7 +20,7 @@ export const BASEMAP_TILES = {
   bounds: [-129.08, 43.5, -118.48, 52.02] as [number, number, number, number],
 }
 
-type RGBA = [number, number, number, number]
+export type RGBA = [number, number, number, number]
 
 interface BasemapColors {
   background: RGBA

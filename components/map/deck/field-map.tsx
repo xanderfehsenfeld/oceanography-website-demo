@@ -1,6 +1,6 @@
 "use client"
 
-import { ReactNode, useState } from "react"
+import { ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import type { PickingInfo, Viewport } from "@deck.gl/core"
 import { PathStyleExtension } from "@deck.gl/extensions"
 import { PathLayer } from "@deck.gl/layers"
@@ -8,8 +8,19 @@ import { PathLayer } from "@deck.gl/layers"
 import type { ColorScale } from "@/lib/ocean/colormap"
 import type { OceanGrid } from "@/lib/ocean/grid"
 import type { Held } from "@/lib/ocean/held"
+import { cellsIn } from "@/lib/ocean/model-check"
 import type { Box } from "@/lib/ocean/types"
 
+import {
+  checkDots,
+  CheckDotText,
+  checkLayers,
+  dotAt,
+  ModelCheckNote,
+  useModelCheck,
+  type CheckDot,
+  type CheckSpec,
+} from "../model-check"
 import DeckMap, { SEA_LEVEL_OVERLAY, toSiteZoom } from "./deck-map"
 import { fieldLayer, type FieldContour, type FieldNoValue } from "./field-layer"
 import type { LandPanel } from "./land/land-overlay"
@@ -78,6 +89,11 @@ export interface FieldMapProps {
    */
   legend?: ReactNode
   /**
+   * How the field compares with measurements: a note under the legend for
+   * the water on screen, and dots where it was measured
+   */
+  check?: CheckSpec
+  /**
    * What is under the pointer, shown beside it. On the map rather than in
    * the docked panel, which stays one row of time controls.
    */
@@ -105,6 +121,8 @@ const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
 const dashed = [new PathStyleExtension({ dash: true })]
 /** A pin has to move this far (px) to count as a drag rather than a click. */
 const DRAG_THRESHOLD_PX = 3
+/** How long the map rests before the model check follows it */
+const CHECK_SETTLE_MS = 400
 
 const positionOf = (info: PickingInfo): MapPosition | null =>
   info.coordinate ? { lng: info.coordinate[0], lat: info.coordinate[1] } : null
@@ -154,6 +172,7 @@ function FieldMap({
   onViewChange,
   onCameraChange,
   legend,
+  check,
   readout,
   controls,
   landPanels,
@@ -175,6 +194,28 @@ function FieldMap({
       }
     : null
   const [drag, setDrag] = useState<Drag | null>(null)
+
+  // ----------------------------------------------------------- model check
+  const question = check?.question ?? null
+  const measured = useModelCheck(question !== null)
+  const [checkView, setCheckView] = useState<Box | null>(null)
+  const [showDots, setShowDots] = useState(false)
+  const [dot, setDot] = useState<CheckDot | null>(null)
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (settle.current) clearTimeout(settle.current)
+    },
+    []
+  )
+  const questionKey = JSON.stringify(question)
+  const dots = useMemo(
+    () =>
+      measured && question && showDots ? checkDots(measured, question) : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the question's content, not its identity
+    [measured, questionKey, showDots]
+  )
+  const pointedDot = showDots && dot && dots.includes(dot) ? dot : null
 
   const renderPins = (viewport: Viewport) =>
     pins.map((pin) => {
@@ -264,17 +305,31 @@ function FieldMap({
       // a colour scale it would need a strong outline, and compete with it
       placeLabels={false}
       fullscreenScale={false}
-      onHover={(info) => onHover(positionOf(info))}
+      onHover={(info) => {
+        setDot(dotAt(info))
+        onHover(positionOf(info))
+      }}
       onClick={(info) => {
         const position = positionOf(info)
         if (position) onClick(position)
       }}
-      onPointerLeave={() => onHover(null)}
+      onPointerLeave={() => {
+        setDot(null)
+        onHover(null)
+      }}
       onViewportChange={
-        (onViewChange || onCameraChange) &&
+        (onViewChange || onCameraChange || check) &&
         ((viewport) => {
           const [west, south, east, north] = viewport.getBounds()
-          onViewChange?.({ west, south, east, north })
+          const view = { west, south, east, north }
+          onViewChange?.(view)
+          if (check) {
+            if (settle.current) clearTimeout(settle.current)
+            settle.current = setTimeout(
+              () => setCheckView(view),
+              CHECK_SETTLE_MS
+            )
+          }
           onCameraChange?.({
             lat: viewport.latitude,
             lng: viewport.longitude,
@@ -330,23 +385,59 @@ function FieldMap({
             extensions: dashed,
             parameters: ON_TOP,
           } as never),
+        ...(dots.length ? checkLayers(dots) : []),
       ]}
       overlay={({ viewport }) => (
         <>
           <ExplorerWindMark viewport={viewport} at={wind} />
           {regions && <RegionLabels regions={regions} viewport={viewport} />}
           {renderPins(viewport)}
-          {readout && !drag && (
-            <MapReadout viewport={viewport} at={readout}>
-              {readout.content}
+          {pointedDot && measured && question && !drag ? (
+            <MapReadout viewport={viewport} at={pointedDot.cell}>
+              <CheckDotText
+                check={measured}
+                dot={pointedDot}
+                question={question}
+              />
             </MapReadout>
+          ) : (
+            readout &&
+            !drag && (
+              <MapReadout viewport={viewport} at={readout}>
+                {readout.content}
+              </MapReadout>
+            )
           )}
         </>
       )}
       controls={controls}
       landPanels={[
         ...(legend
-          ? [{ id: "legend", priority: 1, content: legend, narrow: 184 }]
+          ? [
+              {
+                id: "legend",
+                priority: 1,
+                content: check ? (
+                  <>
+                    {legend}
+                    <ModelCheckNote
+                      check={measured}
+                      spec={check}
+                      cells={
+                        measured && checkView
+                          ? cellsIn(measured, checkView)
+                          : null
+                      }
+                      shown={showDots}
+                      onShow={setShowDots}
+                    />
+                  </>
+                ) : (
+                  legend
+                ),
+                narrow: 184,
+              },
+            ]
           : []),
         ...(landPanels ?? []),
       ]}

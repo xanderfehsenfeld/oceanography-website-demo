@@ -16,6 +16,7 @@ import {
   LuLibrary,
   LuLocateFixed,
   LuMapPinned,
+  LuMessageCircleQuestion,
   LuMoon,
   LuRepeat2,
   LuRoute,
@@ -120,6 +121,12 @@ function toolGroup(
 }
 
 export const FORECAST_TOOLS = toolGroup("Forecasts", "forecasts", LuWaves, [
+  {
+    href: "/interactive/ask",
+    media: "ask",
+    icon: LuMessageCircleQuestion,
+    still: true,
+  },
   {
     href: "/interactive/ocean/forecast",
     media: "forecast",

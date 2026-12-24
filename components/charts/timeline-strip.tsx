@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { area, line, scaleLinear, scaleUtc } from "d3"
 
 const HEIGHT = 62
-const PLOT = { top: 4, bottom: 44 }
+const PLOT_TOP = 4
+/** Under the plot, for the labels */
+const LABELS = 18
 const SEASONS = ["Winter", "Spring", "Summer", "Fall"]
 
 /**
@@ -29,6 +31,7 @@ export default function TimelineStrip({
   bands,
   ticks: givenTicks,
   minSpan,
+  fill: fillParent = false,
 }: {
   /** UTC milliseconds for each index */
   times: number[]
@@ -56,18 +59,25 @@ export default function TimelineStrip({
    * hardly changes is drawn nearly flat rather than stretched to fill it
    */
   minSpan?: number
+  /** grow to fill a flex column, rather than keep the strip's own height */
+  fill?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
+  const [filled, setFilled] = useState(HEIGHT)
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    const ro = new ResizeObserver(([entry]) =>
+    const ro = new ResizeObserver(([entry]) => {
       setWidth(entry.contentRect.width)
-    )
+      setFilled(entry.contentRect.height)
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+
+  const height = fillParent ? Math.max(HEIGHT, filled) : HEIGHT
+  const bottom = height - LABELS
 
   const [i0, i1] = range ?? [0, times.length - 1]
   const clamp = (i: number) => Math.min(i1, Math.max(i0, i))
@@ -98,7 +108,7 @@ export default function TimelineStrip({
       ;[lo, hi] = [mid - minSpan / 2, mid + minSpan / 2]
     }
     if (lo === hi) [lo, hi] = [lo - 1, hi + 1]
-    const y = scaleLinear().domain([lo, hi]).range([PLOT.bottom, PLOT.top])
+    const y = scaleLinear().domain([lo, hi]).range([bottom, PLOT_TOP])
     if (!values) return { y, linePath: "", above: "", below: "" }
 
     const step = Math.max(1, Math.floor((i1 - i0) / Math.max(1, width)))
@@ -124,7 +134,7 @@ export default function TimelineStrip({
       above: fill((v) => Math.max(v, floor)),
       below: baseline === undefined ? "" : fill((v) => Math.min(v, floor)),
     }
-  }, [values, i0, i1, baseline, width, x, times, minSpan])
+  }, [values, i0, i1, baseline, width, bottom, x, times, minSpan])
 
   const indexAt = (clientX: number) => {
     const el = ref.current
@@ -168,7 +178,7 @@ export default function TimelineStrip({
       }
       data-testid="timeline-strip"
       className="relative w-full cursor-ew-resize touch-none rounded-sm outline-none select-none focus-visible:ring-2 focus-visible:ring-sky-400"
-      style={{ height: HEIGHT }}
+      style={fillParent ? { flex: 1, minHeight: HEIGHT } : { height: HEIGHT }}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId)
         onSelectIndex(indexAt(e.clientX))
@@ -190,7 +200,13 @@ export default function TimelineStrip({
       }}
     >
       {width > 0 && (
-        <svg width={width} height={HEIGHT} aria-hidden className="block">
+        <svg
+          width={width}
+          height={height}
+          aria-hidden
+          // Out of the flow, so its height does not hold the strip's up
+          className={fillParent ? "absolute inset-0" : "block"}
+        >
           {bands?.map(([a, b]) => {
             const x0 = Math.max(0, x(a))
             const x1 = Math.min(width, x(b))
@@ -200,7 +216,7 @@ export default function TimelineStrip({
                 x={x0}
                 y={0}
                 width={x1 - x0}
-                height={PLOT.bottom + 2}
+                height={bottom + 2}
                 className="fill-map-panel-foreground/[0.07]"
               />
             ) : null
@@ -210,7 +226,7 @@ export default function TimelineStrip({
             x={0}
             y={0}
             width={Math.max(0, nowX)}
-            height={PLOT.bottom + 2}
+            height={bottom + 2}
             className="fill-map-panel-foreground/10"
           />
           {baseline !== undefined ? (
@@ -239,7 +255,7 @@ export default function TimelineStrip({
             x1={nowX}
             x2={nowX}
             y1={0}
-            y2={PLOT.bottom + 2}
+            y2={bottom + 2}
             className="stroke-map-panel-foreground"
             strokeWidth={1.5}
           />
@@ -249,7 +265,7 @@ export default function TimelineStrip({
                 x1={markerX}
                 x2={markerX}
                 y1={0}
-                y2={PLOT.bottom + 2}
+                y2={bottom + 2}
                 className="stroke-sky-500"
                 strokeWidth={1.5}
                 strokeDasharray="3 2"
@@ -287,10 +303,12 @@ export default function TimelineStrip({
                   <text
                     key={name}
                     x={Math.min(width - 22, Math.max(22, x(t)))}
-                    y={HEIGHT - 4}
+                    y={height - 4}
                     textAnchor="middle"
                     className={`text-[10px] tracking-wider uppercase ${
-                      active ? "fill-map-panel-foreground font-semibold" : "fill-map-panel-foreground/55"
+                      active
+                        ? "fill-map-panel-foreground font-semibold"
+                        : "fill-map-panel-foreground/55"
                     }`}
                   >
                     {name}
@@ -301,7 +319,7 @@ export default function TimelineStrip({
                 <text
                   key={t.time}
                   x={x(t.time)}
-                  y={HEIGHT - 4}
+                  y={height - 4}
                   // A label at either end is kept inside the strip
                   textAnchor={
                     x(t.time) < 14

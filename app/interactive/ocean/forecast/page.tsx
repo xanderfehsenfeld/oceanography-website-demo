@@ -91,10 +91,20 @@ export default async function Pages() {
           <strong>Download CSV</strong> for the numbers.
         </p>
 
+        <h4>The forecast in words</h4>
+
+        <p>
+          The card beside the legend sums up the days to come for the water on
+          screen: the wind and tide at the nearest mooring, what is unusual,
+          what changes most, and what the model tends to get wrong there. The
+          sentences are written by fixed rules from the numbers on this page,
+          not by a language model.
+        </p>
+
         <h4>Is this unusual?</h4>
 
         <p>
-          The card beside the legend says whether the forecast is unusual for
+          The card&rsquo;s other side says whether the forecast is unusual for
           the time of year, for the water you are looking at: what is on screen,
           or, once you drop a pin, the few kilometres around it. Each day&apos;s
           forecast average over that water is ranked among the same water&apos;s
@@ -116,6 +126,18 @@ export default async function Pages() {
           There is no long record of pH, so pH and aragonite are reported as
           they are, with the share of water corrosive to shells and of sea floor
           that is hypoxic.
+        </p>
+
+        <h4>Can I trust it here?</h4>
+
+        <p>
+          The note under the legend compares the model with bottle samples taken
+          in the water on screen from 2013 to 2023, in the same half of the year
+          and at the same depth. <strong>Show where</strong> puts each measured
+          place on the map. The samples were compared with an older version of
+          the model than the one that makes this forecast. What counts as good
+          is our own choice: a typical error of up to 0.8 °C, 1 psu, 1 mg/L of
+          oxygen or 4 µM of nitrate.
         </p>
 
         <h4>About the data</h4>
