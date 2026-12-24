@@ -42,6 +42,7 @@ import type { Held } from "@/lib/ocean/held"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ModeToggle } from "@/components/theme-toggle"
+import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
 import { Attribution } from "../attribution"
 import MapScale, { MapBounds } from "../map-scale"
@@ -318,8 +319,26 @@ export interface DeckMapProps {
    * (`priority`, then the order given).
    */
   landPanels?: LandPanel[]
+  /**
+   * What to fly to: whenever its `key` changes, the camera moves so that
+   * `bounds` fill the part of the map that nothing covers. Back to where the
+   * map opened when it becomes null.
+   */
+  focus?: MapFocus | null
+  /**
+   * A panel over two fifths of the map, on its right. The controls, the credits and the land panels
+   * keep clear of it. Only on a map that fills the window.
+   */
+  sidePanel?: ReactNode
   /** The page's own switches, under the map's buttons at the top left */
   switches?: MapSwitch[]
+}
+
+export interface MapFocus {
+  key: string
+  bounds: MapBounds
+  /** Camera pitch in degrees (0 = straight down) */
+  pitch?: number
 }
 
 export interface MapSwitch {
@@ -399,6 +418,54 @@ export function viewOfBounds(
   return { latitude, longitude, zoom, pitch: 0, bearing: 0 }
 }
 
+/** Kept clear round what the map flies to, px; on the left are the buttons */
+const FOCUS_MARGIN = { left: 76, top: 36, right: 36, bottom: 36 }
+/** Closer than this the model's cells are all there is to see */
+const FOCUS_MAX_ZOOM = 12
+const FLIGHT_MS = 1800
+
+/**
+ * The camera that shows `bounds` in the middle of the part of the map that
+ * is left by what covers its `right` and `bottom`, px.
+ */
+export function viewOfFocus(
+  { bounds: { west, south, east, north }, pitch = 0 }: Omit<MapFocus, "key">,
+  size: { width: number; height: number },
+  covered: { right: number; bottom: number }
+) {
+  const left = FOCUS_MARGIN.left
+  const top = FOCUS_MARGIN.top
+  // On a small map the margins must leave something
+  const width = Math.max(80, size.width - left - covered.right - FOCUS_MARGIN.right)
+  const height = Math.max(
+    80,
+    size.height - top - covered.bottom - FOCUS_MARGIN.bottom
+  )
+  const fitted = new WebMercatorViewport({ width, height }).fitBounds([
+    [west, south],
+    [east, north],
+  ])
+  const zoom = Math.min(FOCUS_MAX_ZOOM, Math.max(MIN_ZOOM, fitted.zoom))
+  // Then so that its middle is in the middle of that part, however tilted
+  const { longitude, latitude } = new WebMercatorViewport({
+    ...size,
+    longitude: fitted.longitude,
+    latitude: fitted.latitude,
+    zoom,
+    pitch,
+  }).panByPosition(
+    [fitted.longitude, fitted.latitude],
+    [left + width / 2, top + height / 2]
+  )
+  return {
+    longitude: longitude ?? fitted.longitude,
+    latitude: latitude ?? fitted.latitude,
+    zoom,
+    pitch,
+    bearing: 0,
+  }
+}
+
 /** Visible bounds for the scale axes; null when the camera is tilted/rotated. */
 const getAxisBounds = (
   viewState: MapViewState,
@@ -442,13 +509,18 @@ function DeckMap({
   overlay,
   landPanels: givenPanels,
   switches,
+  focus = null,
+  sidePanel,
 }: DeckMapProps) {
   // On a page whose map fills the window, the map is as large as the frame
   // the page puts round it; on a phone it is a block like any other
   const frame = useContext(MapFrameContext)
   const isWide = useWideWindow()
   const fillsWindow = frame !== null && isWide
-  const landPanels = fillsWindow
+  // Beside a side panel there is room for what is shown, not for the page's
+  // own card as well
+  const landPanels =
+    fillsWindow && !sidePanel
     ? [...(givenPanels ?? []), ...frame.panels]
     : givenPanels
 
@@ -540,6 +612,62 @@ function DeckMap({
     return () => observer.disconnect()
   }, [fillsWindow, fixedBounds])
 
+  // How much of the map the side panel covers
+  const sideRef = useRef<HTMLDivElement>(null)
+  const [measuredSide, setSideWidth] = useState(0)
+  const hasSide = fillsWindow && Boolean(sidePanel)
+  const sideWidth = hasSide ? measuredSide : 0
+  useEffect(() => {
+    const side = sideRef.current
+    if (!hasSide || !side) return
+    const observer = new ResizeObserver(() => setSideWidth(side.offsetWidth))
+    observer.observe(side)
+    return () => observer.disconnect()
+  }, [hasSide])
+
+  // ── flying to what the page points at ─────────────────────────────────────
+  const reducedMotion = useReducedMotion()
+  const hasFlown = useRef(false)
+  const flownAt = useRef(-Infinity)
+  const fly = useEffectEvent(() => {
+    if (!focus && !hasFlown.current) return
+    hasFlown.current = focus !== null
+    const to: MapViewState = focus
+      ? viewOfFocus(focus, size, {
+          right: sideWidth,
+          bottom: bottomRef.current?.offsetHeight ?? 0,
+        })
+      : {
+          latitude: initialLat,
+          longitude: initialLong,
+          zoom: toDeckZoom(zoom),
+          pitch: initialPitch,
+          bearing: 0,
+        }
+    setViewState((vs) => ({
+      ...vs,
+      ...to,
+      transitionDuration: reducedMotion ? 0 : FLIGHT_MS,
+      transitionInterpolator: new FlyToInterpolator({ curve: 1.3 }),
+      transitionEasing: (t: number) => t * t * (3 - 2 * t),
+    }))
+  })
+  const focusKey = focus?.key ?? null
+  const hasSize = size.width > 0
+  // Again when the side panel opens, which leaves less of the map
+  const isSideMeasured = !hasSide || sideWidth > 0
+  useEffect(() => {
+    if (!hasSize || !isSideMeasured) return
+    fly()
+    flownAt.current = performance.now()
+  }, [focusKey, hasSize, hasSide, isSideMeasured])
+  // A page can make its map smaller for what it flies to (Ask the Data on a
+  // phone): then to the middle of the new size. Not later, when the reader may
+  // have moved the map: a phone's own bars change its size too
+  useEffect(() => {
+    if (focusKey && performance.now() - flownAt.current < FLIGHT_MS) fly()
+  }, [focusKey, size.width, size.height])
+
   // A figure's whole view, and whether its reader has zoomed in from it
   const home = useMemo(() => {
     if (!fixedBounds || !size.width || !size.height) return null
@@ -610,7 +738,7 @@ function DeckMap({
           insetEnd: Math.max(
             (topRight ? map.right - topRight.left : 0) + SCALE_CLEARANCE,
             // the column of land panels
-            fillsWindow ? CARD_WIDTH + 2 * SCALE_CLEARANCE : 0
+            fillsWindow ? sideWidth + CARD_WIDTH + 2 * SCALE_CLEARANCE : 0
           ),
         },
         vertical: {
@@ -631,7 +759,7 @@ function DeckMap({
       if (el) observer.observe(el)
     measure()
     return () => observer.disconnect()
-  }, [showFullscreenScale, fillsWindow])
+  }, [showFullscreenScale, fillsWindow, sideWidth])
 
   const axisBounds = getAxisBounds(viewState, size)
 
@@ -1097,6 +1225,7 @@ function DeckMap({
             ref={topRightRef}
             data-land-avoid
             className="absolute top-2.5 right-2.5 z-20"
+            style={{ marginRight: sideWidth }}
           >
             <ModeToggle variant="map" className="h-11 w-11" />
           </div>
@@ -1129,6 +1258,7 @@ function DeckMap({
             "absolute right-0 bottom-0 left-0 z-20",
             fillsWindow && "pointer-events-none *:pointer-events-auto"
           )}
+          style={{ right: sideWidth }}
         >
           {fillsWindow ? (
             // One row for the chips and the credits, as tall without chips:
@@ -1151,6 +1281,16 @@ function DeckMap({
           )}
           <div>{controls}</div>
         </div>
+
+        {hasSide && (
+          <div
+            ref={sideRef}
+            data-land-avoid
+            className="absolute inset-y-0 right-0 z-20 w-2/5 max-w-[42rem] min-w-[21rem]"
+          >
+            {sidePanel}
+          </div>
+        )}
 
         {showScale && showFullscreenScale && scaleInsets && (
           <>

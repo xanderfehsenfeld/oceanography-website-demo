@@ -164,6 +164,8 @@ class FieldTests(SimpleTestCase):
         self.assertEqual(
             report["forecast"]["daily_means_by_level"]["salt"]["surface"], [25, 26, 27])
         self.assertEqual([t["tide"] for t in report["tide"]["coming"]], ["high"])
+        self.assertEqual(report["tide"]["now"], "rising (flood)")
+        self.assertEqual(report["rivers_near"], [{"river": "Test River", "km_by_water": 0}])
         self.assertEqual(report["real_samples_2013_2023"]["measured_by"],
                          ["WA Department of Ecology"])
         self.assertIn("no archived forecast", report["drifters_next_24_hours"]["error"])

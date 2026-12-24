@@ -1,0 +1,140 @@
+"use client"
+
+import { useEffect, useEffectEvent, useRef, useState } from "react"
+
+import { cn } from "@/lib/utils"
+import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
+
+import { useShownScene } from "./SceneContext"
+import { parseAnswer, upTo, type Block, type Scene } from "./scenes"
+
+/** The pointer must rest on a phrase this long: it may only be passing */
+const REST_MS = 250
+/** Letters a second at least, and the share of what is waiting besides */
+const LETTERS_PER_SECOND = 90
+const CATCH_UP_PER_SECOND = 1.6
+
+/**
+ * How much of a text to show: it is written out steadily, however unevenly
+ * its pieces arrive, and faster the more of it is waiting.
+ */
+function useWriting(text: string) {
+  const reducedMotion = useReducedMotion()
+  const [length, setLength] = useState(0)
+  const isBehind = length < text.length
+  const step = useEffectEvent((seconds: number) => {
+    const waiting = text.length - length
+    setLength(
+      Math.min(
+        text.length,
+        length + seconds * (LETTERS_PER_SECOND + waiting * CATCH_UP_PER_SECOND)
+      )
+    )
+  })
+  useEffect(() => {
+    if (reducedMotion || !isBehind) return
+    // From the first frame on: its time can be before that of this effect
+    let before: number | null = null
+    let raf = requestAnimationFrame(function tick(now) {
+      step(Math.min(100, now - (before ?? now)) / 1000)
+      before = now
+      raf = requestAnimationFrame(tick)
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [isBehind, reducedMotion])
+  return reducedMotion ? text.length : Math.min(length, text.length)
+}
+
+/** An answer: its phrases can be pointed at, to see on the map what they say */
+export default function AnswerText({
+  text,
+  scenes,
+}: {
+  text: string
+  scenes: Scene[]
+}) {
+  const length = useWriting(text)
+  const blocks = parseAnswer(upTo(text, Math.floor(length)))
+  return (
+    <div
+      className="space-y-3 leading-relaxed"
+      data-typing={length < text.length || undefined}
+    >
+      {inLists(blocks).map((group, i) =>
+        group[0].kind === "item" ? (
+          <ul key={i} className="list-disc space-y-1 pl-5">
+            {group.map((block, k) => (
+              <li key={k}>
+                <Spans block={block} scenes={scenes} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p key={i}>
+            <Spans block={group[0]} scenes={scenes} />
+          </p>
+        )
+      )}
+    </div>
+  )
+}
+
+/** Items that follow each other are one list */
+function inLists(blocks: Block[]): Block[][] {
+  const groups: Block[][] = []
+  for (const block of blocks) {
+    const last = groups.at(-1)
+    if (block.kind === "item" && last?.[0].kind === "item") last.push(block)
+    else groups.push([block])
+  }
+  return groups
+}
+
+function Spans({ block, scenes }: { block: Block; scenes: Scene[] }) {
+  return block.spans.map((span, i) => {
+    if (span.kind === "strong") return <strong key={i}>{span.text}</strong>
+    const scene =
+      span.kind === "scene" && scenes.find(({ id }) => id === span.id)
+    return scene ? (
+      <Phrase key={i} scene={scene} text={span.text} />
+    ) : (
+      <span key={i}>{span.text}</span>
+    )
+  })
+}
+
+function Phrase({ scene, text }: { scene: Scene; text: string }) {
+  const { shown, show } = useShownScene()
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const isShown = shown === scene.key
+  return (
+    // Not a <button>: that is a box, and would not break over lines
+    <span
+      role="button"
+      tabIndex={0}
+      aria-pressed={isShown}
+      title="Show on the map"
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return
+        event.preventDefault()
+        show(scene)
+      }}
+      onClick={() => {
+        window.clearTimeout(timer.current)
+        show(scene)
+      }}
+      onPointerEnter={({ pointerType }) => {
+        if (pointerType === "mouse" && !isShown)
+          timer.current = window.setTimeout(() => show(scene), REST_MS)
+      }}
+      onPointerLeave={() => window.clearTimeout(timer.current)}
+      className={cn(
+        "cursor-pointer rounded-sm box-decoration-clone underline decoration-map-panel-ring decoration-dotted decoration-2 underline-offset-4 transition-colors hover:bg-map-panel-ring/20 focus-visible:ring-2 focus-visible:ring-map-panel-ring focus-visible:outline-none",
+        isShown && "bg-map-panel-ring/25 decoration-solid"
+      )}
+    >
+      {text}
+    </span>
+  )
+}

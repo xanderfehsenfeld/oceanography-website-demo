@@ -171,7 +171,8 @@ class AskViewTests(TestCase):
         self.assertEqual(answered["response"]["places"][0]["name"], "Hood Canal")
 
     @responses.activate
-    def test_streams_what_it_does_and_writes(self):
+    @patch("world.ask.scenes._rivers", return_value={})
+    def test_streams_what_it_does_and_writes(self, _):
         self.reply({"text": "Let me look."},
                    {"functionCall": {"name": "find_place", "args": {"name": "Hood Canal"}}})
         self.reply({"text": "It is [in the we"}, {"text": "st](show: place; Hood Canal)"},
@@ -233,6 +234,8 @@ class AskViewTests(TestCase):
 
 
 @patch("world.ask.scenes.timezone.now", return_value=datetime(2026, 12, 22, 20, tzinfo=UTC))
+@patch("world.ask.scenes._rivers", return_value={"rivers": [["Test River", 47, -122]]})
+@patch("world.ask.scenes._tide", return_value={"tide": "of Hood Canal"})
 @patch("world.ask.scenes.fields.latest", return_value={"start": "2026-12-22T00:00:00Z"})
 class SceneTests(SimpleTestCase):
     def test_a_window_is_in_pacific_time(self, *_):
@@ -255,6 +258,14 @@ class SceneTests(SimpleTestCase):
         self.assertEqual(scenes.scene_of("temp; everywhere")["waters"], [])
         for wrong in ("gold; Elliott Bay", "temp; Atlantis", "temp@7; Elliott Bay", "temp"):
             self.assertIsNone(scenes.scene_of(wrong), wrong)
+
+    def test_rivers_are_named_only_where_fresh_water_is_the_subject(self, *_):
+        self.assertIn("rivers", scenes.scene_of("salt; Elliott Bay"))
+        self.assertIn("rivers", scenes.scene_of("place; Elliott Bay"))
+        for quiet in ("temp; Elliott Bay", "drifters; Elliott Bay", "salt; everywhere"):
+            self.assertNotIn("rivers", scenes.scene_of(quiet), quiet)
+        self.assertIn("tide", scenes.scene_of("temp; Elliott Bay"))
+        self.assertNotIn("tide", scenes.scene_of("place; Elliott Bay"))
 
     def test_samples_are_points(self, *_):
         scene = scenes.scene_of("samples; Hood Canal")

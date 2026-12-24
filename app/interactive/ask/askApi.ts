@@ -1,3 +1,5 @@
+import { withoutLinks, type Scene } from "./scenes"
+
 export interface AskMessage {
   role: "user" | "assistant"
   text: string
@@ -11,7 +13,7 @@ export interface AskTool {
 }
 
 export const MAX_QUESTION_LENGTH = 1000
-const MAX_LENGTH = { user: MAX_QUESTION_LENGTH, assistant: 6000 }
+const MAX_LENGTH = { user: MAX_QUESTION_LENGTH, assistant: 12_000 }
 const MAX_CONTEXT_LENGTH = 3000
 /** The backend takes 11 messages: five exchanges and the new question */
 const MESSAGES_SENT = 11
@@ -22,37 +24,103 @@ export const fetchAskEnabled = async (): Promise<boolean> => {
   return ((await response.json()) as { enabled: boolean }).enabled
 }
 
+/** An answer as far as it has come */
+export interface AnswerSoFar {
+  /** Its links, [a phrase](#1), are to the scenes by their id */
+  text: string
+  /** What was looked up for it, the newest last */
+  tools: AskTool[]
+  scenes: Scene[]
+}
+
+interface AskEvent {
+  text?: string
+  tool?: AskTool
+  scene?: Omit<Scene, "key">
+  /** What came so far does not count */
+  reset?: boolean
+  error?: string
+  done?: boolean
+}
+
+const STREAM = "application/x-ndjson"
+const NOT_WORKING = "The assistant is not working right now."
+
+/** The lines of a response as they arrive */
+async function* linesOf(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let rest = ""
+  for (;;) {
+    const { done, value } = await reader.read()
+    rest += done ? decoder.decode() : decoder.decode(value, { stream: true })
+    const lines = rest.split("\n")
+    rest = done ? "" : (lines.pop() ?? "")
+    yield* lines.filter((line) => line.trim())
+    if (done) return
+  }
+}
+
+let answersBegun = 0
+
 /** Sends the conversation, whose last message is the question */
-export async function sendQuestion(
+export async function* streamAnswer(
   conversation: AskMessage[],
   /** What is picked on the map */
   context = "",
   signal?: AbortSignal
-): Promise<AskMessage> {
+): AsyncGenerator<AnswerSoFar> {
   const response = await fetch("/api/ask", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Accept: STREAM },
     signal,
     body: JSON.stringify({
       messages: conversation.slice(-MESSAGES_SENT).map(({ role, text }) => ({
         role,
-        text: text.slice(0, MAX_LENGTH[role]),
+        text: withoutLinks(text).slice(0, MAX_LENGTH[role]),
       })),
       context: context.slice(0, MAX_CONTEXT_LENGTH),
     }),
   })
-  // A proxy's own error page is not JSON
-  const body = (await response.json().catch(() => ({}))) as {
-    answer?: string
-    tools?: AskTool[]
-    error?: string
+  if (!response.ok || !response.body) {
+    // A proxy's own error page is not JSON
+    const body = (await response.json().catch(() => ({}))) as AskEvent
+    throw new Error(body.error ?? NOT_WORKING)
   }
-  if (!response.ok || !body.answer)
-    throw new Error(body.error ?? "The assistant is not working right now.")
-  return { role: "assistant", text: body.answer, tools: body.tools }
+  if (!response.headers.get("Content-Type")?.includes(STREAM)) {
+    // A backend that answers in one piece
+    const body = (await response.json().catch(() => ({}))) as {
+      answer?: string
+      tools?: AskTool[]
+    }
+    if (!body.answer) throw new Error(NOT_WORKING)
+    yield { text: body.answer, tools: body.tools ?? [], scenes: [] }
+    return
+  }
+
+  const answer = ++answersBegun
+  let soFar: AnswerSoFar = { text: "", tools: [], scenes: [] }
+  let isWhole = false
+  for await (const line of linesOf(response.body)) {
+    const event = JSON.parse(line) as AskEvent
+    if (event.error) throw new Error(event.error)
+    if (event.done) isWhole = true
+    if (event.reset) soFar = { ...soFar, text: "", scenes: [] }
+    if (event.tool) soFar = { ...soFar, tools: [...soFar.tools, event.tool] }
+    if (event.scene) {
+      const scene = { ...event.scene, key: `${answer}-${event.scene.id}` }
+      soFar = { ...soFar, scenes: [...soFar.scenes, scene] }
+    }
+    if (event.text) soFar = { ...soFar, text: soFar.text + event.text }
+    yield soFar
+  }
+  if (!isWhole) throw new Error("The answer broke off.")
 }
 
 const TOOL_LABELS: Record<string, string> = {
+  water_report: "All about a water",
+  notable_now: "What stands out now",
+  real_samples: "Real samples, 2013-2023",
   list_data: "What data there is",
   find_place: "Place names",
   drifters_released_near: "Drifters released near a place",

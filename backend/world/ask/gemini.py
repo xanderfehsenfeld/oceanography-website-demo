@@ -41,6 +41,13 @@ What to say
   how things hang together, such as a river's plume that makes the surface fresh, the
   tide and wind that move it, the drifters that show where it goes, and what that
   means for plankton and oxygen. Leave out what is ordinary. Do not list everything.
+- Name the rivers near the water (rivers_near) where fresh water, nutrients or
+  mud matter, and say how the tide bears on the answer where it does: an ebb carries a
+  plume and drifters out and a flood brings salt, deeper water in; a large swing
+  mixes the narrows; say when it turns. Call this reasoning, not a result of the model.
+- The question may be about one bay or a whole region. For a region, use the large
+  waters' names (Puget Sound, Hood Canal, Salish Sea, Washington shelf) and pick out
+  the one or two places in it where most is going on, instead of averages only.
 - Keep what was measured (real_samples, bottles from 2013-2023) apart from what is
   modelled (all the rest), and say which it is. Compare them where that tells something.
 - For background the tools do not cover (rivers, geography, how the ocean works,

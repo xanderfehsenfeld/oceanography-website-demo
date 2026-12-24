@@ -26,7 +26,7 @@ from world.models import DriftForecast
 
 from . import digest, fields, ocean, samples
 from .places import find, km_between
-from .plumes import COMPASS, plumes_now
+from .plumes import COMPASS, plumes_now, rivers_near
 from .regions import DATA, UNNAMED, region_at, regions, water_name
 from .waters import UnknownWater, find_water
 
@@ -668,33 +668,57 @@ def _turns(start, levels):
 STATIONS = {"seattle": "seattle", "toke point": "tokepoint", "tokepoint": "tokepoint"}
 
 
+def sea_level(manifest, name, inside):
+    """The hourly sea level in a water, whose it is and, when that is only the
+    nearest station's, how far off that is"""
+    found = digest.of_water(manifest, name)
+    if found and found.get("sea_level_m"):
+        return name, found["sea_level_m"], None
+    if not manifest.get("tides"):
+        raise ToolError("this forecast has no tides")
+    g = fields.grid()
+    lat, lon = float(g["lat"][inside].mean()), float(g["lon"][inside].mean())
+    km, station = min(((km_between(lat, lon, t["lat"], t["lon"]), t)
+                       for t in manifest["tides"]), key=lambda pair: pair[0])
+    return station["label"], station["values"], round(km)
+
+
+def _tide_now(start, levels):
+    """Whether the water rises or falls now, until when, and how that turn
+    compares with the others of the forecast"""
+    passed, coming = _turns(start, levels)
+    if not coming:
+        return None
+    turn = coming[0]
+    ends = [t["feet"] for t in passed + coming]
+    swings = [round(abs(a - b), 1) for a, b in zip(ends, ends[1:])]
+    result = {"now": "rising (flood)" if turn["tide"] == "high" else "falling (ebb)",
+              "until": turn["at"]}
+    if passed and swings:
+        result |= {"by_feet": swings[len(passed) - 1],
+                   "largest_swing_of_the_forecast_feet": max(swings)}
+    return result
+
+
 def tide_forecast(water="seattle"):
     manifest = fields.latest()
     start = datetime.fromisoformat(manifest["start"])
-    stations = {tide["id"]: tide for tide in manifest.get("tides", [])}
     asked = str(water).strip().lower()
     result = {}
     if asked in STATIONS:
-        station = stations.get(STATIONS[asked])
+        station = next((t for t in manifest.get("tides", []) if t["id"] == STATIONS[asked]), None)
         if station is None:
             raise ToolError("this forecast has no tide there")
         name, levels = station["label"], station["values"]
     else:
-        name, _, inside = _cells(water)
-        found = digest.of_water(manifest, name)
-        levels = found and found.get("sea_level_m")
-        if not levels:
-            if not stations:
-                raise ToolError("this forecast has no tides")
-            g = fields.grid()
-            lat, lon = float(g["lat"][inside].mean()), float(g["lon"][inside].mean())
-            km, station = min(((km_between(lat, lon, t["lat"], t["lon"]), t)
-                               for t in stations.values()), key=lambda pair: pair[0])
-            name, levels = station["label"], station["values"]
-            result["instead_of"] = (f"{water}: the nearest station, {round(km)} km away. "
+        found, _, inside = _cells(water)
+        name, levels, km = sea_level(manifest, found, inside)
+        if km is not None:
+            result["instead_of"] = (f"{found}: the nearest station, {km} km away. "
                                     "High and low water are at other times there")
     passed, coming = _turns(start, levels)
-    return {"water": name, **result, "already_passed": passed, "coming": coming,
+    return {"water": name, **result, **(_tide_now(start, levels) or {}),
+            "already_passed": passed, "coming": coming,
             "note": "The model's hourly sea level, so times are to the nearest hour. Heights "
                     "are from about mean sea level, not the chart datum of tide tables."}
 
@@ -823,6 +847,8 @@ def water_report(water):
         "tide": {k: v for k, v in run("tide_forecast", {"water": name}).items()
                  if k != "already_passed"},
         "wind": _wind(manifest, inside) or "none near",
+        "rivers_near": [{k: river[k] for k in ("river", "km_by_water")}
+                        for river in rivers_near(inside)] or "none within reach",
         "drifters_next_24_hours": run("drift_from_now", {
             "water": name, "area": area, "hours": 24}),
         "real_samples_2013_2023": {

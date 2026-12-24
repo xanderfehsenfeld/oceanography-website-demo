@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 import requests
 from django.utils import timezone
 
-from . import fields, plumes, samples
+from . import fields, plumes, samples, tools
 from .regions import regions
 from .waters import UnknownWater, find_water, numbers_of
 
@@ -26,6 +26,9 @@ LEVELS = ["surface", "10", "30", "100", "bottom"]
 OTHERS = ["tide", "drifters", "arriving", "plumes", "samples", "place"]
 MAX_WATERS = 4
 MAX_POINTS = 400
+# The fresh water's own subject: elsewhere the rivers' names would be clutter
+WITH_RIVERS = ["salt", "plumes", "place"]
+MAX_RIVERS = 4
 DEFAULT_HOURS = 24
 MIN_HOURS = 3
 
@@ -40,8 +43,7 @@ def _moment(text) -> datetime | None:
     except ValueError:
         return None
     if moment.tzinfo is None:
-        from .tools import PACIFIC
-        moment = moment.replace(tzinfo=PACIFIC)
+        moment = moment.replace(tzinfo=tools.PACIFIC)
     return moment.astimezone(UTC)
 
 
@@ -58,6 +60,26 @@ def _window(text) -> tuple[datetime, datetime]:
     if until is None or until <= begin:
         until = begin + timedelta(hours=DEFAULT_HOURS)
     return begin, min(end, max(until, begin + timedelta(hours=MIN_HOURS)))
+
+
+def _tide(name, numbers) -> dict:
+    """The sea level over the whole forecast, to go with the scene's time"""
+    manifest = fields.latest()
+    inside = fields.cells_in(numbers)
+    if not inside.any():
+        return {}
+    try:
+        where, levels, _ = tools.sea_level(manifest, name, inside)
+    except tools.ToolError:
+        return {}
+    return {"tide": {"where": where, "start": manifest["start"], "metres": levels}}
+
+
+def _rivers(numbers) -> dict:
+    """The mouths of the nearest rivers, to be named on the map"""
+    near = plumes.rivers_near(fields.cells_in(numbers), MAX_RIVERS)
+    return {"rivers": [[re.sub(r" \(.*\)", "", r["river"]), r["lat"], r["lon"]]
+                       for r in near]} if near else {}
 
 
 def _plume_edge(numbers) -> dict:
@@ -109,11 +131,14 @@ def scene_of(text) -> dict | None:
         if not points:
             return None
         return scene | {"points": points[::-(-len(points) // MAX_POINTS)], "casts": len(points)}
-    if layer == "place":
-        return scene
     try:
+        if layer in WITH_RIVERS and not is_whole:
+            scene |= _rivers(numbers)
+        if layer == "place":
+            return scene
         begin, until = _window(when)
         scene |= {"from": begin.isoformat(), "to": until.isoformat()}
+        scene |= _tide(names[0], numbers)
         if layer == "plumes":
             scene |= _plume_edge(numbers)
     except requests.RequestException:

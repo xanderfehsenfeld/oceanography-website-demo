@@ -1,17 +1,28 @@
 "use client"
 
-import { useState, type ReactNode } from "react"
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react"
 import dynamic from "next/dynamic"
+import { useAui } from "@assistant-ui/react"
 import { LuDroplets } from "react-icons/lu"
 import { RxCross2 } from "react-icons/rx"
-import useSWR from "swr"
+import useSWR, { type SWRResponse } from "swr"
 
 import { Button } from "@/components/ui/button"
+import { useWideWindow } from "@/components/map/deck/land/map-frame"
 import { MapPanel } from "@/components/map/map-panel"
 import ExplorerLayout from "@/app/interactive/ocean/_shared/ExplorerLayout"
 
 import { AskAnswers, AskDock, AskProvider, useHasConversation } from "./AskChat"
-import { fetchPlumes, fetchWaters, type Water } from "./waters"
+import { SceneContext } from "./SceneContext"
+import { watersNamedIn, type Scene } from "./scenes"
+import { CloseScene, SceneDock, SceneLegend } from "./SceneView"
+import { useScene } from "./useScene"
+import {
+  fetchPlumes,
+  fetchWaters,
+  type OceanWaters,
+  type Water,
+} from "./waters"
 
 const WaterMap = dynamic(() => import("./WaterMap"), { ssr: false })
 
@@ -28,40 +39,97 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
   const context = pick
     ? `The reader picked ${pick.water.name} on the map, at latitude ${pick.lat.toFixed(3)}, longitude ${pick.lng.toFixed(3)}.`
     : ""
+  const waters = useSWR("ocean-waters", fetchWaters, {
+    revalidateOnFocus: false,
+  })
+  const [scene, setScene] = useState<Scene | null>(null)
+
+  // Off to the water a question names while the answer is being worked out
+  const lookThere = (question: string) => {
+    if (!waters.data) return
+    const named = watersNamedIn(question, waters.data)
+    const ids = named.length || !pick ? named : [pick.water.id]
+    if (!ids.length) return
+    const [first] = ids
+    setScene({
+      key: `question-${question}`,
+      id: 0,
+      layer: "place",
+      water: waters.data.byId.get(first)!.name,
+      waters: ids,
+    })
+  }
+
   return (
-    <AskProvider context={context}>
-      <AskMap
-        water={pick?.water ?? null}
-        onPick={(water, at) => setPick({ water, ...at })}
-        onClear={() => setPick(null)}
-      >
-        {children}
-      </AskMap>
+    <AskProvider context={context} onQuestion={lookThere} onScene={setScene}>
+      <SceneContext value={{ shown: scene?.key ?? null, show: setScene }}>
+        <AskMap
+          waters={waters}
+          scene={scene}
+          onScene={setScene}
+          water={pick?.water ?? null}
+          onPick={(water, at) => setPick({ water, ...at })}
+          onClear={() => setPick(null)}
+        >
+          {children}
+        </AskMap>
+      </SceneContext>
     </AskProvider>
   )
 }
 
 /** Inside the provider: the map knows whether there are answers to show */
 function AskMap({
+  waters,
+  scene,
+  onScene,
   water,
   onPick,
   onClear,
   children,
 }: {
+  waters: SWRResponse<OceanWaters, unknown>
+  scene: Scene | null
+  onScene: (scene: Scene | null) => void
   water: Water | null
   onPick: (water: Water, at: { lng: number; lat: number }) => void
   onClear: () => void
   children: ReactNode
 }) {
-  const waters = useSWR("ocean-waters", fetchWaters, {
-    revalidateOnFocus: false,
-  })
   const plumes = useSWR("ask-plumes", fetchPlumes, { revalidateOnFocus: false })
   const [showPlumes, setShowPlumes] = useState(true)
   const hasConversation = useHasConversation()
-  // On a phone the answers are under the map, not to cover it. On a map that
-  // fills the window, a panel of rank 1 is always on it
-  const [home, setHome] = useState<HTMLElement | null>(null)
+  const aui = useAui()
+  const isWide = useWideWindow()
+  const stage = useScene(scene, waters.data ?? null)
+
+  // Clearing the conversation gives the whole map back
+  const giveBack = useEffectEvent(() => onScene(null))
+  useEffect(() => {
+    if (!hasConversation) giveBack()
+  }, [hasConversation])
+
+  const dock = (
+    <AskDock water={water?.name ?? null}>
+      {water && (
+        <Button
+          variant="outline"
+          className="h-auto max-w-64 text-base"
+          aria-label={`${water.name}: let go`}
+          onClick={onClear}
+        >
+          <span className="truncate">{water.name}</span>
+          <RxCross2 aria-hidden />
+        </Button>
+      )}
+      {waters.error != null && (
+        <p role="status" className="self-center text-sm">
+          The waters could not be loaded.
+        </p>
+      )}
+    </AskDock>
+  )
+  const answers = hasConversation && <AskAnswers>{dock}</AskAnswers>
   return (
     <ExplorerLayout
       about={{
@@ -69,15 +137,41 @@ function AskMap({
         summary:
           "Ask anything about the sea from Oregon to Vancouver Island: where the water goes, river plumes, tides, temperature, oxygen, now or since 2013.",
       }}
-      panel={<div ref={setHome} className="space-y-6" />}
+      // On a phone the answers are under the map, both in the window at once
+      panel={
+        answers && (
+          <>
+            {scene && !isWide && (
+              // A small map has no room for its legend
+              <div className="flex items-start gap-3 text-xs">
+                <div className="min-w-0 flex-1">
+                  <SceneLegend scene={scene} stage={stage} />
+                </div>
+                <CloseScene onClose={() => onScene(null)} />
+              </div>
+            )}
+            <div className="h-[60dvh]">{answers}</div>
+          </>
+        )
+      }
       map={
         <WaterMap
           waters={waters.data ?? null}
           plumes={(showPlumes && plumes.data) || []}
           picked={water}
-          onPick={onPick}
+          onPick={(picked, at) => {
+            onPick(picked, at)
+            // Into the question that is being written, if there is one
+            const composer = aui.composer()
+            const { text } = composer.getState()
+            if (
+              text.trim() &&
+              !text.toLowerCase().includes(picked.name.toLowerCase())
+            )
+              composer.setText(`${text.trimEnd()} ${picked.name}`)
+          }}
           switches={
-            plumes.data?.length
+            plumes.data?.length && !scene
               ? [
                   {
                     label: "River plumes",
@@ -100,45 +194,43 @@ function AskMap({
                 ]
               : []
           }
+          scene={scene}
+          stage={stage}
+          sidePanel={isWide && answers}
+          heightClassName={
+            hasConversation ? "max-h-[42dvh] min-h-[42dvh]" : undefined
+          }
           landPanels={
-            hasConversation
+            scene && isWide
               ? [
                   {
-                    id: "answers",
-                    title: "Answers",
+                    id: "scene",
+                    title: "Legend",
                     priority: 1,
-                    home,
-                    size: { width: 300, height: 150 },
-                    content: <AskAnswers />,
+                    size: { width: 260, height: 110 },
+                    content: <SceneLegend scene={scene} stage={stage} />,
                   },
                 ]
               : []
           }
           controls={
-            <MapPanel
-              className="px-4 pt-2 pb-3"
-              // Keep a drag over the text from panning the map
-              onPointerMove={(e) => e.stopPropagation()}
-            >
-              <AskDock water={water?.name ?? null}>
-                {water && (
-                  <Button
-                    variant="outline"
-                    className="h-auto max-w-64 text-base"
-                    aria-label={`${water.name}: let go`}
-                    onClick={onClear}
-                  >
-                    <span className="truncate">{water.name}</span>
-                    <RxCross2 aria-hidden />
-                  </Button>
-                )}
-                {waters.error && (
-                  <p role="status" className="self-center text-sm">
-                    The waters could not be loaded.
-                  </p>
-                )}
-              </AskDock>
-            </MapPanel>
+            scene ? (
+              <SceneDock
+                scene={scene}
+                stage={stage}
+                onClose={isWide ? () => onScene(null) : undefined}
+              />
+            ) : (
+              !hasConversation && (
+                <MapPanel
+                  className="px-4 pt-2 pb-3"
+                  // Keep a drag over the text from panning the map
+                  onPointerMove={(e) => e.stopPropagation()}
+                >
+                  {dock}
+                </MapPanel>
+              )
+            )
           }
         />
       }

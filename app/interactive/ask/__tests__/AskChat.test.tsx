@@ -14,6 +14,8 @@ import {
 } from "vitest"
 
 import { AskAnswers, AskDock, AskProvider } from "../AskChat"
+import { SceneContext } from "../SceneContext"
+import type { Scene } from "../scenes"
 
 interface Sent {
   messages: { role: string; text: string }[]
@@ -136,6 +138,55 @@ describe("AskChat", () => {
     await ask("Second?")
     await screen.findByText(typed("Answer 2"))
     expect(sent[1].messages).toEqual([{ role: "user", text: "Second?" }])
+  })
+
+  const stream = (...events: object[]) =>
+    new HttpResponse(events.map((e) => `${JSON.stringify(e)}\n`).join(""), {
+      headers: { "Content-Type": "application/x-ndjson" },
+    })
+  const plume = { id: 1, layer: "plumes", water: "Elliott Bay", waters: ["a"] }
+  const tide = { id: 2, layer: "tide", water: "Elliott Bay", waters: ["a"] }
+
+  test("shows an answer's first scene, and another when its phrase is clicked", async () => {
+    answers(() =>
+      stream(
+        { tool: { name: "water_report", arguments: { water: "Elliott Bay" } } },
+        { text: "Let me see" },
+        { reset: true },
+        { scene: plume },
+        { text: "[A plume](#1) is out, " },
+        { scene: tide },
+        { text: "and [the tide falls](#2)." },
+        { done: true }
+      )
+    )
+    const onScene = vi.fn<(scene: Scene) => void>()
+    const onQuestion = vi.fn<(text: string) => void>()
+    const show = vi.fn<(scene: Scene) => void>()
+    render(
+      <SWRConfig value={{ provider: () => cache }}>
+        <AskProvider context="" onScene={onScene} onQuestion={onQuestion}>
+          <SceneContext value={{ shown: null, show }}>
+            <AskAnswers />
+            <AskDock water={null} />
+          </SceneContext>
+        </AskProvider>
+      </SWRConfig>
+    )
+    await ask("How is it?")
+    await screen.findByText(typed("A plume is out, and the tide falls."))
+    expect(onQuestion).toHaveBeenCalledWith("How is it?")
+    expect(onScene).toHaveBeenCalledOnce()
+    expect(onScene.mock.calls[0][0]).toMatchObject(plume)
+    fireEvent.click(screen.getByRole("button", { name: "the tide falls" }))
+    expect(show.mock.calls[0][0]).toMatchObject(tide)
+  })
+
+  test("an answer that breaks off is an error, not a short answer", async () => {
+    answers(() => stream({ text: "The water is" }))
+    render(chat())
+    await ask("How is it?")
+    await screen.findByRole("button", { name: "Try again" })
   })
 
   test("says so when it is switched off", async () => {

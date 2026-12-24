@@ -18,8 +18,17 @@ export default function Ask() {
           plankton, nitrate, acidity and tide), simulated drifters in Puget
           Sound, Willapa Bay and Grays Harbor, the record since 2013 (surface
           water, bottom oxygen, currents, marine heatwaves, spring blooms, the
-          water column) and how far the model is from measurements. A water
-          clicked on the map is what &ldquo;here&rdquo; means.
+          water column), real samples taken by ships from 2013 to 2023, and how
+          far the model is from measurements. A water clicked on the map is what
+          &ldquo;here&rdquo; means, and its name is added to a question you are
+          writing.
+        </p>
+        <p>
+          The map follows the answer. Point at or click an underlined phrase to
+          see what it says: a map of the forecast, a river plume, drifters on
+          their way or where samples were taken. The curve under the map is the
+          tide there, and dragging along it moves through time. River mouths are
+          placed by hand and named where fresh water is the subject.
         </p>
         <p>
           The green patches are river plumes in the forecast now: surface water

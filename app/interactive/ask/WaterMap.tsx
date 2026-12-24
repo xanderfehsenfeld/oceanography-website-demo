@@ -7,10 +7,16 @@ import { animate } from "motion"
 import { useTheme } from "next-themes"
 
 import { regionAt } from "@/lib/places/regions"
-import DeckMap, { type MapSwitch } from "@/components/map/deck/deck-map"
+import DeckMap, {
+  type MapFocus,
+  type MapSwitch,
+} from "@/components/map/deck/deck-map"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
+import { boundsRound, pitchFor, type Scene } from "./scenes"
+import { riverLayers, sceneLayers, Spotlight } from "./SceneView"
+import type { useScene } from "./useScene"
 import {
   isDrawnAt,
   plumeAt,
@@ -44,6 +50,10 @@ export default function WaterMap({
   controls,
   landPanels,
   switches,
+  scene,
+  stage,
+  sidePanel,
+  heightClassName,
 }: {
   waters: OceanWaters | null
   /** None when they are not shown */
@@ -53,6 +63,11 @@ export default function WaterMap({
   controls: ReactNode
   landPanels: LandPanel[]
   switches: MapSwitch[]
+  /** What an answer says, shown in place of the waters */
+  scene: Scene | null
+  stage: ReturnType<typeof useScene>
+  sidePanel?: ReactNode
+  heightClassName?: string
 }) {
   const [hover, setHover] = useState<{
     water: Water
@@ -78,6 +93,25 @@ export default function WaterMap({
     const water = region && waters.byId.get(region.id)
     return water ? { water, lng, lat } : null
   }
+
+  // The camera goes where the scene is, once for each place: a phrase about
+  // the same place only changes what is seen there
+  const { area } = stage
+  const focus: MapFocus | null =
+    scene && area
+      ? {
+          key: [area.lat, area.lng, area.km].map((x) => x.toFixed(3)).join(),
+          bounds: boundsRound(area),
+          pitch: pitchFor(area),
+        }
+      : null
+  // Until it is known where that is, the camera stays where it is
+  const [lastFocus, setLastFocus] = useState<MapFocus | null>(null)
+  if (scene ? focus && focus.key !== lastFocus?.key : lastFocus)
+    setLastFocus(focus)
+  // One thing at a time: the waters give way to what is shown in them, but can
+  // still be pointed at and picked
+  const isPlace = !scene || scene.layer === "place"
 
   const highlight = (id: string, water: Water, alpha: number, opacity = 1) => [
     new SolidPolygonLayer<WaterShape>({
@@ -112,7 +146,11 @@ export default function WaterMap({
       controls={controls}
       landPanels={landPanels}
       switches={switches}
+      focus={lastFocus}
+      sidePanel={sidePanel}
+      heightClassName={heightClassName}
       coastline={{ color: [...WATER[theme], 255], width: 1.5 }}
+      overlayLayers={({ isDark }) => (scene ? riverLayers(scene, isDark) : [])}
       hoverTarget={hover ? "clickable" : "none"}
       onHover={(info) => {
         const at = under(info)
@@ -130,13 +168,15 @@ export default function WaterMap({
         const at = under(info)
         if (at) onPick(at.water, at)
       }}
-      layers={({ viewState }) => {
+      layers={({ viewState, isDark }) => {
         if (!waters) return []
         // In steps, so that a layer is not made again at every frame of a zoom
         const zoom = Math.floor(viewState.zoom * 4) / 4
         return [
+          ...(scene ? sceneLayers(scene, stage, isDark) : []),
           new SolidPolygonLayer<WaterShape>({
             id: "waters",
+            visible: isPlace,
             data: waters.shapes,
             getPolygon: ({ polygon }) => polygon as never,
             getFillColor: [...WATER[theme], 45],
@@ -145,6 +185,7 @@ export default function WaterMap({
           }),
           new GeoJsonLayer({
             id: "plumes",
+            visible: isPlace,
             data: plumes.map(({ outline }) => ({
               type: "Feature" as const,
               properties: {},
@@ -158,9 +199,9 @@ export default function WaterMap({
             parameters: FLAT,
           }),
           ...(hover && hover.water !== picked
-            ? highlight("hover", hover.water, 70)
+            ? highlight("hover", hover.water, isPlace ? 70 : 0)
             : []),
-          ...(picked
+          ...(picked && isPlace
             ? highlight(
                 "picked",
                 picked,
@@ -170,6 +211,7 @@ export default function WaterMap({
             : []),
           new PathLayer<WaterBorder>({
             id: "water-borders",
+            visible: isPlace,
             data: waters.borders,
             getPath: ({ path }) => path,
             getColor: (border) => [
@@ -184,24 +226,27 @@ export default function WaterMap({
           }),
         ]
       }}
-      overlay={
-        hover && (
-          <span
-            aria-hidden
-            className="map-surface pointer-events-none absolute top-0 left-0 z-[5] rounded border px-1.5 py-0.5 text-center text-xs font-medium whitespace-nowrap"
-            style={{
-              transform: `translate(${hover.x}px, ${hover.y}px) translate(-50%, calc(-100% - 12px))`,
-            }}
-          >
-            {hover.water.name}
-            {hover.plume && (
-              <span className="block font-normal">
-                Fresh patch, probably from the {hover.plume.river}
-              </span>
-            )}
-          </span>
-        )
-      }
+      overlay={({ viewport }) => (
+        <>
+          {scene && area && <Spotlight circle={area} viewport={viewport} />}
+          {hover && (
+            <span
+              aria-hidden
+              className="map-surface pointer-events-none absolute top-0 left-0 z-[5] rounded border px-1.5 py-0.5 text-center text-xs font-medium whitespace-nowrap"
+              style={{
+                transform: `translate(${hover.x}px, ${hover.y}px) translate(-50%, calc(-100% - 12px))`,
+              }}
+            >
+              {hover.water.name}
+              {hover.plume && (
+                <span className="block font-normal">
+                  Fresh patch, probably from the {hover.plume.river}
+                </span>
+              )}
+            </span>
+          )}
+        </>
+      )}
     />
   )
 }

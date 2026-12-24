@@ -79,6 +79,20 @@ def _nearest_river():
     return nearest, distance
 
 
+def rivers_near(inside, most=6) -> list[dict]:
+    """The rivers whose mouths are nearest by water to a part of the sea (True
+    for each of its cells in grid()), the nearest first. Only rivers that are
+    the nearest one to some of it: not the one beyond the next bay."""
+    nearest, distance = _nearest_river()
+    found = []
+    for i, (name, lat, lon) in enumerate(RIVERS):
+        cells = inside & (nearest == i)
+        if cells.any():
+            found.append({"river": name, "km_by_water": round(float(distance[cells].min())),
+                          "lat": lat, "lon": lon})
+    return sorted(found, key=lambda river: river["km_by_water"])[:most]
+
+
 def find_plumes(salt) -> list[dict]:
     """The plumes in a surface salinity field, the largest first. `cells` are
     places in grid()."""

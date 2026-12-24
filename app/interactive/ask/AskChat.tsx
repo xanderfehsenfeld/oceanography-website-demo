@@ -18,18 +18,20 @@ import {
 import useSWR from "swr"
 
 import { Button } from "@/components/ui/button"
-import TypedText from "@/app/interactive/drifters/_pathways/TypedText"
 
+import AnswerText from "./AnswerText"
 import {
   describeTool,
   fetchAskEnabled,
-  sendQuestion,
+  streamAnswer,
   type AskMessage,
   type AskTool,
 } from "./askApi"
 import QuestionInput from "./QuestionInput"
+import type { Scene } from "./scenes"
 
 const EXAMPLES = [
+  "What is interesting in the water right now?",
   "Which river plumes are out there now?",
   "Where is the water most acidic?",
   "Which waters have the longest drifter tracks?",
@@ -42,11 +44,14 @@ const examplesFor = (water: string | null) =>
   water
     ? [
         `What is ${water} like right now?`,
+        `Where does the water in ${water} go today?`,
         `Is there a river plume in ${water}?`,
         ...EXAMPLES,
       ]
     : EXAMPLES
 
+/** Of the suggestions, the first ones that are about the water picked */
+const ABOUT_WATER = 3
 /** As many as fit in one row; the others still complete what is typed */
 const SHOWN = 4
 
@@ -69,22 +74,35 @@ export const toConversation = (
 /** The conversation's state, for the dock and the card on the map */
 export function AskProvider({
   context,
+  onQuestion,
+  onScene,
   children,
 }: {
   /** What is picked on the page: the assistant is told */
   context: string
+  onQuestion?: (text: string) => void
+  /** The first thing an answer has to show on the map */
+  onScene?: (scene: Scene) => void
   children: ReactNode
 }) {
   const adapter: ChatModelAdapter = {
-    async run({ messages, abortSignal }) {
-      const { text, tools } = await sendQuestion(
-        toConversation(messages),
+    async *run({ messages, abortSignal }) {
+      const conversation = toConversation(messages)
+      onQuestion?.(conversation.at(-1)?.text ?? "")
+      let lead: string | null = null
+      for await (const { text, tools, scenes } of streamAnswer(
+        conversation,
         context,
         abortSignal
-      )
-      return {
-        content: [{ type: "text", text }],
-        metadata: { custom: { tools } },
+      )) {
+        if (scenes.length && scenes[0].key !== lead) {
+          lead = scenes[0].key
+          onScene?.(scenes[0])
+        }
+        yield {
+          content: [{ type: "text", text }],
+          metadata: { custom: { tools, scenes } },
+        }
       }
     },
   }
@@ -106,6 +124,7 @@ export function AskDock({
 }) {
   const { data: enabled, isLoading } = useSWR("ask-enabled", fetchAskEnabled)
   const suggestions = examplesFor(water)
+  const hasConversation = useHasConversation()
   if (!enabled)
     return (
       <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -116,7 +135,13 @@ export function AskDock({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex [scrollbar-width:none] gap-1.5 overflow-x-auto">
-        {suggestions.slice(0, SHOWN).map((prompt) => (
+        {/* Under an answer only those about the water picked */}
+        {(hasConversation
+          ? water
+            ? suggestions.slice(0, ABOUT_WATER)
+            : []
+          : suggestions.slice(0, SHOWN)
+        ).map((prompt) => (
           <ThreadPrimitive.Suggestion key={prompt} prompt={prompt} send asChild>
             <button
               type="button"
@@ -155,28 +180,33 @@ export function AskDock({
 export const useHasConversation = () =>
   useAuiState(({ thread }) => thread.messages.length > 0)
 
-/** The questions and answers, in a card on the map */
-export function AskAnswers() {
+/**
+ * The questions and answers in full size, with the box to go on asking
+ * (`children`): beside the map's subject, or under the map on a phone.
+ */
+export function AskAnswers({ children }: { children?: ReactNode }) {
   const aui = useAui()
   const list = useRef<HTMLDivElement>(null)
   // The newest question at the top, so that a long answer is read from its
-  // beginning: when it is asked, and again when there is an answer under it
-  const newest = useAuiState(
-    ({ thread }) => `${thread.messages.length} ${thread.isRunning}`
-  )
+  // beginning: when it is asked. As it is written the text stays where it is
+  const asked = useAuiState(({ thread }) => thread.messages.length)
   useEffect(() => {
     const questions =
       list.current?.querySelectorAll<HTMLElement>("[data-question]")
     if (questions?.length)
       list.current!.scrollTop = questions[questions.length - 1].offsetTop
-  }, [newest])
+  }, [asked])
   return (
-    <ThreadPrimitive.Root className="text-xs leading-snug max-md:text-sm">
-      <div className="mb-1 flex justify-between">
-        <p className="font-semibold">Answers</p>
+    <ThreadPrimitive.Root
+      data-testid="answers"
+      className="map-surface not-prose flex h-full animate-in flex-col border-l text-base duration-500 fade-in slide-in-from-right-8 motion-reduce:animate-none max-md:border-l-0"
+      onPointerMove={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center justify-between border-b px-5 py-2">
+        <h2 className="text-lg font-semibold">Answers</h2>
         <button
           type="button"
-          className="cursor-pointer underline underline-offset-2"
+          className="cursor-pointer text-sm underline underline-offset-2"
           onClick={() => aui.thread().reset()}
         >
           Clear
@@ -184,12 +214,15 @@ export function AskAnswers() {
       </div>
       <div
         ref={list}
-        className="relative flex flex-col gap-2 overflow-y-auto md:max-h-[min(20rem,38vh)]"
+        className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 py-4"
       >
         <ThreadPrimitive.Messages
           components={{ UserMessage, AssistantMessage }}
         />
+        {/* Room to bring the newest question to the top */}
+        <div aria-hidden className="min-h-[40%] shrink-0" />
       </div>
+      {children && <div className="border-t px-4 py-3">{children}</div>}
     </ThreadPrimitive.Root>
   )
 }
@@ -198,36 +231,41 @@ function UserMessage() {
   return (
     <MessagePrimitive.Root
       data-question
-      className="font-medium whitespace-pre-wrap not-first:border-t not-first:pt-2"
+      className="text-lg leading-snug font-semibold whitespace-pre-wrap not-first:mt-3 not-first:border-t not-first:pt-4"
     >
       <MessagePrimitive.Parts />
     </MessagePrimitive.Root>
   )
 }
 
-/** Typed out word by word, as the drifter pages' summaries are */
-const TypedAnswer = ({ text }: { text: string }) => <TypedText text={text} />
+const NO_SCENES: Scene[] = []
 
 function AssistantMessage() {
   const tools = useAuiState(
     ({ message }) => message.metadata.custom.tools as AskTool[] | undefined
   )
+  const scenes = useAuiState(
+    ({ message }) => message.metadata.custom.scenes as Scene[] | undefined
+  )
+  const text = useAuiState(({ message }) =>
+    message.content
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("")
+  )
   const isRunning = useAuiState(
     ({ message }) => message.status?.type === "running"
   )
+  const latest = tools?.at(-1)
   return (
-    <MessagePrimitive.Root aria-live="polite">
-      {isRunning ? (
+    <MessagePrimitive.Root aria-live="polite" aria-busy={isRunning}>
+      {text && <AnswerText text={text} scenes={scenes ?? NO_SCENES} />}
+      {isRunning && !text && (
         <p className="animate-pulse text-muted-foreground motion-reduce:animate-none">
-          Looking at the data…
+          {latest ? `Looking up: ${describeTool(latest)}…` : "Thinking…"}
         </p>
-      ) : (
-        <div className="whitespace-pre-wrap">
-          <MessagePrimitive.Parts components={{ Text: TypedAnswer }} />
-        </div>
       )}
       <MessagePrimitive.Error>
-        <ErrorPrimitive.Root className="flex items-center gap-3 text-destructive">
+        <ErrorPrimitive.Root className="mt-2 flex items-center gap-3 text-destructive">
           <ErrorPrimitive.Message />
           <ActionBarPrimitive.Reload asChild>
             <Button variant="outline" size="sm">
@@ -236,8 +274,8 @@ function AssistantMessage() {
           </ActionBarPrimitive.Reload>
         </ErrorPrimitive.Root>
       </MessagePrimitive.Error>
-      {!!tools?.length && (
-        <details className="mt-1 text-muted-foreground">
+      {!isRunning && !!tools?.length && (
+        <details className="mt-3 text-sm text-muted-foreground">
           <summary className="cursor-pointer">Data used</summary>
           <ul className="mt-1 list-disc pl-5">
             {tools.map((tool, i) => (
