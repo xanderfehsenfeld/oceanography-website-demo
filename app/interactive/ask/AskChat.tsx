@@ -41,6 +41,8 @@ const EXAMPLES = [
   "What is the fastest water in Admiralty Inlet, and when?",
   "Which rivers feed Budd Inlet?",
   "Which year had the warmest surface water in Puget Sound?",
+  "When were the longest marine heatwaves on the Washington shelf?",
+  "Is Hood Canal getting warmer over the years?",
 ]
 /** Suggestions: first about the water picked, the rest general */
 const examplesFor = (water: string | null) =>

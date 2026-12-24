@@ -112,6 +112,10 @@ here; the page only draws and asks:
 - `ask/fields.py` averages the pipeline's files in the bucket (the forecast and
   the 2013-2024 hindcast) over any named water. The first question about a
   dataset downloads it (up to about 30 MB) and keeps only the averages.
+- `ask/series.py` has the maths for trends, spells far from usual (marine heatwaves)
+  and links between two daily series of the hindcast, each with a test of
+  whether it could be chance. The tools are `long_term_trend`, `find_events`
+  and `what_goes_together`.
 - `ask/plumes.py` finds river plumes in the forecast's surface salinity, for the
   assistant and, at `/api/ask/plumes`, for the map: water at least 2 psu fresher
   than its surroundings, joined to a river's mouth (`ask/rivers.py`, placed by

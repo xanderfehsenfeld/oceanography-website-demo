@@ -103,6 +103,43 @@ class FieldTests(SimpleTestCase):
         self.assertIn("fresher than 80% of days",
                       result["forecast_each_day_against_the_record"][0])
 
+    def test_trends_events_and_links(self):
+        first = date(2013, 1, 1)
+        days = np.arange(4383)
+        # A slow change, a hot fortnight, and salt that follows 5 days later
+        temp = 10 + days / 3652.5 + np.random.default_rng(1).normal(size=days.size) / 5
+        temp[1000:1014] += 6
+        series = {"temp": temp, "salt": np.roll(temp, 5)}
+        with patch("world.ask.fields.daily", side_effect=lambda v, _: (first, series[v])), \
+                patch("world.ask.fields.daily_share", return_value=0.5):
+            trend = tools.run("long_term_trend", {"water": "Elliott Bay", "variable": "temp"})
+            events = tools.run("find_events", {
+                "water": "Elliott Bay", "variable": "temp", "year": 2015.0})
+            link = tools.run("what_goes_together", {
+                "water": "Elliott Bay", "variable": "temp", "other_variable": "salt"})
+            for name, wrong in (
+                ("long_term_trend", {"variable": "PH"}),
+                ("find_events", {"variable": "temp", "year": 1999}),
+                ("what_goes_together", {"variable": "temp", "other_variable": "temp"}),
+            ):
+                self.assertIn("error", tools.run(name, {"water": "Elliott Bay", **wrong}))
+        self.assertRegex(trend["change_per_decade"], r"^\+(0\.9|1\.0)\d, 95% range \+0\.\d+ to \+1\.\d+$")
+        self.assertIn("warmer", trend["verdict"])
+        self.assertIn("50%", trend["note"])
+        self.assertIn("warmed", trend["measured_over_a_century"])
+        self.assertEqual((events["longest_first"][0]["from"], events["longest_first"][0]["days"]),
+                         ("2015-09-28", 14))
+        self.assertIn("2015: 14 days", events["event_days_a_year_most_first"])
+        self.assertEqual(link["best_timing"],
+                         "temp in Elliott Bay changes 5 days before salt in Elliott Bay")
+
+    def test_everywhere_has_an_average_of_its_own(self):
+        with patch("world.ask.ocean.daily_series",
+                   return_value=(date(2013, 1, 1), {"all": [1.0, 3.0]})):
+            result = tools.run("ocean_history", {
+                "variable": "temp", "water": "everywhere", "group_by": "year"})
+        self.assertEqual(result["surface_averages"][0]["mean"], 2)
+
     def test_ranks_waters(self):
         self.salt(1, self.plume())
         result = tools.run("rank_waters_now", {"variable": "salt", "within": "Puget Sound"})

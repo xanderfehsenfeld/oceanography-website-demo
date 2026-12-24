@@ -24,7 +24,7 @@ from django.utils import timezone
 
 from world.models import DriftForecast
 
-from . import digest, fields, ocean, samples
+from . import digest, fields, ocean, samples, series
 from .places import find, km_between
 from .plumes import COMPASS, plumes_now, rivers_near
 from .regions import DATA, UNNAMED, region_at, regions, water_name
@@ -551,20 +551,15 @@ def ocean_history(variable, water, group_by, start_date="2013-01-01",
     _one_of(variable, "variable", UNITS)
     _one_of(group_by, "group_by", ["day", "month", "year", "calendar_month"])
     start, end = _day(start_date, "start_date"), _day(end_date, "end_date")
-    if water in REGIONS:
-        name = water
-        first, series = ocean.daily_series(variable)
-        values = series[water]
-    else:
-        name, chosen, _ = _cells(water)
-        first, values = fields.daily(variable, chosen)
+    name, first, values, part = _daily(variable, water)
     rows = ocean.grouped(first, values, start, end, group_by)
     if not rows:
         raise ToolError("no data for those dates: the record is 2013-01-01 to 2024-12-31")
     if len(rows) > MAX_ROWS:
         raise ToolError(f"that is {len(rows)} rows, at most {MAX_ROWS}: "
                         "group by a longer period or narrow the dates")
-    return {"water": name, "units": UNITS[variable], "surface_averages": rows}
+    return {"water": name, "units": UNITS[variable], "surface_averages": rows,
+            **({"note": part} if part else {})}
 
 
 LESS_AND_MORE = {
@@ -647,6 +642,180 @@ def how_usual(water, variable, below=None, above=None):
         _rank_in_words(variable, p) for p in ranked["percentile"]] if ranked else (
         "not known: the forecast's model differs from the record's in this, or it was not "
         "worked out. Tell what the record says, not whether the forecast is unusual")
+    return result
+
+
+# ------------------------------------------------- the hindcast, over the years
+
+RECORD_NOTE = "This is the model's record of 2013-2024, not measurements."
+MAX_EVENTS = 10
+
+
+def _daily(variable, water):
+    """A water's name, its daily surface means and their first day, and, when
+    they are of a part of it only, a note that says so"""
+    name, note = water, None
+    if water not in REGIONS:
+        name, chosen, _ = _cells(water)
+        if name != "Everywhere":
+            first, values = fields.daily(variable, chosen)
+            share = fields.daily_share(chosen)
+            if share < 0.9:
+                note = f"Of {name}, this is the {round(100 * share)}% with the most of it."
+            return name, first, np.asarray(values), note
+        # Too large to be read in pieces, but it has an average of its own
+        water = "all"
+    first, series_of = ocean.daily_series(variable)
+    return name, first, np.asarray(series_of[water]), note
+
+
+def _is_in_puget_sound(water):
+    _, is_in = _water(water)
+    return all("basin" in region for region in regions() if is_in(region))
+
+
+def _notes(*notes):
+    return " ".join(filter(None, notes))
+
+
+# Measured, from contents/docs/background/long_term_trends
+OVER_A_CENTURY = {
+    "temp": "Measurements show that Puget Sound's water has warmed by 0.5 to 1.0 °C over the last "
+            "century, most at the surface of Hood Canal",
+    "salt": "Measurements show little change in Puget Sound's salinity over the last century, but "
+            "the surface of Hood Canal appears to be fresher by about 1 psu",
+}
+
+
+def long_term_trend(water, variable, calendar_month=None):
+    _one_of(variable, "variable", [*UNITS, "bottom_oxygen"])
+    if calendar_month is not None:
+        calendar_month = int(_number(calendar_month, "calendar_month", 1, 12))
+    if variable == "bottom_oxygen":
+        name, chosen, _ = _cells(water)
+        units, part = "mg/L", None
+        months = _months({"start": {"year": 2014, "month": 1}},
+                         fields.map_means("hypoxia", chosen)[:, 0].tolist())
+    else:
+        name, first, values, part = _daily(variable, water)
+        units = UNITS[variable]
+        months = series.monthly(first, values)
+    found = series.trend(months, calendar_month)
+    if not found:
+        raise ToolError(f"the hindcast has too little {variable} in {name} for a trend")
+    less, more = LESS_AND_MORE["oxygen" if variable == "bottom_oxygen" else variable]
+    word = more if found.slope > 0 else less
+    # Early and late values make plain how large the change is
+    chosen_months = [(y, v) for y, m, v in months
+                     if y in found.years and calendar_month in (None, m) and math.isfinite(v)]
+
+    def mean_of(years):
+        return round(float(np.mean([v for y, v in chosen_months if y in years])), 2)
+
+    return {
+        "water": name, "units": units, "years": f"{found.years[0]}-{found.years[-1]}",
+        "months": "all" if calendar_month is None else f"{date(2000, calendar_month, 1):%B} only",
+        "verdict": f"a clear trend: it gets {word}" if found.is_clear else
+                   "no clear trend: the change could be chance",
+        # In one piece, so that the change is not told without its range
+        "change_per_decade": f"{10 * found.slope:+.2f}, 95% range {10 * found.low:+.2f} to "
+                             f"{10 * found.high:+.2f}",
+        "mean_of_first_4_years": mean_of(found.years[:4]),
+        "mean_of_last_4_years": mean_of(found.years[-4:]),
+        **({"measured_over_a_century": OVER_A_CENTURY[variable] + " (this site's page on "
+            "observed long-term trends)."}
+           if variable in OVER_A_CENTURY and _is_in_puget_sound(water) else {}),
+        "note": _notes(
+            f"This is the model's record of {found.years[0]}-{found.years[-1]}, not "
+            "measurements.", "It is too short to tell climate change from natural swings of several "
+            "years, such as the heatwave of 2014-2016.", part),
+    }
+
+
+def find_events(water, variable, kind="high", limit=None, year=None):
+    _one_of(variable, "variable", UNITS)
+    _one_of(kind, "kind", ["high", "low"])
+    if limit is not None:
+        limit = _number(limit, "limit", -1000, 1000)
+    if year is not None:
+        year = int(_number(year, "year", 2013, 2024))
+    name, first, values, part = _daily(variable, water)
+    if not np.isfinite(values).any():
+        raise ToolError(f"the hindcast has no {variable} in {name}")
+    found = series.events(first, values, kind == "high", limit)
+    days: dict[int, int] = {}
+    for event in found:
+        for i in range(event.days):
+            y = (event.start + timedelta(days=i)).year
+            days[y] = days.get(y, 0) + 1
+    last = first + timedelta(days=len(values) - 1)
+    chosen = [e for e in found if year is None or e.start.year <= year <= e.end.year]
+    longest = sorted(chosen, key=lambda e: -e.days)[:MAX_EVENTS]
+    less, more = LESS_AND_MORE[variable]
+    beyond = (f"{'above' if kind == 'high' else 'below'} {limit:g}" if limit is not None else
+              f"{more if kind == 'high' else less} than 9 in 10 days around the same date")
+    return {
+        "water": name, "units": UNITS[variable],
+        "an_event_is": f"5 days in a row or more, {beyond}",
+        "events_found": len(chosen), **({"year": year} if year else {}),
+        "longest_first": [{
+            "from": e.start.isoformat(), "to": e.end.isoformat(), "days": e.days,
+            "peak": round(e.peak, 2), "peak_on": e.peak_day.isoformat(),
+            "peak_from_usual_for_the_date": round(e.peak_difference, 2),
+            "mean_from_usual": round(e.mean_difference, 2),
+        } for e in longest],
+        # Ranked: from a list by year, it misjudges the years after the first few
+        "event_days_a_year_most_first": [
+            f"{y}: {n} days" for y, n in sorted(days.items(), key=lambda row: -row[1])],
+        "years_without_events": [y for y in range(first.year, last.year + 1) if y not in days],
+        "note": _notes(
+            RECORD_NOTE,
+            "For temperature, high events are marine heatwaves by the usual definition, but "
+            "for the record behind it: 12 years, not 30." if variable == "temp" and
+            kind == "high" and limit is None else None, part),
+    }
+
+
+def what_goes_together(water, variable, other_variable, other_water=None, max_lag_days=30):
+    _one_of(variable, "variable", UNITS)
+    _one_of(other_variable, "other_variable", UNITS)
+    longest = int(_number(max_lag_days, "max_lag_days", 0, 90))
+    name, first, values, part = _daily(variable, water)
+    other_name, _, others, other_part = (
+        _daily(other_variable, other_water) if other_water else
+        _daily(other_variable, water))
+    if (name, variable) == (other_name, other_variable):
+        raise ToolError("that is the same thing twice: give another variable or other_water")
+    for series_name, given in ((name, values), (other_name, others)):
+        if not np.isfinite(given).any():
+            raise ToolError(f"the hindcast has no such data in {series_name}")
+    found = series.link(first, values, others, longest)
+    one, other = f"{variable} in {name}", f"{other_variable} in {other_name}"
+
+    def timing(lag):
+        return "on the same day" if not lag else (
+            f"{one} changes {lag} day{'s' * (lag > 1)} before {other}" if lag > 0 else
+            f"{other} changes {-lag} day{'s' * (lag < -1)} before {one}")
+
+    strength = "weak" if abs(found.r) < 0.3 else "moderate" if abs(found.r) < 0.6 else "strong"
+    result = {
+        "compared": [one, other],
+        "verdict": f"a {strength} link: when {one} is higher than usual, {other} tends to be "
+                   f"{'higher' if found.r > 0 else 'lower'}" if found.stands_out else
+                   "no link that stands out from chance",
+        "correlation": round(found.r, 2),
+        "correlation_that_chance_gives": round(max(found.by_chance), 2),
+    }
+    if found.stands_out:
+        result["best_timing"] = timing(found.lag)
+        result["timings_about_as_good"] = [timing(lag) for lag in found.lags]
+        if longest and longest in map(abs, found.lags):
+            result["timing_is_uncertain"] = "it is at the end of the lags that were tried"
+    result["correlation_on_the_same_day"] = round(found.r_same_day, 2)
+    result["note"] = _notes(
+        RECORD_NOTE, "Compared are differences from what is usual for the date, so that the "
+        "seasons, which nearly everything follows, do not count. Going together does not show "
+        "that one causes the other.", part, other_part and other_part != part and other_part)
     return result
 
 
@@ -1205,6 +1374,8 @@ def list_data():
                                "northern Vancouver Island, at " + ", ".join(LEVELS) + " (m)",
         "how_usual": "any water's surface, or oxygen at the bottom, in this season of 2013-2024",
         "ocean_history": "daily surface averages of any water, 2013-01-01 to 2024-12-31",
+        "long_term_trend, find_events, what_goes_together": "worked out from the same daily "
+                                                             "averages, 2013 to 2024",
         "monthly_history": "2014 to 2024: " + ", ".join(MONTHLY),
         "low_oxygen_area": "monthly, 2014 to 2024",
         "bloom_start": "every spring, 2013 to 2024",
@@ -1363,6 +1534,40 @@ _TOOLS = [
            "start_date": {"type": "STRING", "description": "YYYY-MM-DD"},
            "end_date": {"type": "STRING", "description": "YYYY-MM-DD"}},
           ["variable", "water", "group_by"]),
+    _tool(long_term_trend,
+          "Whether a water is getting warmer, colder, fresher, lower in oxygen and so on over "
+          "2013-2024: the change per decade, its uncertainty and whether it is clear. For any "
+          "question about a trend or a change over the years.",
+          {"water": _WATER["water"],
+           "variable": {"type": "STRING", "enum": [*UNITS, "bottom_oxygen"], "description":
+                        "at the surface, but for bottom_oxygen"},
+           "calendar_month": {"type": "INTEGER", "description":
+                              "1 to 12, for one month of each year. Leave out for all"}},
+          ["water", "variable"]),
+    _tool(find_events,
+          "Finds spells of 5 days or more in 2013-2024 when a water's surface was far from usual "
+          "for the date, such as marine heatwaves (temp, high) and cold spells: the longest, "
+          "with dates and peaks, and the days of them in each year.",
+          {"water": _WATER["water"],
+           "variable": {"type": "STRING", "enum": list(UNITS)},
+           "kind": {"type": "STRING", "enum": ["high", "low"], "description": "default high"},
+           "limit": {"type": "NUMBER", "description":
+                     "a fixed value to be above (high) or below (low), in place of what is usual"},
+           "year": {"type": "INTEGER", "description": "2013 to 2024. Leave out for all"}},
+          ["water", "variable"]),
+    _tool(what_goes_together,
+          "Whether two variables, or two waters, move together from day to day in 2013-2024 "
+          "apart from the seasons, how strongly, and which comes first by how many days. For "
+          "questions such as: does plankton rise after nitrate falls? Does Admiralty Inlet warm "
+          "before Hood Canal?",
+          {"water": _WATER["water"],
+           "variable": {"type": "STRING", "enum": list(UNITS)},
+           "other_variable": {"type": "STRING", "enum": list(UNITS), "description":
+                              "may be the same one, with other_water"},
+           "other_water": {"type": "STRING", "description":
+                           "the water of other_variable; default the same water"},
+           "max_lag_days": {"type": "INTEGER", "description": "0 to 90, default 30"}},
+          ["water", "variable", "other_variable"]),
     _tool(monthly_history,
           "Monthly record of any water, 2014-2024: how much warmer or colder than normal its "
           "surface was (marine heatwaves), the oxygen at its sea floor, or its mean current.",
@@ -1412,6 +1617,7 @@ _FUNCTIONS = {declaration["name"]: function for function, declaration in _TOOLS}
 _SIDE_BY_SIDE = {f.__name__ for f in (
     notable_now, find_place, tide_forecast, real_samples, samples_against_model,
     forecast_conditions, rank_waters_now, river_plumes, how_usual, ocean_history,
+    long_term_trend, find_events, what_goes_together,
     monthly_history, normal_temperature, bloom_start, depth_profile, model_accuracy,
     low_oxygen_area, sea_floor)}
 
