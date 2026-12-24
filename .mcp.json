@@ -8,6 +8,15 @@
         "next-devtools-mcp@latest"
       ],
       "env": {}
+    },
+    "codegraph": {
+      "type": "stdio",
+      "command": "codegraph",
+      "args": [
+        "serve",
+        "--mcp"
+      ],
+      "alwaysLoad": true
     }
   }
 }
