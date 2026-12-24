@@ -34,6 +34,9 @@ import {
 
 const WaterMap = dynamic(() => import("./WaterMap"), { ssr: false })
 
+/** One list, always the same */
+const NO_PLUMES: Plume[] = []
+
 interface Pick {
   water: Water
   lng: number
@@ -194,7 +197,7 @@ function AskMap({
         <>
           <WaterMap
             waters={waters.data ?? null}
-            plumes={(showPlumes && plumes) || []}
+            plumes={(showPlumes && plumes) || NO_PLUMES}
             picked={water}
             pointed={pointed}
             onPick={(picked, at) => {

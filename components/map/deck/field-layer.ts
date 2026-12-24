@@ -295,11 +295,13 @@ float shownAt(vec2 uv) {
 }
 
 void main(void) {
+  // First, as it is cheap and the colour is not
+  float shown = shownAt(vTexCoord);
   vec4 color;
-  if (!fieldColor(vTexCoord, color)) {
+  if (shown <= 0.0 || !fieldColor(vTexCoord, color)) {
     discard;
   }
-  color.a *= shownAt(vTexCoord);
+  color.a *= shown;
   fragColor = vec4(color.rgb, color.a * layer.opacity);
 
   geometry.uv = vTexCoord;

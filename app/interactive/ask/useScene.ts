@@ -18,6 +18,7 @@ import {
   type ForecastManifest,
 } from "@/lib/ocean/forecast"
 import type { OceanGrid } from "@/lib/ocean/grid"
+import { hold } from "@/lib/ocean/held"
 import { regionAt } from "@/lib/places/regions"
 import {
   loadDrifters,
@@ -332,10 +333,12 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
         ? {
             grid: grid.data as OceanGrid,
             scale: colours,
-            values: decodeFrame(pair.now, encoding),
-            valuesNext: decodeFrame(pair.next, encoding),
+            // Held: the arrays are large, and React's dev build looks through
+            // whatever a component is given (held.ts)
+            values: hold(decodeFrame(pair.now, encoding)),
+            valuesNext: hold(decodeFrame(pair.next, encoding)),
             blend: pair.blend,
-            within,
+            within: hold(within),
           }
         : null,
     colours,

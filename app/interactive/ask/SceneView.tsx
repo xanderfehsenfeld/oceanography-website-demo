@@ -83,6 +83,9 @@ export function sceneLayers(
       fieldLayer({
         id: "scene-field",
         ...stage.map,
+        values: stage.map.values.array,
+        valuesNext: stage.map.valuesNext.array,
+        within: stage.map.within?.array,
         contour: hasEdge(scene, stage) ? { threshold: scene.edge! } : null,
         opacity: 0.94,
         parameters: SEA_LEVEL_OVERLAY,

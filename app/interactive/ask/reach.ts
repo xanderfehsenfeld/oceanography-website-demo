@@ -55,6 +55,8 @@ export function weightsRound(
   // Waters too small for the grid: what is round them
   if (!queue.length) queue = near
   for (const at of queue) km[at] = 0
+  // Only these are looked at again: the grid has a million cells
+  const reached = [...queue]
 
   while (queue.length) {
     const next: number[] = []
@@ -73,6 +75,7 @@ export function weightsRound(
               (lat[y] - lat[r]) * KM_PER_DEGREE
             )
           if (far < reach && far < km[to]) {
+            if (km[to] === Infinity) reached.push(to)
             km[to] = far
             next.push(to)
           }
@@ -82,10 +85,9 @@ export function weightsRound(
   }
 
   // All of it for the first half of the way, then fading out
-  const weights = km.map((far) =>
-    Math.max(0, Math.min(1, 2 - (2 * far) / reach))
-  )
-  let edge = [...weights.keys()].filter((at) => weights[at] > 0)
+  const weights = new Float32Array(rows * cols)
+  let edge = reached
+  for (const at of reached) weights[at] = Math.min(1, 2 - (2 * km[at]) / reach)
   for (let step = 0; step < SHORE_CELLS; step++) {
     const grown = new Map<number, number>()
     for (const at of edge) {

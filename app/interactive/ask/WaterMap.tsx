@@ -137,6 +137,17 @@ export default function WaterMap({
   // still be pointed at and picked
   const isPlace = !scene || scene.layer === "place"
 
+  // The same list at every frame, or its shapes are worked out again at each
+  const patches = useMemo(
+    () =>
+      plumes.map(({ outline }) => ({
+        type: "Feature" as const,
+        properties: {},
+        geometry: outline,
+      })),
+    [plumes]
+  )
+
   // Pointed at on the map, or by its name in an answer. The same lists while
   // it is the same: the map is drawn again at every frame of a scene
   const hoveredId = hover?.water.id
@@ -262,11 +273,7 @@ export default function WaterMap({
           new GeoJsonLayer({
             id: "plumes",
             visible: isPlace,
-            data: plumes.map(({ outline }) => ({
-              type: "Feature" as const,
-              properties: {},
-              geometry: outline,
-            })),
+            data: patches,
             getFillColor: [...PLUME[theme], 70],
             getLineColor: [...PLUME[theme], 230],
             getLineWidth: 1.5,
