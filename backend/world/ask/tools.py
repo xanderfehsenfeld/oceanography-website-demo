@@ -825,6 +825,39 @@ def _months(manifest, values):
             for i, v in enumerate(values)]
 
 
+def _feet(metres):
+    """In words, with no more digits than are known"""
+    def rough(value):
+        return f"{float(f'{value:.2g}'):,.0f}"
+    return f"about {rough(metres)} m ({rough(metres / 0.3048)} ft)"
+
+
+def _depth_of(inside):
+    lat, lon, metres = fields.deepest(inside)
+    depth = fields.depths()
+    here = inside & np.isfinite(depth)
+    area = fields.grid()["area"][here]
+    return {"deepest": _feet(metres),
+            "deepest_point": {"in": water_name(lat, lon), "lat": lat, "lon": lon},
+            "mean_depth": _feet(float(np.average(depth[here], weights=area))),
+            "percent_shallower_than_20_m": round(100 * float(
+                area[depth[here] < 20].sum() / area.sum()))}
+
+
+def sea_floor(water="everywhere"):
+    name, values, inside = _cells(water)
+    result = {"water": name, **_depth_of(inside)}
+    if len(values) > 1:
+        g, depth = fields.grid(), np.nan_to_num(fields.depths())
+        most = np.zeros(len(regions()) + 1)
+        np.maximum.at(most, g["water"][inside], depth[inside])
+        result["deepest_waters"] = [
+            f"{regions()[i - 1]['name']}: {_feet(most[i])}" for i in np.argsort(-most)[:8] if most[i]]
+    return {**result, "mark": f"(show: depth; {name})",
+            "note": "The model's sea floor, in cells of 500 m or more: narrow holes are deeper in "
+                    "reality. What the model covers ends off the shelf."}
+
+
 def low_oxygen_area(region, threshold_mg_l=2, year=None):
     _one_of(region, "region", HYPOXIA_REGIONS)
     threshold = str(int(_number(threshold_mg_l, "threshold_mg_l", 2, 5)))
@@ -1277,6 +1310,8 @@ def water_report(water):
         "tide": {k: v for k, v in run("tide_forecast", {"water": name}).items()
                  if k != "already_passed"},
         "wind": _wind(manifest, inside) or "none near",
+        "depth": {k: v for k, v in run("sea_floor", {"water": name}).items()
+                  if k not in ("water", "note")},
         "rivers_near": [{k: river[k] for k in ("river", "km_by_water")}
                         for river in rivers_near(inside)] or "none within reach",
         "drifters_next_24_hours": run("drift_from_now", {
@@ -1554,6 +1589,10 @@ _TOOLS = [
           "How far the model is from what was measured, by area.",
           {"variable": {"type": "STRING", "enum": list(CHECK_UNITS)},
            "depth": {"type": "STRING", "enum": list(CHECK_BANDS)}}, ["variable"]),
+    _tool(sea_floor,
+          "How deep a water is: its deepest point and where that is, its mean depth and, for a "
+          "larger one, its deepest parts. Without a water: everywhere in the model.",
+          {"water": _WATER["water"]}),
     _tool(low_oxygen_area, "How much of a region's sea floor is low in oxygen (hypoxic below 2 mg/L).",
           {"region": {"type": "STRING", "enum": HYPOXIA_REGIONS},
            "threshold_mg_l": {"type": "INTEGER", "description": "2, 3 or 5"},
@@ -1580,7 +1619,7 @@ _SIDE_BY_SIDE = {f.__name__ for f in (
     forecast_conditions, rank_waters_now, river_plumes, how_usual, ocean_history,
     long_term_trend, find_events, what_goes_together,
     monthly_history, normal_temperature, bloom_start, depth_profile, model_accuracy,
-    low_oxygen_area)}
+    low_oxygen_area, sea_floor)}
 
 
 def run_all(calls) -> list[dict]:

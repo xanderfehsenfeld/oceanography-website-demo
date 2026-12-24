@@ -145,6 +145,7 @@ const TOOL_LABELS: Record<string, string> = {
   long_term_trend: "Trend over the years, 2013-2024",
   find_events: "Spells far from usual, 2013-2024",
   what_goes_together: "What goes together, 2013-2024",
+  sea_floor: "Depth of the sea floor",
   low_oxygen_area: "Low-oxygen area, 2014-2024",
   monthly_history: "Monthly record, 2014-2024",
   normal_temperature: "Usual surface temperature",

@@ -49,7 +49,7 @@ const NO_PLUMES: Plume[] = []
 interface Pick {
   water: Water
   /** Where it was clicked. Not known for one picked by its name */
-  at?: { lng: number; lat: number }
+  at?: { lng: number; lat: number; depth: number | null }
 }
 
 /** Ask anything about the data; a water picked on the map is "here" */
@@ -79,7 +79,12 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
     return pick && (!named.length || named.includes(pick.water.id))
       ? `The reader picked ${pick.water.name} on the map${
           pick.at
-            ? `, at latitude ${pick.at.lat.toFixed(3)}, longitude ${pick.at.lng.toFixed(3)}`
+            ? `, at latitude ${pick.at.lat.toFixed(3)}, longitude ${pick.at.lng.toFixed(3)}${
+                // The map was about what is below the surface
+                pick.at.depth === null
+                  ? ""
+                  : `, on the sea floor, ${Math.round(pick.at.depth)} m deep`
+              }`
             : ""
         }.`
       : ""
@@ -157,7 +162,7 @@ function AskMap({
   scene: Scene | null
   onScene: (scene: Scene | null) => void
   water: Water | null
-  onPick: (water: Water, at: { lng: number; lat: number }) => void
+  onPick: (water: Water, at: NonNullable<Pick["at"]>) => void
   onClear: () => void
   children: ReactNode
 }) {

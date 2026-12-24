@@ -6,7 +6,7 @@ import numpy as np
 import responses
 from django.test import SimpleTestCase
 
-from world.ask import digest, fields, ocean, outlines, plumes, tools
+from world.ask import digest, fields, ocean, outlines, plumes, scenes, tools
 from world.ask.ocean import BASE, NO_DATA
 from world.ask.regions import model_cells, regions
 
@@ -57,7 +57,7 @@ class FieldTests(SimpleTestCase):
             "regions": {"full": {"series": {"salt": {"surface": {"hours": [0, 4, 8]}}}}}})
 
     def clear(self):
-        for cached in (fields.grid, fields._frame, fields._maps, fields.daily, ocean.read_json,
+        for cached in (fields.grid, fields.depths, fields._frame, fields._maps, fields.daily, ocean.read_json,
                        plumes._neighbours, plumes._nearest_river, plumes.plumes_at, outlines._outlines):
             cached.cache_clear()
 
@@ -145,6 +145,24 @@ class FieldTests(SimpleTestCase):
         result = tools.run("rank_waters_now", {"variable": "salt", "within": "Puget Sound"})
         self.assertEqual([row.split(":")[0] for row in result["highest"]],
                          ["Central Puget Sound", "Elliott Bay"])
+
+    def test_the_depth_of_a_water(self):
+        depth = np.full((SIZE, SIZE), 10)
+        depth[5, 3], depth[6, 20], depth[:2] = 100, 60, NO_DATA
+        self.get(f"{BASE}/hypoxia/manifest.json", json={"depth": {
+            "file": "depth.bin.gz", "encoding": {"min": 0, "max": 254, "scale": "linear"}}})
+        self.get(f"{BASE}/hypoxia/depth.bin.gz", body=zipped(depth))
+        found = tools.run("sea_floor", {"water": "Elliott Bay"})
+        self.assertEqual(found["deepest"], "about 60 m (200 ft)")
+        self.assertEqual(found["deepest_point"]["lat"], round(LAT[6], 4))
+        self.assertGreater(found["percent_shallower_than_20_m"], 98)
+        found = tools.run("sea_floor", {})
+        self.assertEqual(found["deepest"], "about 100 m (330 ft)")
+        self.assertEqual(found["deepest_waters"], ["Central Puget Sound: about 100 m (330 ft)",
+                                                   "Elliott Bay: about 60 m (200 ft)"])
+        scene = scenes.scene_of("bathymetry; Elliott Bay")
+        self.assertEqual((scene["layer"], scene["deepest"]),
+                         ("depth", [round(LAT[6], 4), round(LON[20], 4), 60]))
 
     def test_a_plume_is_the_fresh_patch_at_the_mouth_only(self):
         self.salt(1, self.plume())

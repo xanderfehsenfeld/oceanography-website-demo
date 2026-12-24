@@ -24,10 +24,11 @@ LEVELS = ["surface", "10", "30", "100", "bottom"]
 # What else can be shown: the sea level, drifters that are in a water or that
 # come into it, single drifters by their ids, fresh plumes, where samples
 # were taken, one sample beside the model, or only where it is
-OTHERS = ["tide", "drifters", "arriving", "drifter", "plumes", "samples", "sample",
+OTHERS = ["tide", "depth", "drifters", "arriving", "drifter", "plumes", "samples", "sample",
           "place"]
 # Other names for one, such as that of the forecast's own variable
-ALSO = {"zeta": "tide", "height": "tide", "water height": "tide", "sea level": "tide"}
+ALSO = {"zeta": "tide", "height": "tide", "water height": "tide", "sea level": "tide",
+        "bathymetry": "depth", "sea floor": "depth", "seafloor": "depth", "sea_floor": "depth"}
 MAX_WATERS = 4
 MAX_POINTS = 400
 # The fresh water's own subject: elsewhere the rivers' names would be clutter
@@ -42,6 +43,8 @@ MARK = re.compile(r"\[([^\[\]\n]{1,300})\]\(\s*(?:show:)?([^()\n;]*(?:;[^()\n]*)
 IS_LINK = re.compile(r"\s*(https?:|/|#)")
 # A mark round no words: "(show: tide; Elliott Bay)", also in brackets
 BARE = re.compile(r"\[?\s*\(\s*show:[^()\n]*\)\s*\]?")
+# One in the wrong brackets: "[temp@100; Elliott Bay]", "[show: sample@salt; 12]"
+SQUARE = re.compile(r"\[\s*(?:show:[^\[\]\n]*|\w+(?:@\w+)?\s*;[^\[\]\n]*)\]")
 # Where a mark can begin, though only its first letters may have come
 BEGINS = re.compile(r"\[|\(\s*(?:show:|(?:s|sh|sho|show)?$)")
 # The longest a mark can be: text is held back no longer for one
@@ -179,6 +182,12 @@ def scene_of(text) -> dict | None:
              "waters": [] if is_whole else [regions()[i - 1]["id"] for i in sorted(numbers)]}
     if layer in FIELDS:
         scene["level"] = level
+    if layer == "depth":
+        try:
+            deepest = fields.deepest(fields.cells_in(numbers))
+        except requests.RequestException:
+            return None
+        return scene | ({"deepest": [*deepest[:2], round(deepest[2])]} if deepest else {})
     if layer == "samples":
         checks = [find_water(name)[1] for name in names]
         points = [[cast.lat, cast.lon] for cast in samples.casts_in(
@@ -201,11 +210,31 @@ def scene_of(text) -> dict | None:
     return scene
 
 
+def level_asked(question) -> str:
+    """The level that a question is about, "100" for "at 90 metres deep", if
+    it is not the surface"""
+    if re.search(r"\b(bottom|sea ?floor|seabed)\b", question, re.IGNORECASE):
+        return "bottom"
+    found = re.search(r"\b(\d{1,3})[ -]?(?:m|met(?:er|re)s?)\b(?! (?:away|wide|long|high|tall))",
+                      question, re.IGNORECASE)
+    if not found or not int(found[1]):
+        return "surface"
+    return min(("10", "30", "100"), key=lambda level: abs(int(level) - int(found[1])))
+
+
+def at_level(asked, level) -> str:
+    """A mark that does not say at which depth is about the one asked about"""
+    layer, *rest = asked.split(";")
+    if level == "surface" or layer.strip().lower() not in [field.lower() for field in FIELDS]:
+        return asked
+    return ";".join([f"{layer.strip()}@{level}", *rest])
+
+
 class Marks:
     """Turns marks into scenes in a text that comes in pieces"""
 
-    def __init__(self, meant=None):
-        self.meant = meant or {}
+    def __init__(self, meant=None, level="surface"):
+        self.meant, self.level = meant or {}, level
         self.held = ""
         self.scenes: list[dict] = []
 
@@ -222,7 +251,10 @@ class Marks:
             ready, self.held = ready + self.held[:start], self.held[start:]
             if (mark := MARK.match(self.held)) and not IS_LINK.match(mark[2]):
                 phrase, asked = mark.groups()
-                scene = scene_of(";".join(which(part, self.meant) for part in asked.split(";")))
+                scene = scene_of(at_level(
+                    ";".join(which(part, self.meant) for part in asked.split(";")),
+                    # "[warmer than the surface]" is about both: say which with an @
+                    self.level))
                 if scene:
                     scene = {"id": len(self.scenes) + 1, **scene}
                     self.scenes.append(scene)
@@ -231,7 +263,7 @@ class Marks:
                 ready, self.held = ready + phrase, self.held[mark.end():]
             elif self._may_become_a_mark():
                 break
-            elif bare := BARE.match(self.held):
+            elif bare := BARE.match(self.held) or SQUARE.match(self.held):
                 self.held = self.held[bare.end():]
             elif self.held[0] == "(":
                 ready, self.held = ready + "(", self.held[1:]
@@ -249,6 +281,7 @@ class Marks:
 
     def finish(self) -> str:
         """What was held back, when nothing more comes"""
+        self.held = SQUARE.sub("", self.held)
         broken = re.match(r"\[([^\[\]\n]*)|\(\s*show:()", self.held)
         rest, self.held = ((broken[1] or "") if broken else self.held), ""
         return rest

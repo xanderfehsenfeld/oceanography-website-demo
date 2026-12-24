@@ -20,6 +20,7 @@ export interface Scene {
     | "PH"
     | "ARAG"
     | "tide"
+    | "depth"
     | "drifters"
     | "arriving"
     | "drifter"
@@ -35,6 +36,8 @@ export interface Scene {
   /** The hours to play, ISO times */
   from?: string
   to?: string
+  /** For the depth: where the sea is deepest there, and how deep, m */
+  deepest?: [lat: number, lng: number, metres: number]
   /** For plumes: whose it is, and the salinity along its edge */
   river?: string
   edge?: number

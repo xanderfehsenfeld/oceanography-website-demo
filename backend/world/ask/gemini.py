@@ -15,7 +15,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from . import tools
-from .scenes import FIELDS, OTHERS, Marks, scene_of
+from .scenes import FIELDS, OTHERS, Marks, level_asked, scene_of
 from .unmarked import Unmarked
 from .waters import meant_in, named_in, namesakes, which
 
@@ -100,6 +100,7 @@ What to say
 - For the height of the water over the region, how the tide moves up the coast and into
   the Sound, or where it is high now, call rank_waters_now with zeta (and tide_forecast for
   when it turns somewhere). Give heights in feet: 1 m is 3.28 ft.
+- For how deep a water is, or the deepest point, call sea_floor.
 - Name the rivers near the water (rivers_near) where fresh water, nutrients or
   mud matter, and say how the tide bears on the answer where it does: an ebb carries a
   plume and drifters out and a flood brings salt, deeper water in; a large swing
@@ -161,12 +162,15 @@ Show it on the map
 - What to show is one of: {layers}. tide is the height of the water, as a
   sea in 3D that rises and falls over the whole region, with the water you name in
   the middle and labelled:
-  for sentences about the tide or how high the water is; drifters are those in the
+  for sentences about the tide or how high the water is; depth is the sea floor itself, its
+  relief in 3D with the deepest point marked: for how deep it is, sills, basins and canyons; drifters are those in the
   water, arriving those that come into it; drifter is single ones, by the id
   that find_drifters gives instead of a water: (show: drifter; 12-345); plumes is salinity with the plume's edge;
   samples is where bottles were taken; sample is a single one beside the model, by its id
   from samples_against_model, with the variable: (show: sample@salt; 1234); place is only where it is. The first seven can
-  have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom).
+  have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom). Bottom values are
+  drawn on the sea floor and those of a depth as a level sheet above it. Always give the depth
+  when the sentence is about water below the surface.
 - There is no map of the water's speed or currents: for those mark drifters.
 - The water is a name that the tools know, or two or more with + between them.
 - Write the paragraph first, then put the brackets round words that are already in it.
@@ -240,6 +244,8 @@ def _generate(model, contents, seconds_left, mode) -> Iterator[dict]:
                 raise Busy("The assistant is very busy. Try again in a minute.", 503)
             if not response.ok:
                 logger.error("Gemini answered %s: %s", response.status_code, response.text[:500])
+                if response.status_code >= 500:
+                    raise Busy("The assistant is not working right now.")
                 raise AskError("The assistant is not working right now.")
             until = time.monotonic() + seconds_left + WRITING_SECONDS
             for line in response.iter_lines(chunk_size=None):
@@ -337,21 +343,22 @@ def answer(messages, context="") -> Iterator[dict]:
             for name, arguments, result in found]
     if EVERYTHING.search(question):
         contents[-1]["parts"].append({"text": LEAVE_NOTHING_OUT})
+    level = level_asked(question)
     about = waters or named_in(context, meant)
     *others, last = settings.GEMINI_MODELS
     for model in others:
         try:
-            yield from _converse(model, contents, meant, about, deadline, PATIENCE_SECONDS, is_ready)
+            yield from _converse(model, contents, meant, about, level, deadline, PATIENCE_SECONDS, is_ready)
             return
         except Busy as busy:
             logger.warning("%s: %s", model, busy)
             yield {"reset": True}
     try:
-        yield from _converse(last, contents, meant, about, deadline, DEADLINE_SECONDS, is_ready)
+        yield from _converse(last, contents, meant, about, level, deadline, DEADLINE_SECONDS, is_ready)
     except ThinkingAloud:
         logger.warning("%s: thinking aloud", last)
         yield {"reset": True}
-        yield from _converse(last, contents, meant, about, deadline, DEADLINE_SECONDS, is_ready)
+        yield from _converse(last, contents, meant, about, level, deadline, DEADLINE_SECONDS, is_ready)
 
 
 def _question_back(arguments) -> Iterator[dict]:
@@ -363,13 +370,13 @@ def _question_back(arguments) -> Iterator[dict]:
         yield {"choices": list(dict.fromkeys(choices))[:MAX_CHOICES]}
 
 
-def _converse(model, contents, meant, about, deadline, patience, is_ready) -> Iterator[dict]:
+def _converse(model, contents, meant, about, level, deadline, patience, is_ready) -> Iterator[dict]:
     # Its own copy: a model starts afresh, without another's thought signatures
     contents = list(contents)
     lead = None
     for round_number in range(MAX_ROUNDS):
-        marks = Marks(meant)
-        unmarked = Unmarked(marks.scenes, meant, about)
+        marks = Marks(meant, level)
+        unmarked = Unmarked(marks.scenes, meant, about, level)
         seconds_left = deadline - time.monotonic()
         if seconds_left <= 0:
             raise AskError("That took too long. Try a simpler question.", 504)

@@ -133,6 +133,14 @@ class ToolTests(SimpleTestCase):
         ):
             self.assertIn("error", tools.run(name, arguments), name)
 
+    def test_gemini_would_accept_the_declarations(self):
+        """It refuses every question if one of them is wrong"""
+        for tool in tools.DECLARATIONS:
+            for name, value in tool.get("parameters", {}).get("properties", {}).items():
+                with self.subTest(tool=tool["name"], argument=name):
+                    self.assertIsInstance(value.get("type"), str)
+                    self.assertLessEqual(set(value), {"type", "description", "enum", "items"})
+
     def test_names_waters_as_the_map_does(self):
         # The places of lib/places/__tests__/regions.test.ts
         self.assertEqual(water_name(47.75, -122.85), "Dabob Bay")
@@ -431,6 +439,21 @@ class SceneTests(SimpleTestCase):
             waters = () if "Hale" in text else ("Elliott Bay",)
             self.assertEqual(self.marked(text, waters), (text, []))
 
+    def test_a_mark_is_at_the_depth_asked_about(self, *_):
+        for question, level in (("Temperature 100 m deep?", "100"), ("at 25 meters", "30"),
+                                ("on the sea floor", "bottom"), ("How warm is it?", "surface"),
+                                ("within 100 m away", "surface")):
+            self.assertEqual(scenes.level_asked(question), level)
+        for mark, level in (("temp", "100"), ("temp@surface", "surface"), ("salt@30", "30")):
+            _, [scene] = scenes.Marks(level="100").feed(f"[x](show: {mark}; Elliott Bay)")
+            self.assertEqual(scene["level"], level)
+        _, [scene] = scenes.Marks(level="100").feed("[x](show: tide; Elliott Bay)")
+        self.assertEqual(scene["layer"], "tide")
+        found = [e["scene"]["level"] for text in ("It is 9 °C warm.", "The surface is 8 °C cold.")
+                 for e in (lambda u: [*u.feed(text), *u.finish()])(
+                     Unmarked([], {}, ["Elliott Bay"], "100")) if "scene" in e]
+        self.assertEqual(found, ["100", "surface"])
+
     def test_samples_are_points(self, *_):
         scene = scenes.scene_of("samples; Hood Canal")
         self.assertGreater(scene["casts"], 400)
@@ -449,6 +472,8 @@ class SceneTests(SimpleTestCase):
             ("a [b] c", "a [b] c"), ("[x](http://y.z)", "[x](http://y.z)"),
             ("the [plume](show: plumes; Elliott", "the plume"), ("an open [bracket", "an open bracket"),
             ("no words [ (show: sample@temp; 7060) ].", "no words ."), ("nor (show: tide; x) here", "nor  here"),
+            ("cooler [temp@100; Hood Canal]. Yes", "cooler . Yes"),
+            ("that day [show: sample@salt; 7065]", "that day "),
             ("[warm](how_usual; temp; Hood Canal) now", "warm now"),
             ("cut off (show: ti", "cut off "), ("a (see b) c (s", "a (see b) c (s"),
         ):

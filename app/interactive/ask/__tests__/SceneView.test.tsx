@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest"
 
 import type { Scene } from "../scenes"
-import { levelNow } from "../SceneView"
+import { levelNow, roughDepth } from "../SceneView"
 import type { useScene } from "../useScene"
 
 const START = "2026-01-01T00:00:00Z"
@@ -25,4 +25,9 @@ describe("levelNow", () => {
     expect(levelNow(scene, at(null))).toBeNull()
     expect(levelNow({ ...scene, tide: undefined }, at(1))).toBeNull()
   })
+})
+
+test("roughDepth has no more digits than are known", () => {
+  expect(roughDepth(3080)).toBe("about 3,100 m (10,000 ft)")
+  expect(roughDepth(266)).toBe("about 270 m (870 ft)")
 })
