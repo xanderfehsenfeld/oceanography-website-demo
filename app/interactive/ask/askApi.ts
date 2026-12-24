@@ -33,9 +33,15 @@ export interface AnswerSoFar {
   scenes: Scene[]
   /** When it is a question back: what the reader can answer */
   choices?: string[]
+  /** What it answers, in full, when only a few words were typed */
+  question?: string
+  /** Which of Gemini's models writes it */
+  model?: string
 }
 
 interface AskEvent {
+  question?: string
+  model?: string
   text?: string
   tool?: AskTool
   scene?: Omit<Scene, "key">
@@ -101,21 +107,32 @@ export async function* streamAnswer(
     return
   }
 
-  const answer = ++answersBegun
+  let answer = ++answersBegun
   let soFar: AnswerSoFar = { text: "", tools: [], scenes: [] }
   let isWhole = false
   for await (const line of linesOf(response.body)) {
     const event = JSON.parse(line) as AskEvent
     if (event.error) throw new Error(event.error)
     if (event.done) isWhole = true
-    if (event.reset) soFar = { tools: soFar.tools, text: "", scenes: [] }
+    if (event.reset) {
+      soFar = { ...soFar, text: "", scenes: [], choices: undefined }
+      // Its scenes are others, though they are numbered from 1 again
+      answer = ++answersBegun
+    }
+    if (event.question) soFar = { ...soFar, question: event.question }
+    if (event.model) soFar = { ...soFar, model: event.model }
     if (event.tool) soFar = { ...soFar, tools: [...soFar.tools, event.tool] }
     if (event.scene) {
       const scene = { ...event.scene, key: `${answer}-${event.scene.id}` }
       soFar = { ...soFar, scenes: [...soFar.scenes, scene] }
     }
     if (event.choices) soFar = { ...soFar, choices: event.choices }
-    if (event.text) soFar = { ...soFar, text: soFar.text + event.text }
+    if (event.text)
+      soFar = {
+        ...soFar,
+        // A mark that is left out leaves the space before it
+        text: (soFar.text + event.text).replace(/ +([.,;:])(?=\s)/g, "$1"),
+      }
     yield soFar
   }
   if (!isWhole) throw new Error("The answer broke off.")

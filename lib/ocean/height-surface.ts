@@ -173,6 +173,32 @@ export function heightSurface(
   return surface
 }
 
+const parts = new WeakMap<Float32Array, Float32Array>()
+
+/**
+ * How much of the surface to show at each vertex, 0 to 1, from how much of
+ * each cell: that of the water round it. Kept as long as `within` is.
+ */
+export function shownOnSurface(
+  grid: OceanGrid,
+  values: Float32Array,
+  within: Float32Array
+): Float32Array {
+  const known = parts.get(within)
+  if (known) return known
+  heightSurface(grid, values)
+  const { weights } = shapes.get(grid)!
+  const shown = sumAround(
+    within.map((part, i) => (values[i] === values[i] ? part : 0)),
+    grid.rows,
+    grid.cols
+  )
+  for (let i = 0; i < shown.length; i++)
+    shown[i] = weights[i] > 0.5 ? shown[i] / weights[i] : 0
+  parts.set(within, shown)
+  return shown
+}
+
 /** The surface's height at a place, in the field's units; NaN where there is none */
 export function heightAt(
   grid: OceanGrid,

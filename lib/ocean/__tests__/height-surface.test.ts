@@ -7,6 +7,7 @@ import {
   heightSurface,
   NO_HEIGHT,
   rimOf,
+  shownOnSurface,
   wallMesh,
   type Ring,
 } from "../height-surface"
@@ -25,6 +26,26 @@ const field = (value: (row: number, col: number) => number) =>
   Float32Array.from({ length: N * N }, (_, i) =>
     i % N < N / 2 ? value(Math.floor(i / N), i % N) : NaN
   )
+
+describe("shownOnSurface", () => {
+  it("fades over the water, and not towards the shore", () => {
+    const values = field(() => 1)
+    // All of the south, less and less of it, and none of the north
+    const within = Float32Array.from({ length: N * N }, (_, i) =>
+      i % N < N / 2 ? Math.min(1, Math.max(0, 2 - Math.floor(i / N) / 12)) : 0
+    )
+    const shown = shownOnSurface(grid, values, within)
+    const { mesh } = heightSurface(grid, values)
+    const at = (row: number, col: number) => shown[row * mesh.cols + col]
+    expect(at(1, 2)).toBeCloseTo(1, 5)
+    // The last column of water: the land beside it takes nothing away
+    expect(at(1, N / 4 - 1)).toBeCloseTo(1, 5)
+    expect(at(9, 2)).toBeCloseTo(0.5, 1)
+    expect(at(18, 2)).toBeCloseTo(0, 5)
+    expect(at(1, mesh.cols - 1)).toBe(0)
+    expect(shownOnSurface(grid, values, within)).toBe(shown)
+  })
+})
 
 describe("heightSurface", () => {
   it("keeps level water level, up to the shore and a little past it", () => {

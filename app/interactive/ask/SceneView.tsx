@@ -91,6 +91,7 @@ export function sceneLayers(
         ...stage.map,
         values: stage.map.values.array,
         valuesNext: stage.map.valuesNext.array,
+        within: stage.map.within?.array,
         ...stage.heights,
       }),
     ]
@@ -133,14 +134,23 @@ export function sceneLayers(
         id: "scene-drifters",
         data: drifts,
         getPosition: (drift) => placeAt(drift, stage.hour),
-        getRadius: Math.max(3, line.width * 1.3),
+        // Not there yet, when it comes in later
+        getRadius: ({ hours }) =>
+          hours[0] > stage.hour && hours[0] > 0
+            ? 0
+            : Math.max(3, line.width * 1.3),
         radiusUnits: "pixels",
         getFillColor: withAlpha(head, 1),
         stroked: true,
         getLineColor: rimColor(withAlpha(head, 1)),
-        getLineWidth: 1,
+        getLineWidth: ({ hours }) =>
+          hours[0] > stage.hour && hours[0] > 0 ? 0 : 1,
         lineWidthUnits: "pixels",
-        updateTriggers: { getPosition: stage.hour },
+        updateTriggers: {
+          getPosition: stage.hour,
+          getRadius: [stage.hour, line.width],
+          getLineWidth: stage.hour,
+        },
         parameters: SEA_LEVEL_OVERLAY,
       }),
     ]
@@ -324,6 +334,10 @@ export function SceneLegend({
               <p>
                 {stage.drifts.length} simulated{" "}
                 {stage.drifts.length === 1 ? "drifter" : "drifters"}
+                {/* None are there at first (driftsOf) */}
+                {scene.layer === "drifters" &&
+                  stage.drifts.every(({ hours }) => hours[0] > 0) &&
+                  ", from where they come in"}
               </p>
             )}
           </>

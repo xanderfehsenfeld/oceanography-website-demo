@@ -32,6 +32,13 @@ beforeEach(() => {
   sent = []
   hasMouse = true
   // jsdom has none
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn()
+      disconnect = vi.fn()
+    }
+  )
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: hasMouse && query === "(pointer: fine)",
     addEventListener: vi.fn(),
@@ -182,7 +189,7 @@ describe("AskChat", () => {
         { done: true }
       )
     )
-    const onScene = vi.fn<(scene: Scene) => void>()
+    const onScene = vi.fn<(scene: Scene | null) => void>()
     const onQuestion = vi.fn<(text: string) => void>()
     const show = vi.fn<(scene: Scene) => void>()
     const point = vi.fn()
@@ -233,6 +240,63 @@ describe("AskChat", () => {
     expect(point).toHaveBeenLastCalledWith(null)
     fireEvent.click(name)
     expect(visit).toHaveBeenCalledWith("Puget Sound", place)
+  })
+
+  test("a draft that does not count leaves nothing on the map", async () => {
+    const onScene = vi.fn<(scene: Scene | null) => void>()
+    render(
+      <SWRConfig value={{ provider: () => cache }}>
+        <AskProvider contextFor={() => ""} onScene={onScene}>
+          <AskAnswers />
+          <AskDock water={null} />
+        </AskProvider>
+      </SWRConfig>
+    )
+    const count = sent.length
+    answers(() =>
+      sent.length === count + 1
+        ? stream(
+            { scene: plume },
+            { text: "[A plume](#1) is out." },
+            { reset: true },
+            { scene: { ...tide, id: 1 } },
+            { text: "[The tide](#1) falls." },
+            { done: true }
+          )
+        : stream(
+            { scene: plume },
+            { text: "[A plume](#1) is out." },
+            { reset: true },
+            { text: "Nothing to show." },
+            { done: true }
+          )
+    )
+    await ask("How is it?")
+    await screen.findByText(typed("The tide falls."), {}, TYPING)
+    const [[draft], [real]] = onScene.mock.calls
+    expect(real).toMatchObject({ layer: tide.layer })
+    expect(real?.key).not.toBe(draft?.key)
+
+    await ask("And now?")
+    await screen.findByText(typed("Nothing to show."), {}, TYPING)
+    expect(onScene).toHaveBeenLastCalledWith(null)
+  })
+
+  test("a few words are shown, and kept, as the question they ask", async () => {
+    const full = "What are the tides doing in Budd Inlet?"
+    answers((n) =>
+      n === 1
+        ? stream({ question: full }, { text: "They rise." }, { done: true })
+        : stream({ text: "They fall." }, { done: true })
+    )
+    render(chat())
+    await ask("tides")
+    await screen.findByText(typed("They rise."), {}, TYPING)
+    expect(screen.getByText(full)).toBeTruthy()
+    expect(screen.queryByText("tides")).toBeNull()
+    await ask("And tomorrow?")
+    await screen.findByText(typed("They fall."), {}, TYPING)
+    expect(JSON.stringify(sent.at(-1))).toContain(full)
   })
 
   test("a question back is answered with one of its choices", async () => {

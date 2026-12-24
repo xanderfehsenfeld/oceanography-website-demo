@@ -13,7 +13,6 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import requests
-from django.utils import timezone
 
 from . import fields, plumes, samples, tools
 from .regions import regions
@@ -26,6 +25,7 @@ LEVELS = ["surface", "10", "30", "100", "bottom"]
 # were taken, one sample beside the model, or only where it is
 OTHERS = ["tide", "depth", "drifters", "arriving", "drifter", "plumes", "samples", "sample",
           "place"]
+DRIFTERS = ["drifters", "arriving", "drifter"]
 # Other names for one, such as that of the forecast's own variable
 ALSO = {"zeta": "tide", "height": "tide", "water height": "tide", "sea level": "tide",
         "bathymetry": "depth", "sea floor": "depth", "seafloor": "depth", "sea_floor": "depth"}
@@ -39,12 +39,15 @@ DEFAULT_HOURS = 24
 MIN_HOURS = 3
 
 # "show:" is forgotten now and then: whatever is no link is a mark all the same
-MARK = re.compile(r"\[([^\[\]\n]{1,300})\]\(\s*(?:show:)?([^()\n;]*(?:;[^()\n]*)?)\)")
+# A water's name can have brackets of its own: "Johnstone Strait (East)"
+INNER = r"(?:[^()\n]|\([^()\n]*\))*"
+MARK = re.compile(
+    rf"\[([^\[\]\n]{{1,300}})\]\(\s*(?:show:)?([^()\n;]*(?:;{INNER})?)\)")
 IS_LINK = re.compile(r"\s*(https?:|/|#)")
 # A mark round no words: "(show: tide; Elliott Bay)", also in brackets
-BARE = re.compile(r"\[?\s*\(\s*show:[^()\n]*\)\s*\]?")
+BARE = re.compile(rf"\[?\s*\(\s*show:({INNER})\)\s*\]?")
 # One in the wrong brackets: "[temp@100; Elliott Bay]", "[show: sample@salt; 12]"
-SQUARE = re.compile(r"\[\s*(?:show:[^\[\]\n]*|\w+(?:@\w+)?\s*;[^\[\]\n]*)\]")
+SQUARE = re.compile(r"\[\s*(?:show:([^\[\]\n]*)|(\w+(?:@\w+)?\s*;[^\[\]\n]*))\]")
 # Where a mark can begin, though only its first letters may have come
 BEGINS = re.compile(r"\[|\(\s*(?:show:|(?:s|sh|sho|show)?$)")
 # The longest a mark can be: text is held back no longer for one
@@ -62,14 +65,14 @@ def _moment(text) -> datetime | None:
 
 
 def _window(text) -> tuple[datetime, datetime]:
-    """The hours to play, within the forecast's three days. From now on when
-    they are not given, or are not in it."""
+    """The hours to play, within the forecast's three days: all of them when
+    none are given, or none that are in it."""
     start = datetime.fromisoformat(fields.latest()["start"]).astimezone(UTC)
     end = start + timedelta(hours=FORECAST_HOURS)
     first, _, last = text.partition(" to ")
     begin, until = _moment(first), _moment(last)
     if begin is None or begin >= end or (until or begin) < start:
-        begin, until = timezone.now().astimezone(UTC), None
+        return start, end
     begin = max(start, min(begin, end - timedelta(hours=MIN_HOURS)))
     if until is None or until <= begin:
         until = begin + timedelta(hours=DEFAULT_HOURS)
@@ -153,6 +156,17 @@ def _single_sample(number, variable) -> dict | None:
                        "was": samples.in_words(variable, samples.off_by(cast, variable))}}
 
 
+def _within_reach(level, numbers) -> str:
+    """The bottom, for a depth that none of the waters has"""
+    if not level.isdecimal():
+        return level
+    try:
+        deepest = fields.deepest(fields.cells_in(numbers))
+    except requests.RequestException:
+        return level
+    return "bottom" if deepest and deepest[2] < int(level) else level
+
+
 def scene_of(text) -> dict | None:
     """The scene a mark asks for: "layer; water + water; from to until". None
     if there is no such thing"""
@@ -181,7 +195,7 @@ def scene_of(text) -> dict | None:
              # None in particular is the whole map
              "waters": [] if is_whole else [regions()[i - 1]["id"] for i in sorted(numbers)]}
     if layer in FIELDS:
-        scene["level"] = level
+        scene["level"] = _within_reach(level, numbers)
     if layer == "depth":
         try:
             deepest = fields.deepest(fields.cells_in(numbers))
@@ -222,6 +236,28 @@ def level_asked(question) -> str:
     return min(("10", "30", "100"), key=lambda level: abs(int(level) - int(found[1])))
 
 
+# "warmer than the surface" is not about the surface
+COMPARED = re.compile(r"\b(?:than|from|to|with|as|below|under|beneath)\s+(?:\w+\s+){0,3}surface\b",
+                      re.IGNORECASE)
+DEPTH_SAID = re.compile(r"\b(?:(surface)|\d+ ?(?:m|met(?:er|re)s?)|bottom|sea ?floor|seabed|deep(?:er|est)?|depths?)\b",
+                        re.IGNORECASE)
+
+
+def is_on_surface(said, then="") -> bool:
+    """Whether a phrase is about the surface: the last depth that is `said`, up
+    to its end, or else the first one `then`"""
+    before, after = (DEPTH_SAID.findall(COMPARED.sub("", text)) for text in (said, then))
+    return bool([*before[-1:], *after[:1], ""][0])
+
+
+def at_time(asked, when) -> str:
+    """A mark with the hours that the question is about, `when.time_asked`, if
+    it gives none. When the question names no time it is about the whole
+    forecast, whatever the mark says"""
+    layer, waters, given = (*asked.split(";"), "", "")[:3]
+    return f"{layer};{waters};{'' if when is None else given.strip() or when}"
+
+
 def at_level(asked, level) -> str:
     """A mark that does not say at which depth is about the one asked about"""
     layer, *rest = asked.split(";")
@@ -230,13 +266,20 @@ def at_level(asked, level) -> str:
     return ";".join([f"{layer.strip()}@{level}", *rest])
 
 
+SENTENCE_END = re.compile(r"[.!?]\s|\n")
+
+
 class Marks:
     """Turns marks into scenes in a text that comes in pieces"""
 
-    def __init__(self, meant=None, level="surface"):
-        self.meant, self.level = meant or {}, level
+    def __init__(self, meant=None, level="surface", when=""):
+        self.meant, self.level, self.when = meant or {}, level, when
         self.held = ""
+        self.said = ""  # of the sentence so far
         self.scenes: list[dict] = []
+
+    def _meant(self, asked) -> str:
+        return at_time(";".join(which(part, self.meant) for part in asked.split(";")), self.when)
 
     def feed(self, piece) -> tuple[str, list[dict]]:
         """The text that is ready, and the scenes it links to"""
@@ -251,10 +294,10 @@ class Marks:
             ready, self.held = ready + self.held[:start], self.held[start:]
             if (mark := MARK.match(self.held)) and not IS_LINK.match(mark[2]):
                 phrase, asked = mark.groups()
-                scene = scene_of(at_level(
-                    ";".join(which(part, self.meant) for part in asked.split(";")),
-                    # "[warmer than the surface]" is about both: say which with an @
-                    self.level))
+                asked = self._meant(asked)
+                if not is_on_surface(SENTENCE_END.split(self.said + ready)[-1] + phrase):
+                    asked = at_level(asked, self.level)
+                scene = scene_of(asked)
                 if scene:
                     scene = {"id": len(self.scenes) + 1, **scene}
                     self.scenes.append(scene)
@@ -264,19 +307,27 @@ class Marks:
             elif self._may_become_a_mark():
                 break
             elif bare := BARE.match(self.held) or SQUARE.match(self.held):
+                # There are no words to link, but the map can show it: first,
+                # if there is nothing else yet
+                asked = next(filter(None, bare.groups()), "")
+                if not self.scenes and (scene := scene_of(self._meant(asked))):
+                    self.scenes.append({"id": 1, **scene})
+                    new.append(self.scenes[0])
                 self.held = self.held[bare.end():]
             elif self.held[0] == "(":
                 ready, self.held = ready + "(", self.held[1:]
             else:
                 # A bracket like any other. A broken mark leaves its phrase
-                broken = re.match(r"\[([^\[\]\n]*)\]\(\s*show:[^)\n]*\)?", self.held)
+                broken = re.match(rf"\[([^\[\]\n]*)\]\(\s*show:{INNER}\)?", self.held)
                 ready += broken[1] if broken else "["
                 self.held = self.held[broken.end() if broken else 1:]
+        self.said = SENTENCE_END.split(self.said + ready)[-1]
         return ready, new
 
     def _may_become_a_mark(self):
         return len(self.held) < LONGEST and re.fullmatch(
-            r"\[[^\[\]\n]*(\](\([^()\n]*)?)?|\(\s*(s|sh|sho|show|show:[^()\n]*)?",
+            rf"\[[^\[\]\n]*(\](\({INNER}(\([^()\n]*)?)?)?|"
+            rf"\(\s*(s|sh|sho|show|show:{INNER}(\([^()\n]*)?)?",
             self.held) is not None
 
     def finish(self) -> str:

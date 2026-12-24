@@ -51,9 +51,9 @@ import type { OceanWaters } from "./waters"
 
 const HOUR_MS = 3_600_000
 /** However long a scene's hours are, they play in about this long… */
-const PLAY_MS = 9000
+const PLAY_MS = 4500
 /** …but no more hours a second than this, or a tide is a flicker */
-const MAX_HOURS_PER_S = 5
+const MAX_HOURS_PER_S = 10
 /** Deeper than any of the inland waters */
 const ABYSS_M = 800
 /** How long the end is held before it starts again */
@@ -154,8 +154,9 @@ export function driftAt(
 }
 
 /**
- * The drifters that are in some waters at a time or, `arriving`, that come
- * into them later, and their way from then on.
+ * The drifters that are in some waters at a time and their way from then on
+ * or, `arriving`, those that come into them later. Where none are in them at
+ * first it is those that come, from where they come in.
  */
 export function driftsOf(
   within: DriftHours,
@@ -175,16 +176,28 @@ export function driftsOf(
   }
   // Once an hour is enough to see where one goes
   const step = set.perHour ?? 1
+  /** When one comes in that is not there at first; 0 if it never does */
   const comesIn = (drifter: number) => {
     for (let i = first + step; i <= last; i += step)
-      if (isIn(drifter, i)) return true
-    return false
+      if (isIn(drifter, i)) return i
+    return 0
   }
-  return set.lon.flatMap((_, drifter) => {
-    const startsIn = isIn(drifter, first)
-    const isWanted =
-      layer === "arriving" ? !startsIn && comesIn(drifter) : startsIn
-    return (isWanted && driftAt(within, drifter)) || []
+  const those = (wayOf: (drifter: number) => Drift | false | null) =>
+    set.lon.flatMap((_, drifter) => wayOf(drifter) || [])
+  if (layer === "arriving")
+    return those(
+      (drifter) =>
+        !isIn(drifter, first) &&
+        comesIn(drifter) > 0 &&
+        driftAt(within, drifter)
+    )
+  const there = those(
+    (drifter) => isIn(drifter, first) && driftAt(within, drifter)
+  )
+  if (there.length) return there
+  return those((drifter) => {
+    const since = comesIn(drifter)
+    return since > 0 && driftAt({ ...within, first: since }, drifter)
   })
 }
 
@@ -293,8 +306,8 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     [waterBounds]
   )
   const variable = field?.variable ?? null
-  // The height of the sea says something only over all of it: how it is high
-  // here while it is low there. So all of it is drawn, whatever the camera is at
+  // Its colour is one all over, and its heights are as over the whole region:
+  // how high it is here beside elsewhere
   const isTide = scene?.layer === "tide"
   const isDepth = scene?.layer === "depth"
   /** Of the sheet or floor that the map is drawn on */
@@ -346,7 +359,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     let field: { grid: OceanGrid; values: Float32Array }
     if (isDepth && seaFloor.data)
       field = { grid: seaFloor.data.grid, values: seaFloor.data.depths.array }
-    else if (variable && !isTide && grid.data && manifest.data && sample) {
+    else if (variable && grid.data && manifest.data && sample) {
       const { encoding } = manifest.data.variables[variable]
       field = { grid: grid.data, values: decodeFrame(sample, encoding) }
     } else return null
@@ -360,7 +373,6 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     )
   }, [
     variable,
-    isTide,
     isDepth,
     seaFloor.data,
     scene,
@@ -416,7 +428,15 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   const [clock, setClock] = useState({ key: "", hour: 0, playing: false })
   const key = scene?.key ?? ""
   if (clock.key !== key)
-    setClock({ key, hour: 0, playing: !reducedMotion && span > 0 })
+    setClock({
+      key,
+      // Where nothing moves by itself it is what it is like now
+      hour:
+        reducedMotion && from !== null
+          ? Math.min(span, Math.max(0, (Date.now() - from) / HOUR_MS))
+          : 0,
+      playing: !reducedMotion && span > 0,
+    })
   const isReady = (hour: number) =>
     field ? frames.has(offset + hour) : !isDrift || drifts !== null
   const ready = useRef(isReady)
@@ -455,13 +475,16 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   // ── where to look ─────────────────────────────────────────────────────────
   const error = (manifest.error ??
     grid.error ??
+    (isDepth ? seaFloor.error : undefined) ??
+    (field && ((manifest.data && !series) || frames.isGone)
+      ? "no data"
+      : undefined) ??
     (scene?.paths
       ? single.error
       : isDrift
         ? drifters.error
         : undefined)) as unknown
   const area = useMemo((): Circle | null => {
-    if ((isTide || isDepth) && !waterBounds) return WHOLE_REGION
     // Single paths are looked at by themselves, not in all of the water they
     // start in
     if (scene?.paths) {
@@ -473,6 +496,13 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
       }
       for (const [lng, lat] of scene.paths.flat()) grow(all, lng, lat)
       return circleRound(all)
+    }
+    if (scene && !scene.waters.length) {
+      // A sample can be in a water without a name
+      const [at] = (scene.layer === "sample" && scene.points) || []
+      if (!at) return WHOLE_REGION
+      const [lat, lng] = at
+      return circleRound({ west: lng, south: lat, east: lng, north: lat })
     }
     if (!waterBounds) return null
     // The drifters' whole way, once it is known
@@ -495,13 +525,13 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     grow(all, west, south)
     grow(all, east, north)
     return circleRound(all)
-  }, [waterBounds, isTide, isDepth, isDrift, drifts, error, scene])
+  }, [waterBounds, isDrift, drifts, error, scene])
 
   const pair = field ? frames.at(offset + clock.hour) : null
   const heldWithin = hold(within)
   const encoding = field && manifest.data?.variables[field.variable].encoding
   return {
-    /** Null until it is known, and for a scene of the whole map */
+    /** Null until it is known */
     area,
     isWaiting: Boolean(
       scene &&
@@ -588,12 +618,10 @@ function useFrames(
     const worker = async () => {
       while (!cancelled && next < steps.length) {
         const step = steps[next++]
-        await loadFrame(manifest, {
-          region: "full",
-          variable,
-          level,
-          step,
-        }).catch(() => undefined)
+        const key = { region: "full", variable, level, step }
+        await loadFrame(manifest, key)
+          .catch(() => loadFrame(manifest, key))
+          .catch(() => undefined)
         if (!cancelled) setArrived((count) => count + 1)
       }
     }
@@ -606,28 +634,31 @@ function useFrames(
   return useMemo(() => {
     // Read again whenever one arrives
     void arrived
+    const look = (step: number) =>
+      manifest && variable && level
+        ? peekFrame(manifest, { region: "full", variable, level, step })
+        : null
     const peek = (step: number) => {
-      if (!manifest || !variable || !level) return null
-      const frame = peekFrame(manifest, {
-        region: "full",
-        variable,
-        level,
-        step,
-      })
+      const frame = look(step)
       return frame instanceof Uint8Array ? frame : null
     }
-    const bytes = steps
+    // Over an hour that cannot be had it goes from the one before to the next
+    const kept = steps.filter((step) => look(step) !== "error")
+    const keptHours = hours ? kept.map((step) => hours[step]) : []
+    const bytes = kept
       .map(peek)
       .filter((frame): frame is Uint8Array => frame !== null)
     const at = (hour: number) => {
-      if (!hours) return null
-      const { step, next, blend } = bracket(hours, hour)
-      const [now, then] = [peek(step), peek(next)]
+      if (!kept.length) return null
+      const { step, next, blend } = bracket(keptHours, hour)
+      const [now, then] = [peek(kept[step]), peek(kept[next])]
       return now && then ? { now, next: then, blend } : null
     }
     return {
       bytes,
-      isWhole: steps.length > 0 && bytes.length === steps.length,
+      isWhole: kept.length > 0 && bytes.length === kept.length,
+      /** None of them can be had */
+      isGone: steps.length > 0 && !kept.length,
       at,
       has: (hour: number) => at(hour) !== null,
     }

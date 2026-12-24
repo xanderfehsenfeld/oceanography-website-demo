@@ -12,12 +12,15 @@ from threading import Event, Thread
 
 import requests
 from django.conf import settings
+from django.db import connections
 from django.utils import timezone
 
 from . import tools
-from .scenes import FIELDS, OTHERS, Marks, level_asked, scene_of
+from .scenes import DRIFTERS, FIELDS, OTHERS, Marks, at_time, level_asked, scene_of
 from .unmarked import Unmarked
 from .waters import meant_in, named_in, namesakes, which
+from .when import time_asked
+from .wording import in_full
 
 logger = logging.getLogger(__name__)
 
@@ -142,10 +145,11 @@ Show it on the map
 - The page has a map beside your answer. Mark the phrases that it can show, like this:
   [most of it drifts out past West Point](show: drifters; Elliott Bay; {today}T12:00 to {today}T18:00)
 - That is: what to show; the water; and the Pacific time it is about, which must be
-  within the three-day forecast. Leave the time out for from now on.
+  within the three-day forecast. Give a time only when the question names one ("tonight",
+  "Friday morning"). Without it the whole forecast is played.
 - What to show is one of: {layers}. tide is the height of the water, as a
-  sea in 3D that rises and falls over the whole region, with the water you name in
-  the middle and labelled:
+  sea in 3D that rises and falls in the water you name and what is next to it, and
+  over the whole region for Everywhere:
   for sentences about the tide or how high the water is; depth is the sea floor itself, its
   relief in 3D with the deepest point marked: for how deep it is, sills, basins and canyons; drifters are those in the
   water, arriving those that come into it; drifter is single ones, by the id
@@ -154,7 +158,11 @@ Show it on the map
   from samples_against_model, with the variable: (show: sample@salt; 1234); place is only where it is. The first seven can
   have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom). Bottom values are
   drawn on the sea floor and those of a depth as a level sheet above it. Always give the depth
-  when the sentence is about water below the surface.
+  when the sentence is about water below the surface, and @surface when the question was about
+  deeper water but the sentence is about the surface.
+- An answer about drifters always has a mark that shows some. For the drifters of a water in
+  general mark drifters or arriving with that water, not single ones. Where none start in it,
+  drifters shows those that pass through it, from where they come in.
 - There is no map of the water's speed or currents: for those mark drifters.
 - The water is a name that the tools know, or two or more with + between them.
 - Write the paragraph first, then put the brackets round words that are already in it.
@@ -162,8 +170,8 @@ Show it on the map
   Right: [A plume from the Skagit covers half the bay](show: plumes; Skagit Bay), and the
   ebb [carries it south past Camano Island until 6 PM](show: drifters; Skagit Bay; {today}T12:00 to {today}T18:00).
   Wrong: A plume from the Skagit covers half the bay [plume in Skagit Bay](show: plumes; Skagit Bay).
-- When the question or the sentence is about a part of the day ("this afternoon",
-  "tonight"), give those hours in the mark, not the whole day.
+- When the question is about a part of the day ("this afternoon", "tonight"), give those
+  hours in the mark, not the whole day.
 - Mark a phrase of about 3 to 12 words that says what the map will show, in every
   paragraph that has one, at most 6 in an answer. The first is shown by itself, so it
   must be about the main point and the water asked about. Do not mention the marks.
@@ -241,7 +249,8 @@ def _generate(model, contents, seconds_left, mode) -> Iterator[dict]:
     except requests.Timeout:
         raise Busy("That took too long. Try again, or ask something simpler.", 504)
     except requests.RequestException:
-        raise AskError("The assistant cannot be reached right now.")
+        # Also when it falls silent halfway, which is no Timeout to requests
+        raise Busy("The assistant cannot be reached right now.")
 
 
 def _with_signs_of_life(pieces) -> Iterator[dict | None]:
@@ -277,16 +286,39 @@ def _with_signs_of_life(pieces) -> Iterator[dict | None]:
         stopped.set()
 
 
+def _look_up(calls) -> Iterator[dict]:
+    """What tools.run_all finds, with signs of life while it looks"""
+    def looking():
+        try:
+            yield tools.run_all(calls)
+        finally:
+            # Those of this thread, which ends here
+            connections.close_all()
+
+    for found in _with_signs_of_life(looking()):
+        if found is None:
+            yield {"waiting": True}
+        else:
+            results = found
+    return results
+
+
 def answer(messages, context="") -> Iterator[dict]:
     """`messages`: [{"role": "user" or "assistant", "text": ...}], the last
     one the question; `context`: what the page shows beside the chat.
 
-    The answer as events: {"tool": what is being looked up}, {"scene": what
+    The answer as events: {"question": in full, when a few words were typed},
+    {"model": which one writes from here on}, {"tool": what is being looked up}, {"scene": what
     the map can show}, always before the {"text": piece} that links to it,
     {"choices": [...]} for the reader to pick from when the text is a question,
     {"reset": True} when the text so far does not count after all, and
     {"waiting": True} when there has been nothing to send for a while."""
     deadline = time.monotonic() + DEADLINE_SECONDS
+    # A water's name alone is mostly the reader's choice of several
+    is_name = len(messages) > 1 and named_in(messages[-1]["text"]) == [messages[-1]["text"].strip()]
+    if not is_name and (full := in_full(messages, context)):
+        yield {"question": full}
+        messages = [*messages[:-1], {**messages[-1], "text": full}]
     contents = [{"role": "user" if m["role"] == "user" else "model",
                  "parts": [{"text": m["text"]}]} for m in messages]
     if context:
@@ -319,30 +351,53 @@ def answer(messages, context="") -> Iterator[dict]:
                       *(("forecast_conditions", {**water, "variable": v}) for v in FIELDS)]
         for name, arguments in calls:
             yield {"tool": {"name": name, "arguments": arguments}}
+        results = yield from _look_up(calls)
         found = [(name, arguments, result) for (name, arguments), result
-                 in zip(calls, tools.run_all(calls)) if "error" not in result]
+                 in zip(calls, results) if "error" not in result]
         is_ready = bool(found)
         contents[-1]["parts"] += [
             {"text": f"[Already looked up: {name} {json.dumps(arguments)}: {json.dumps(result)}]"}
             for name, arguments, result in found]
     if EVERYTHING.search(question):
         contents[-1]["parts"].append({"text": LEAVE_NOTHING_OUT})
-    level = level_asked(question)
+    level, when = level_asked(question), time_asked(question, timezone.now())
     about = waters or named_in(context, meant)
+    asking = contents, question, meant, about, level, when
     *others, last = settings.GEMINI_MODELS
     for model in others:
         try:
-            yield from _converse(model, contents, meant, about, level, deadline, PATIENCE_SECONDS, is_ready)
+            yield {"model": model}
+            yield from _converse(model, *asking, deadline, PATIENCE_SECONDS, is_ready)
             return
         except Busy as busy:
             logger.warning("%s: %s", model, busy)
             yield {"reset": True}
+    yield {"model": last}
     try:
-        yield from _converse(last, contents, meant, about, level, deadline, DEADLINE_SECONDS, is_ready)
+        yield from _converse(last, *asking, deadline, DEADLINE_SECONDS, is_ready)
     except ThinkingAloud:
         logger.warning("%s: thinking aloud", last)
         yield {"reset": True}
-        yield from _converse(last, contents, meant, about, level, deadline, DEADLINE_SECONDS, is_ready)
+        yield from _converse(last, *asking, deadline, DEADLINE_SECONDS, is_ready)
+
+
+ABOUT_DRIFTERS = re.compile(r"\bdrift", re.IGNORECASE)
+
+
+def _drifters_for(question, about, looked_up) -> str | None:
+    """The mark for an answer about drifters that shows none: the single one
+    that was looked for, or those of the water asked about"""
+    if not ABOUT_DRIFTERS.search(question):
+        return None
+    for name, arguments, result in reversed(looked_up):
+        if name == "find_drifters" and "error" not in result:
+            if passes := arguments.get("passes_through"):
+                return f"drifters; {passes}"
+            return next(f"drifter; {rows[0]['id']}" for key, rows in result.items()
+                        if key.endswith("_along_the_path"))
+        if "drift" in name and (water := result.get("water") or result.get("in")):
+            return f"{'arriving' if 'arriving' in name else 'drifters'}; {water}"
+    return f"drifters; {about[0]}" if about else None
 
 
 def _question_back(arguments) -> Iterator[dict]:
@@ -354,13 +409,14 @@ def _question_back(arguments) -> Iterator[dict]:
         yield {"choices": list(dict.fromkeys(choices))[:MAX_CHOICES]}
 
 
-def _converse(model, contents, meant, about, level, deadline, patience, is_ready) -> Iterator[dict]:
+def _converse(model, contents, question, meant, about, level, when, deadline,
+              patience, is_ready) -> Iterator[dict]:
     # Its own copy: a model starts afresh, without another's thought signatures
     contents = list(contents)
-    lead = None
+    lead, looked_up = None, []
     for round_number in range(MAX_ROUNDS):
-        marks = Marks(meant, level)
-        unmarked = Unmarked(marks.scenes, meant, about, level)
+        marks = Marks(meant, level, when)
+        unmarked = Unmarked(marks.scenes, meant, about, level, when)
         seconds_left = deadline - time.monotonic()
         if seconds_left <= 0:
             raise AskError("That took too long. Try a simpler question.", 504)
@@ -398,6 +454,10 @@ def _converse(model, contents, meant, about, level, deadline, patience, is_ready
                 wrote += rest
                 yield from unmarked.feed(rest)
             yield from unmarked.finish()
+            if not any(scene["layer"] in DRIFTERS for scene in marks.scenes):
+                some = _drifters_for(question, about, looked_up)
+                if some and (scene := scene_of(at_time(some, when))):
+                    yield {"scene": {"id": 0, **scene}}
             if not wrote.strip():
                 logger.warning("Gemini gave no answer: %s", reason)
                 raise AskError("The assistant had no answer to that. Try asking differently.")
@@ -417,7 +477,8 @@ def _converse(model, contents, meant, about, level, deadline, patience, is_ready
                                  in (call.get("args") or {}).items()}) for call in calls]
         for name, arguments in asked:
             yield {"tool": {"name": name, "arguments": arguments}}
-        found = tools.run_all(asked)
+        found = yield from _look_up(asked)
+        looked_up += [(*call, result) for call, result in zip(asked, found)]
         for call, result in zip(calls, found):
             lead = result.get(tools.MARK, lead)
             results.append({"functionResponse": {

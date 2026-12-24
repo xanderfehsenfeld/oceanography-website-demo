@@ -193,6 +193,18 @@ def _later(forecast, paths):
     return result
 
 
+def _passing(forecast, point, radius):
+    """The drifters released elsewhere that come within a circle"""
+    return (forecast.tracks
+            .annotate(line=Cast("path", LineStringField(srid=4326, geography=True)))
+            .filter(line__dwithin=(point, D(km=radius)))
+            .exclude(release__dwithin=(point, D(km=radius))))
+
+
+NONE_RELEASED = ("None are released there. Say so in passing, and tell about those that pass through: "
+                 "a mark with drifters shows them, from where they come in.")
+
+
 def drifters_released_near(lat, lon, radius_km=3, area="puget_sound",
                            first_date=None, last_date=None):
     point, radius = _circle(lat, lon, radius_km)
@@ -206,8 +218,10 @@ def drifters_released_near(lat, lon, radius_km=3, area="puget_sound",
             closest = (forecast.tracks.annotate(d=Distance("release", point))
                        .order_by("d").first())
             row["nearest_release_km"] = round(closest.d.km, 1)
+            row["pass_through_later"] = _passing(forecast, point, radius).count()
         results.append(row)
-    return {"forecasts": results}
+    return {"in": water_name(lat, lon), "forecasts": results,
+            **({} if any(row["drifters"] for row in results) else {"note": NONE_RELEASED})}
 
 
 def drifters_released_in(water, area="puget_sound", first_date=None, last_date=None):
@@ -216,29 +230,33 @@ def drifters_released_in(water, area="puget_sound", first_date=None, last_date=N
     for forecast in _forecasts(area, first_date, last_date):
         paths = [path for path, where in _paths(forecast) if is_in(where[0])]
         results.append({"released": forecast.start.isoformat(), "drifters": len(paths),
-                        **(_later(forecast, paths) if paths else {})})
-    return {"water": name, "forecasts": results}
+                        **(_later(forecast, paths) if paths else _arriving(forecast, is_in))})
+    return {"water": name, "forecasts": results,
+            **({} if any(row["drifters"] for row in results) else {"note": NONE_RELEASED})}
+
+
+def _arriving(forecast, is_in):
+    """The drifters released elsewhere that come into a water"""
+    came = []
+    for path, where in _paths(forecast):
+        first = next((i for i, region in enumerate(where) if is_in(region)), 0)
+        if first:
+            hours = (forecast.times[first] - forecast.start).total_seconds() / 3600
+            came.append((path[0], hours))
+    row = {"drifters_released_outside_that_come_in": len(came)}
+    if came:
+        hours = [h for _, h in came]
+        row["released_from"] = _where([start for start, _ in came])["waters"]
+        row["hours_until_arrival"] = {
+            "first": min(hours), "median": median(hours), "last": max(hours)}
+    return row
 
 
 def drifters_arriving_in(water, area="puget_sound", first_date=None, last_date=None):
     name, is_in = _water(water)
-    results = []
-    for forecast in _forecasts(area, first_date, last_date):
-        came = []
-        for path, where in _paths(forecast):
-            first = next((i for i, region in enumerate(where) if is_in(region)), 0)
-            if first:
-                hours = (forecast.times[first] - forecast.start).total_seconds() / 3600
-                came.append((path[0], hours))
-        row = {"released": forecast.start.isoformat(),
-               "drifters_released_outside_that_come_in": len(came)}
-        if came:
-            hours = [h for _, h in came]
-            row["released_from"] = _where([start for start, _ in came])["waters"]
-            row["hours_until_arrival"] = {
-                "first": min(hours), "median": median(hours), "last": max(hours)}
-        results.append(row)
-    return {"water": name, "forecasts": results}
+    return {"water": name, "forecasts": [
+        {"released": forecast.start.isoformat(), **_arriving(forecast, is_in)}
+        for forecast in _forecasts(area, first_date, last_date)]}
 
 
 def drift_from_now(water, hours=12, area="puget_sound"):
@@ -417,11 +435,7 @@ def drifters_arriving_near(lat, lon, radius_km=3, area="puget_sound",
     point, radius = _circle(lat, lon, radius_km)
     results = []
     for forecast in _forecasts(area, first_date, last_date):
-        passing = list(
-            forecast.tracks
-            .annotate(line=Cast("path", LineStringField(srid=4326, geography=True)))
-            .filter(line__dwithin=(point, D(km=radius)))
-            .exclude(release__dwithin=(point, D(km=radius))))
+        passing = list(_passing(forecast, point, radius))
         row = {"released": forecast.start.isoformat(),
                "drifters_released_elsewhere_that_come_within_radius": len(passing)}
         if passing:
@@ -931,10 +945,14 @@ def _sampled(water, first_year, last_year, calendar_month):
 def real_samples(water, variable=None, first_year=None, last_year=None, calendar_month=None):
     if variable:
         _one_of(variable, "variable", samples.VARIABLES)
+    def with_it(casts):
+        return [cast for cast in casts if not variable or variable in cast.profiles]
+
     name, chosen = _sampled(water, first_year, last_year, calendar_month)
+    chosen = with_it(chosen)
     if not chosen:
-        _, ever = _sampled(water, None, None, None)
-        raise ToolError(f"nobody took samples in {name} " + (
+        ever = with_it(_sampled(water, None, None, None)[1])
+        raise ToolError(f"nobody took samples {f'of {variable} ' if variable else ''}in {name} " + (
             f"then; there are {len(ever)} casts in other years or months" if ever else
             "in this record: ask about the larger water around it"))
     result = {"water": name, **samples.summary(chosen),
@@ -1425,6 +1443,32 @@ def run_all(calls) -> list[dict]:
         return [later.result() if later else now for later, now in zip(waiting, here)]
 
 
+def _on_coast(lat, lon):
+    """Whether the coast's forecast of drifters is the one for a place, as on
+    the page (drifterSetAt in useScene.ts)"""
+    return (lat < 47.2) & (lon < -123.5)
+
+
+def _area_of(asked) -> str | None:
+    """The forecast of drifters that covers the place asked about: the other
+    has none there, so it is not left to the model. None if both may."""
+    try:
+        if "water" in asked:
+            _, _, inside = _cells(asked["water"])
+            coast = _on_coast(fields.grid()["lat"][inside], fields.grid()["lon"][inside])
+            if coast.any() and not coast.all():
+                return None
+            is_coast = coast.all()
+        elif "lat" in asked:
+            is_coast = _on_coast(float(asked["lat"]), float(asked["lon"]))
+        else:
+            return None
+    except (ToolError, TypeError, ValueError):
+        # The tool itself says what is wrong
+        return None
+    return "willapa_grays_harbor" if is_coast else "puget_sound"
+
+
 def run(name, arguments) -> dict:
     """A tool's result, or {"error": ...} for the model to read"""
     function = _FUNCTIONS.get(name)
@@ -1435,6 +1479,8 @@ def run(name, arguments) -> dict:
     except TypeError as error:
         return {"error": f"wrong arguments: {error}"}
     try:
+        if "area" in bound.signature.parameters and (area := _area_of(bound.arguments)):
+            bound.arguments["area"] = area
         return function(*bound.args, **bound.kwargs)
     except ToolError as error:
         return {"error": str(error)}

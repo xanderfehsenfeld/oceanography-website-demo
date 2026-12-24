@@ -16,6 +16,7 @@ import {
   heightAt,
   heightSurface,
   rimOf,
+  shownOnSurface,
   wallMesh,
   type HeightSurface,
   type Ring,
@@ -72,6 +73,8 @@ interface HeightLayerProps {
   /** The value drawn at the map's own level; the rest stands above it */
   base: number
   color: RGB
+  /** As for FieldLayer: where less than all of it is shown it is see-through */
+  within?: Float32Array | null
 }
 
 // ─── the heights on the GPU ──────────────────────────────────────────────────
@@ -91,6 +94,13 @@ const heightUniforms = {
   vs: `${uniformBlock}
 uniform highp sampler2D heightsTexture;
 uniform highp sampler2D nextHeightsTexture;
+uniform highp sampler2D shownTexture;
+
+// How much of the surface to show at a cell; a texture of one is everywhere
+float height_shownAt(ivec2 cell) {
+  ivec2 last = textureSize(shownTexture, 0) - 1;
+  return texelFetch(shownTexture, clamp(cell, ivec2(0), last), 0).r;
+}
 
 bool height_isWater(float h) {
   return h > -1.0e29;
@@ -123,11 +133,15 @@ interface Slot {
   source: Float32Array | null
 }
 
+const EVERYWHERE = new Float32Array([1])
+
 /** The two time steps on the map, shared by the surface and its walls */
 class HeightTextures {
   /** two, so that one can hold the step being blended towards */
   private slots?: [Slot, Slot]
   private current = 0
+  private shownTexture?: Texture
+  private shown?: Float32Array
   private props?: HeightLayerProps
   mesh?: SurfaceMesh
 
@@ -163,6 +177,21 @@ class HeightTextures {
     }
     upload(slots[this.current], surface)
     if (next !== surface) upload(slots[1 - this.current], next)
+
+    const { grid, values, within } = props
+    const shown =
+      values && within ? shownOnSurface(grid, values, within) : EVERYWHERE
+    if (shown !== this.shown) {
+      this.shownTexture?.destroy()
+      this.shownTexture = device.createTexture({
+        format: "r32float",
+        width: shown === EVERYWHERE ? 1 : mesh.cols,
+        height: shown === EVERYWHERE ? 1 : mesh.rows,
+        sampler: { minFilter: "nearest", magFilter: "nearest" },
+      })
+      this.shownTexture.writeData(shown)
+      this.shown = shown
+    }
   }
 
   uniforms(zoom: number) {
@@ -178,11 +207,14 @@ class HeightTextures {
       color: props.color.map((c) => c / 255),
       heightsTexture: now,
       nextHeightsTexture: props.valuesNext ? slots[1 - current].texture : now,
+      shownTexture: this.shownTexture,
     }
   }
 
   destroy() {
     for (const slot of this.slots ?? []) slot.texture.destroy()
+    this.shownTexture?.destroy()
+    this.shownTexture = this.shown = undefined
     this.slots = undefined
     this.mesh = undefined
   }
@@ -286,9 +318,11 @@ in vec3 positions;
 in vec2 cells;
 in vec2 spans;
 out vec3 vNormal;
+out float vShown;
 
 void main(void) {
   ivec2 cell = ivec2(cells + 0.5);
+  vShown = height_shownAt(cell);
   float h = height_ofCell(cell, height.base);
 
   geometry.worldPosition = vec3(positions.xy, height_lift(h));
@@ -311,16 +345,18 @@ void main(void) {
 precision highp float;
 
 in vec3 vNormal;
+in float vShown;
 out vec4 fragColor;
 
 ${SUN_GLSL}
 
 void main(void) {
+  if (vShown <= 0.004) discard;
   // Level water has the colour itself
   float light = max(dot(normalize(vNormal), SUN), 0.0) / SUN.z;
   vec3 color = height.color * mix(0.5, 1.0, min(light, 1.0));
   color = mix(color, vec3(1.0), 1.1 * clamp(light - 1.0, 0.0, 0.6));
-  fragColor = vec4(color, layer.opacity);
+  fragColor = vec4(color, vShown * layer.opacity);
   DECKGL_FILTER_COLOR(fragColor, geometry);
 }
 `,
@@ -343,6 +379,7 @@ in vec2 cells;
 in vec2 sides;
 out float vTop;
 out float vLight;
+out float vShown;
 
 ${SUN_GLSL}
 
@@ -352,15 +389,18 @@ void main(void) {
   vec2 f = cells - vec2(cell);
   float sum = 0.0;
   float weight = 0.0;
+  float shown = 0.0;
   for (int i = 0; i < 4; i++) {
     ivec2 corner = ivec2(i & 1, i >> 1);
     float h = height_ofCell(cell + corner, -1.0e30);
     float w = (corner.x == 1 ? f.x : 1.0 - f.x) * (corner.y == 1 ? f.y : 1.0 - f.y);
     if (height_isWater(h)) {
       sum += h * w;
+      shown += height_shownAt(cell + corner) * w;
       weight += w;
     }
   }
+  vShown = weight > 0.01 ? shown / weight : 0.0;
   float lift = weight > 0.01 ? height_lift(sum / weight) : 0.0;
 
   geometry.worldPosition = vec3(positions.xy, lift * positions.z);
@@ -384,12 +424,14 @@ precision highp float;
 
 in float vTop;
 in float vLight;
+in float vShown;
 out vec4 fragColor;
 
 void main(void) {
+  if (vShown <= 0.004) discard;
   // Darker than any of the surface, and more so towards the foot
   float light = mix(0.52, 0.68, vLight) * mix(0.72, 1.0, vTop);
-  fragColor = vec4(height.color * light, layer.opacity);
+  fragColor = vec4(height.color * light, vShown * layer.opacity);
   DECKGL_FILTER_COLOR(fragColor, geometry);
 }
 `,
@@ -412,6 +454,7 @@ const defaultProps: DefaultProps<HeightLayerProps> = {
   blend: { type: "number", value: 0 },
   base: { type: "number", value: 0 },
   color: { type: "color", value: [80, 150, 190] },
+  within: { type: "object", value: null },
 }
 
 class HeightLayer extends CompositeLayer<Required<HeightLayerProps>> {
@@ -517,6 +560,7 @@ export function raisedBy(
     valuesNext,
     blend = 0,
     base,
+    within,
   }: Omit<HeightLayerProps, "color">,
   zoom: number
 ): Raised {
@@ -538,6 +582,8 @@ export function raisedBy(
         LAND_FILL_CELLS
       )
       if (!isRead) return 0
+      // Nor where it is hardly to be seen
+      if (within && !(within[cellIndex(grid, isRead)] > 0.5)) return 0
       const a = heightAt(grid, now, lng, lat)
       const h = next ? a + (heightAt(grid, next, lng, lat) - a) * blend : a
       return h > base ? (h - base) * exaggeration : 0

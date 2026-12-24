@@ -4,7 +4,7 @@ value of the forecast can always be shown on the map."""
 import re
 from collections.abc import Iterator
 
-from .scenes import at_level, scene_of
+from .scenes import at_level, at_time, is_on_surface, scene_of
 from .waters import named_in, namesakes
 
 SUBJECTS = [(re.compile(rf"\b(?:{words})\b", re.IGNORECASE), layer) for words, layer in (
@@ -25,8 +25,9 @@ NOT_FORECAST = re.compile(
     r"in (\w+ )?(19|20)\d\d)\b", re.IGNORECASE)
 BOTTOM = re.compile(r"\b(at|near|on|along) the (bottom|sea ?floor|seabed)\b|\bbottom (water|\w+ is)|"
                     r"\bbottom oxygen\b", re.IGNORECASE)
-# "0.1" does not end one
-SENTENCE = re.compile(r".*?(?:[.!?](?=\s)|\n)", re.DOTALL)
+# "0.1" does not end one, nor does anything in a phrase that is marked already
+LINK = r"\[[^\[\]\n]*\]\(#\d+\)"
+SENTENCE = re.compile(rf"(?:{LINK}|(?!{LINK}).)*?(?:[.!?](?=\s)|\n)", re.DOTALL)
 BOLD = re.compile(r"\*\*.*?\*\*")
 # Up to so many words, without the punctuation or signs between them
 WORD = r"(?:[^\s,.;:!?()\[\]*—]|[.,](?=\d))+"
@@ -57,8 +58,8 @@ class Unmarked:
     """Passes on an answer a sentence at a time. `scenes` are those of the
     model's own marks, to which these are added"""
 
-    def __init__(self, scenes, meant, waters, level="surface"):
-        self.scenes, self.meant, self.level = scenes, meant, level
+    def __init__(self, scenes, meant, waters, level="surface", when=""):
+        self.scenes, self.meant, self.level, self.when = scenes, meant, level, when
         self.waters = [w for w in waters if w.lower() not in namesakes()]
         self.held = ""
 
@@ -99,11 +100,12 @@ class Unmarked:
         waters = self.waters if layer == "drifters" else named or self.waters
         if not waters:
             return None, None
-        depth = "bottom" if BOTTOM.search(sentence) and layer not in ("tide", "drifters", "depth") else None
+        on_surface = is_on_surface(sentence[:where[1]], sentence[where[1]:])
+        depth = "bottom" if BOTTOM.search(sentence) and not on_surface and layer not in ("tide", "drifters", "depth") else None
         asked = f"{layer}{'@' + depth if depth else ''}; {' + '.join(waters)}"
-        if not re.search(r"\bsurface\b", sentence, re.IGNORECASE):
+        if not on_surface:
             asked = at_level(asked, self.level)
-        scene = scene_of(asked)
+        scene = scene_of(at_time(asked, self.when))
         if not scene:
             return None, None
         # The same map again is the same scene, whatever its hours

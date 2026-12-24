@@ -122,6 +122,7 @@ export default function WaterMap({
   switches,
   scene,
   stage,
+  isTyping = false,
   onLook,
   sidePanel,
   footer,
@@ -144,6 +145,8 @@ export default function WaterMap({
   /** What an answer says, shown in place of the waters */
   scene: Scene | null
   stage: ReturnType<typeof useScene>
+  /** On a phone, where the keyboard and no drawer is over the map then */
+  isTyping?: boolean
   /** Where the pointer is, when there are drifters to look for; null once it
    * has left */
   onLook?: (spot: Spot | null) => void
@@ -184,6 +187,7 @@ export default function WaterMap({
             ...heights,
             values: field.values.array,
             valuesNext: field.valuesNext.array,
+            within: field.within?.array,
           },
           viewport.zoom
         )
@@ -269,6 +273,8 @@ export default function WaterMap({
       : null
   // Tilted for one that has a relief, also where the camera is already
   if (focus) focus.key += ` ${focus.pitch}`
+  // And again to the middle of what is left of the map
+  if (focus && isTyping) focus.key += " typing"
   // Until it is known where that is, the camera stays where it is
   const [lastFocus, setLastFocus] = useState<MapFocus | null>(null)
   if (scene ? focus && focus.key !== lastFocus?.key : lastFocus) {
@@ -375,8 +381,8 @@ export default function WaterMap({
         if (!isFullscreen) forgetFullscreen()
         onFullscreenChange?.(isFullscreen)
       }}
-      // The raised sea covers it
-      bathymetry={scene?.layer === "tide" ? "off" : "on"}
+      // The raised sea covers it where it is all of the map
+      bathymetry={scene?.layer === "tide" && !field?.within ? "off" : "on"}
       placeLabels={scene?.layer !== "tide"}
       floorField={
         field && level !== null

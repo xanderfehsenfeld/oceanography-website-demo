@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, type ReactNode } from "react"
+import { useEffect, useEffectEvent, useRef, type ReactNode } from "react"
 import {
   ActionBarPrimitive,
   AssistantRuntimeProvider,
@@ -28,6 +28,7 @@ import {
   type AskMessage,
   type AskTool,
 } from "./askApi"
+import { feedbackUrl, type AnswerToReport } from "./feedback"
 import QuestionInput from "./QuestionInput"
 import { useShownScene } from "./SceneContext"
 import type { Scene } from "./scenes"
@@ -55,11 +56,23 @@ const examplesFor = (water: string | null) =>
 
 /** Of the suggestions, the first ones that are about the water picked */
 const ABOUT_WATER = 3
+/** Left free above the newest question */
+const ABOVE_QUESTION_PX = 12
 /** As many as fit in one row; the others still complete what is typed */
 const SHOWN = 4
 
 const textOf = ({ content }: ThreadMessage) =>
   content.map((part) => (part.type === "text" ? part.text : "")).join("")
+
+/** What an answer to a question about drifters opens with */
+const showsDrifters = ({ layer }: Scene) =>
+  layer === "drifters" || layer === "arriving" || layer === "drifter"
+
+/** What a few words such as "tides" were taken to ask: told with the answer */
+const questionInFull = (answer: ThreadMessage | undefined) =>
+  answer?.role === "assistant"
+    ? (answer.metadata.custom.question as string | undefined)
+    : undefined
 
 /** The conversation, without questions that got no answer */
 export const toConversation = (
@@ -70,7 +83,7 @@ export const toConversation = (
     const next = messages[i + 1]
     const isUnanswered = message.role === "user" && next && !textOf(next)
     return text && message.role !== "system" && !isUnanswered
-      ? [{ role: message.role, text }]
+      ? [{ role: message.role, text: questionInFull(next) ?? text }]
       : []
   })
 
@@ -85,29 +98,52 @@ export function AskProvider({
   contextFor: (question: string) => string
   onQuestion?: (text: string) => void
   /** The first thing an answer has to show on the map */
-  onScene?: (scene: Scene) => void
+  onScene?: (scene: Scene | null) => void
   children: ReactNode
 }) {
   const adapter: ChatModelAdapter = {
     async *run({ messages, abortSignal }) {
       const conversation = toConversation(messages)
-      const question = conversation.at(-1)?.text ?? ""
+      const typed = conversation.at(-1)?.text ?? ""
+      let question = typed
+      const context = contextFor(question)
       onQuestion?.(question)
+      const askedAt = Date.now()
       let lead: string | null = null
-      for await (const { text, tools, scenes, choices } of streamAnswer(
+      let hasScenes = false
+      for await (const soFar of streamAnswer(
         conversation,
-        contextFor(question),
+        context,
         abortSignal
       )) {
-        if (scenes.length && scenes[0].key !== lead) {
-          lead = scenes[0].key
-          onScene?.(scenes[0])
+        const { text, tools, scenes, choices, model } = soFar
+        question = soFar.question ?? typed
+        hasScenes = scenes.length > 0
+        const first =
+          (/\bdrift/i.test(question) && scenes.find(showsDrifters)) ||
+          scenes.at(0)
+        if (first && first.key !== lead) {
+          lead = first.key
+          onScene?.(first)
         }
         yield {
           content: [{ type: "text", text }],
-          metadata: { custom: { tools, scenes, choices } },
+          metadata: {
+            custom: {
+              tools,
+              scenes,
+              choices,
+              context,
+              question: soFar.question,
+              model,
+              askedAt,
+              seconds: (Date.now() - askedAt) / 1000,
+            },
+          },
         }
       }
+      // What a draft showed that did not count after all
+      if (lead && !hasScenes) onScene?.(null)
     },
   }
   return (
@@ -116,6 +152,14 @@ export function AskProvider({
     </AssistantRuntimeProvider>
   )
 }
+
+const Disclaimer = () => (
+  <p className="text-[11px] leading-tight text-muted-foreground">
+    Google’s Gemini writes the answers from LiveOcean model results and can be
+    wrong. Google may read and keep what you type. Not for navigation, spill
+    response or rescue.
+  </p>
+)
 
 /** Where to ask, docked under the map: about anything, picked or not */
 export function AskDock({
@@ -207,11 +251,8 @@ export function AskDock({
           </ComposerPrimitive.Cancel>
         </AuiIf>
       </ComposerPrimitive.Root>
-      <p className="text-[11px] leading-tight text-muted-foreground">
-        {isSmall
-          ? "Written by Google’s Gemini: can be wrong. Google may keep what you type. Not for navigation or rescue."
-          : "Google’s Gemini writes the answers from LiveOcean model results and can be wrong. Google may read and keep what you type. Not for navigation, spill response or rescue."}
-      </p>
+      {/* Then it is under the answers */}
+      {!hasConversation && <Disclaimer />}
     </div>
   )
 }
@@ -226,22 +267,39 @@ export const useHasConversation = () =>
 export function AskAnswers() {
   const aui = useAui()
   const list = useRef<HTMLDivElement>(null)
+  const written = useRef<HTMLDivElement>(null)
   // The newest question at the top, so that a long answer is read from its
   // beginning: when it is asked. As it is written the text stays where it is
   const asked = useAuiState(({ thread }) => thread.messages.length)
+  // Again as the answer or the window grows, which there may be too little of
+  // at first (a phone's keyboard closes), until the reader moves the text
+  const pin = useEffectEvent(() => {
+    const element = list.current
+    const questions = element?.querySelectorAll<HTMLElement>("[data-question]")
+    if (element?.dataset.pinned && questions?.length)
+      element.scrollTop =
+        questions[questions.length - 1].offsetTop - ABOVE_QUESTION_PX
+  })
   useEffect(() => {
-    const questions =
-      list.current?.querySelectorAll<HTMLElement>("[data-question]")
-    if (questions?.length)
-      list.current!.scrollTop = questions[questions.length - 1].offsetTop
+    if (!list.current) return
+    list.current.dataset.pinned = "true"
+    pin()
   }, [asked])
+  useEffect(() => {
+    if (!list.current || !written.current) return
+    const observer = new ResizeObserver(() => pin())
+    observer.observe(list.current)
+    observer.observe(written.current)
+    return () => observer.disconnect()
+  }, [])
+  const unpin = () => delete list.current?.dataset.pinned
   return (
     <ThreadPrimitive.Root
       data-testid="answers"
-      className="map-surface not-prose flex h-full animate-in flex-col border-l text-base duration-500 fade-in slide-in-from-right-8 motion-reduce:animate-none max-md:border-t max-md:border-l-0"
+      className="map-surface not-prose flex h-full animate-in flex-col border-l text-base duration-500 fade-in slide-in-from-right-8 motion-reduce:animate-none max-md:border-l-0 max-md:slide-in-from-right-0"
       onPointerMove={(e) => e.stopPropagation()}
     >
-      <div className="flex items-center justify-between border-b px-5 py-2 max-md:px-4 max-md:py-1">
+      <div className="flex items-center justify-between border-b px-5 py-2 max-md:px-4 max-md:pt-0 max-md:pb-1.5">
         <h2 className="text-lg font-semibold max-md:text-sm">Answers</h2>
         <button
           type="button"
@@ -253,25 +311,37 @@ export function AskAnswers() {
       </div>
       <div
         ref={list}
+        data-answers
+        onPointerDown={unpin}
+        onWheel={unpin}
+        onKeyDown={unpin}
         className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 py-4 max-md:px-4 max-md:py-3"
       >
-        <ThreadPrimitive.Messages
-          components={{ UserMessage, AssistantMessage }}
-        />
-        {/* Room to bring the newest question to the top */}
-        <div aria-hidden className="min-h-[40%] shrink-0" />
+        <div ref={written} className="flex shrink-0 flex-col gap-3">
+          <ThreadPrimitive.Messages
+            components={{ UserMessage, AssistantMessage }}
+          />
+        </div>
+        {/* With room to bring the newest question to the top */}
+        <div className="min-h-[40%] shrink-0 border-t pt-2">
+          <Disclaimer />
+        </div>
       </div>
     </ThreadPrimitive.Root>
   )
 }
 
 function UserMessage() {
+  const id = useAuiState(({ message }) => message.id)
+  const inFull = useAuiState(({ thread: { messages } }) =>
+    questionInFull(messages[messages.findIndex((m) => m.id === id) + 1])
+  )
   return (
     <MessagePrimitive.Root
       data-question
       className="text-lg leading-snug font-semibold whitespace-pre-wrap not-first:mt-3 not-first:border-t not-first:pt-4"
     >
-      <MessagePrimitive.Parts />
+      {inFull ?? <MessagePrimitive.Parts />}
     </MessagePrimitive.Root>
   )
 }
@@ -286,6 +356,54 @@ export const useChoices = () =>
   )
 
 const NO_SCENES: Scene[] = []
+
+/** To an issue on GitHub with the question and the answer already in it */
+function FeedbackLink({
+  tools,
+  scenes,
+}: {
+  tools: AskTool[]
+  scenes: Scene[]
+}) {
+  const messages = useAuiState(({ thread }) => thread.messages)
+  const message = useAuiState(({ message }) => message)
+  const { shown } = useShownScene()
+  const { status } = message
+  const { context, question, model, askedAt, seconds } = message.metadata
+    .custom as Partial<AnswerToReport>
+  const url = feedbackUrl({
+    conversation: toConversation(
+      messages.slice(
+        0,
+        messages.findIndex(({ id }) => id === message.id)
+      )
+    ),
+    answer: textOf(message),
+    error:
+      status?.type === "incomplete" && status.error
+        ? String(status.error)
+        : undefined,
+    tools,
+    scenes,
+    shown,
+    context: context ?? "",
+    question,
+    model,
+    askedAt,
+    seconds,
+  })
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      title="Opens an issue on GitHub with this question and answer filled in"
+      className="float-right mt-3 text-sm text-muted-foreground underline underline-offset-2"
+    >
+      Give feedback
+    </a>
+  )
+}
 
 function AssistantMessage() {
   const tools = useAuiState(
@@ -347,9 +465,12 @@ function AssistantMessage() {
           </ActionBarPrimitive.Reload>
         </ErrorPrimitive.Root>
       </MessagePrimitive.Error>
+      {!isRunning && (
+        <FeedbackLink tools={tools ?? []} scenes={scenes ?? NO_SCENES} />
+      )}
       {!isRunning && !!tools?.length && (
         <details className="mt-3 text-sm text-muted-foreground">
-          <summary className="cursor-pointer">Data used</summary>
+          <summary className="w-fit cursor-pointer">Data used</summary>
           <ul className="mt-1 list-disc pl-5">
             {tools.map((tool, i) => (
               <li key={i}>{describeTool(tool)}</li>
