@@ -14,6 +14,7 @@
     "regions:build": "tsx scripts/places/build-regions.ts",
     "waters:build": "tsx scripts/places/build-waters.ts",
     "modelcheck:build": "tsx scripts/model-check/build.ts",
+    "samples:build": "tsx scripts/samples/build.ts",
     "home:media": "tsx scripts/home-media/build.ts",
     "start": "next start",
     "test": "vitest",

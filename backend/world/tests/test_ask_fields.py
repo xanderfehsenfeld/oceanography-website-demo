@@ -1,12 +1,12 @@
 import gzip
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
 
 import numpy as np
 import responses
 from django.test import SimpleTestCase
 
-from world.ask import fields, ocean, plumes, tools
+from world.ask import digest, fields, ocean, outlines, plumes, scenes, tools
 from world.ask.ocean import BASE, NO_DATA
 from world.ask.regions import model_cells, regions
 
@@ -41,6 +41,8 @@ class FieldTests(SimpleTestCase):
         ):
             patched.start()
             self.addCleanup(patched.stop)
+        fields._newest.clear()
+        self.addCleanup(fields._newest.clear)
         self.clear()
         self.addCleanup(self.clear)
         mocked = responses.RequestsMock(assert_all_requests_are_fired=False)
@@ -55,8 +57,8 @@ class FieldTests(SimpleTestCase):
             "regions": {"full": {"series": {"salt": {"surface": {"hours": [0, 4, 8]}}}}}})
 
     def clear(self):
-        for cached in (fields.grid, fields._frame, fields._maps, fields.daily, ocean.read_json,
-                       plumes._neighbours, plumes._nearest_river, plumes._at, plumes._outlines):
+        for cached in (fields.grid, fields.depths, fields._frame, fields._maps, fields.daily, ocean.read_json,
+                       plumes._neighbours, plumes._nearest_river, plumes.plumes_at, outlines._outlines):
             cached.cache_clear()
 
     def salt(self, step, values):
@@ -82,11 +84,48 @@ class FieldTests(SimpleTestCase):
         self.assertEqual(result["lowest_now"]["value"], 15)
         self.assertEqual(result["highest_now"]["value"], 25)
 
+    def test_how_usual_a_season_is(self):
+        # 20 psu, but 10 in the winter days of 2014, and a July unlike them
+        days = [date(2013, 1, 1) + timedelta(days=i) for i in range(4 * 365 + 1)]
+        values = np.array([10.0 if d.month in (12, 1) and d.year == 2014 else
+                           99.0 if d.month == 7 else 20.0 for d in days])
+        report = {"days": {"salt": {"surface": [12, 13, 14]}},
+                  "usual": {"salt": {"percentile": [20, 21, 22]}}}
+        with patch("world.ask.fields.daily", return_value=(days[0], values)), \
+                patch("world.ask.tools.timezone.now", return_value=NOW), \
+                patch("world.ask.digest.of_water", return_value=report):
+            result = tools.run("how_usual", {
+                "water": "Elliott Bay", "variable": "salt", "below": 15})
+        # Nothing of July; both ends of the year
+        self.assertEqual(result["lowest_and_highest"], [10, 20])
+        self.assertEqual(result["percent_of_the_record_below_15"], 25)
+        self.assertEqual(result["years_with_any_below_15"], [2014])
+        self.assertIn("fresher than 80% of days",
+                      result["forecast_each_day_against_the_record"][0])
+
     def test_ranks_waters(self):
         self.salt(1, self.plume())
         result = tools.run("rank_waters_now", {"variable": "salt", "within": "Puget Sound"})
         self.assertEqual([row.split(":")[0] for row in result["highest"]],
                          ["Central Puget Sound", "Elliott Bay"])
+
+    def test_the_depth_of_a_water(self):
+        depth = np.full((SIZE, SIZE), 10)
+        depth[5, 3], depth[6, 20], depth[:2] = 100, 60, NO_DATA
+        self.get(f"{BASE}/hypoxia/manifest.json", json={"depth": {
+            "file": "depth.bin.gz", "encoding": {"min": 0, "max": 254, "scale": "linear"}}})
+        self.get(f"{BASE}/hypoxia/depth.bin.gz", body=zipped(depth))
+        found = tools.run("sea_floor", {"water": "Elliott Bay"})
+        self.assertEqual(found["deepest"], "about 60 m (200 ft)")
+        self.assertEqual(found["deepest_point"]["lat"], round(LAT[6], 4))
+        self.assertGreater(found["percent_shallower_than_20_m"], 98)
+        found = tools.run("sea_floor", {})
+        self.assertEqual(found["deepest"], "about 100 m (330 ft)")
+        self.assertEqual(found["deepest_waters"], ["Central Puget Sound: about 100 m (330 ft)",
+                                                   "Elliott Bay: about 60 m (200 ft)"])
+        scene = scenes.scene_of("bathymetry; Elliott Bay")
+        self.assertEqual((scene["layer"], scene["deepest"]),
+                         ("depth", [round(LAT[6], 4), round(LON[20], 4), 60]))
 
     def test_a_plume_is_the_fresh_patch_at_the_mouth_only(self):
         self.salt(1, self.plume())
@@ -111,6 +150,7 @@ class FieldTests(SimpleTestCase):
         response = self.client.get("/api/ask/plumes")
         self.assertEqual(response.json()["at"], "2026-12-22T04:00:00+00:00")
         [plume] = response.json()["plumes"]
+        self.assertIn("Duwamish River (Green River)", [r[0] for r in response.json()["rivers"]])
         [[ring]] = plume["outline"]["coordinates"]
         self.assertAlmostEqual(min(x for x, _ in ring), LON[-4] - 0.004, delta=0.002)
         self.assertAlmostEqual(max(y for _, y in ring), LAT[15] + 0.003, delta=0.002)
@@ -146,6 +186,39 @@ class FieldTests(SimpleTestCase):
         first, values = fields.daily("salt", frozenset([number("Elliott Bay")]))
         self.assertEqual(first, date(2013, 1, 1))
         np.testing.assert_allclose(values, [20, 21, 20.5])
+
+    def report(self):
+        with patch("world.ask.tools.timezone.now", return_value=NOW), patch(
+                "world.ask.tools.DriftForecast.objects.filter", return_value=[]):
+            return tools.run("water_report", {"water": "Elliott Bay"})
+
+    def test_report_from_the_digest(self):
+        levels = [0, 1, 2, 1, 0, -1, 0, 1, 0]
+        digest._of.cache_clear()
+        self.addCleanup(digest._of.cache_clear)
+        self.get(f"{BASE}/forecast/d/digest.json", json={"notable": [], "waters": {
+            "Elliott Bay": {"days": {"salt": {"surface": [25, 26, 27]}},
+                            "plumes": {"Test River": {"percent": [11, 5, 0], "salinity": 15}},
+                            "sea_level_m": levels}}})
+        report = self.report()
+        self.assertEqual(
+            report["forecast"]["daily_means_by_level"]["salt"]["surface"], [25, 26, 27])
+        self.assertEqual([t["tide"] for t in report["tide"]["coming"]], ["high"])
+        self.assertEqual(report["tide"]["now"], "rising (flood)")
+        self.assertEqual(report["rivers_near"], [{"river": "Test River", "km_by_water": 0}])
+        self.assertEqual(report["real_samples_2013_2023"]["measured_by"],
+                         ["WA Department of Ecology"])
+        self.assertIn("no archived forecast", report["drifters_next_24_hours"]["error"])
+
+    def test_report_without_a_digest(self):
+        digest._of.cache_clear()
+        self.salt(1, np.full((SIZE, SIZE), 200))
+        with patch("world.ask.tools.LIVE", [("salt", "surface")]):
+            report = self.report()
+        self.assertEqual(report["forecast"], {
+            "only_now": {"salt at the surface, psu": 20},
+            "river_plumes_percent_of_it_covered_now": "none"})
+        self.assertIn("no tides", report["tide"]["error"])
 
 
 class DataTests(SimpleTestCase):

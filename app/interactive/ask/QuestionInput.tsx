@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
 import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react"
 
 import { MAX_QUESTION_LENGTH } from "./askApi"
@@ -22,13 +22,28 @@ const completionOf = (suggestions: string[], typed: string) =>
  */
 export default function QuestionInput({
   suggestions,
+  placeholder,
 }: {
   suggestions: string[]
+  placeholder: string
 }) {
   const aui = useAui()
   const typed = useAuiState(({ composer }) => composer.text)
+  const messages = useAuiState(({ thread }) => thread.messages.length)
   const input = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
+
+  // Ready to be typed in when the page has loaded, and for the next question:
+  // the button that sent the last one is gone, and the focus with it.
+  // Not on a touch screen, where the keyboard would cover the map, and not
+  // when the reader is already somewhere else
+  useEffect(() => {
+    if (
+      document.activeElement === document.body &&
+      window.matchMedia("(pointer: fine)").matches
+    )
+      input.current?.focus({ preventScroll: true })
+  }, [messages])
 
   // What was typed when the reader sent the suggestion away
   const [dismissed, setDismissed] = useState<string | null>(null)
@@ -68,18 +83,18 @@ export default function QuestionInput({
         ref={input}
         aria-label="Your question"
         aria-describedby={rest ? hintId : undefined}
-        placeholder="Ask anything about these waters"
+        placeholder={placeholder}
         autoFocus={false}
         minRows={1}
         maxRows={4}
         maxLength={MAX_QUESTION_LENGTH}
         onKeyDown={onKeyDown}
-        className="block min-h-17 w-full resize-none rounded-md border border-input bg-background px-3 py-1.5 text-sm break-words outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="block min-h-11 w-full resize-none rounded-md border border-input bg-background px-3 py-1.5 text-sm break-words outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 max-md:py-2 max-md:text-base md:min-h-17"
       />
       {/* The same text in the same place, to put the rest after it */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 overflow-hidden border border-transparent px-3 py-1.5 text-sm break-words whitespace-pre-wrap"
+        className="pointer-events-none absolute inset-0 overflow-hidden border border-transparent px-3 py-1.5 text-sm break-words whitespace-pre-wrap max-md:py-2 max-md:text-base"
       >
         <span className="invisible">{typed}</span>
         {rest && (

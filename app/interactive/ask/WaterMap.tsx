@@ -1,16 +1,62 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
-import type { PickingInfo } from "@deck.gl/core"
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
+import type { PickingInfo, Viewport } from "@deck.gl/core"
+import type { MaskExtensionProps } from "@deck.gl/extensions"
 import { GeoJsonLayer, PathLayer, SolidPolygonLayer } from "@deck.gl/layers"
 import { animate } from "motion"
 import { useTheme } from "next-themes"
 
 import { regionAt } from "@/lib/places/regions"
-import DeckMap, { type MapSwitch } from "@/components/map/deck/deck-map"
+import DeckMap, {
+  DEFAULT_3D_PITCH,
+  SEA_MASK_ID,
+  type MapFocus,
+  type MapSwitch,
+} from "@/components/map/deck/deck-map"
+import {
+  placeUnder,
+  raisedBy,
+  raisedViewport,
+} from "@/components/map/deck/height-layer"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
+import { useWideWindow } from "@/components/map/deck/land/map-frame"
+import { pathwaysOriginAt } from "@/components/map/deck/pathways-map"
+import { ShoreLineExtension } from "@/components/map/deck/smooth-mask"
+import { depthZ } from "@/components/map/deck/terrain"
+import {
+  useSeaFloorChoice,
+  useSeaFloorShown,
+} from "@/components/map/deck/use-terrain-mode"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
+import { plainName, type Place } from "./places"
+import {
+  boundsRound,
+  INLAND_REGION,
+  pitchFor,
+  viewRound,
+  WHOLE_REGION,
+  type River,
+  type Scene,
+} from "./scenes"
+import {
+  levelNow,
+  LIT,
+  riverLayers,
+  roughDepth,
+  sceneLayers,
+} from "./SceneView"
+import { depthAt, placeOnFloor } from "./seaFloor"
+import type { Spot } from "./useExplore"
+import type { useScene } from "./useScene"
 import {
   isDrawnAt,
   plumeAt,
@@ -21,6 +67,8 @@ import {
   type WaterShape,
 } from "./waters"
 
+/** No deeper than this in the model, m */
+const DEEPEST_M = 4000
 /** The cells are about 100 m; one of grace at the shore */
 const NEAR_CELLS = 1
 type RGB = [number, number, number]
@@ -32,8 +80,35 @@ const PLUME: Record<"light" | "dark", RGB> = {
   light: [4, 120, 87],
   dark: [110, 231, 183],
 }
-const PICKED: RGB = [245, 158, 11]
+const shoreLine = new ShoreLineExtension()
+/** The pointer must move this far for other drifters, screen pixels */
+const LOOK_AGAIN_PX = 4
 const FLAT = { depthWriteEnabled: false } as const
+
+/** What is drawn of some waters: with all of a group, no lines within it */
+const drawnOf = (waters: OceanWaters | null, ids: readonly string[]) => {
+  const wanted = new Set(ids)
+  return {
+    shapes: waters?.shapes.filter(({ water }) => wanted.has(water.id)) ?? [],
+    borders:
+      waters?.borders.filter(
+        ({ between: [a, b] }) => wanted.has(a.id) !== wanted.has(b.id)
+      ) ?? [],
+  }
+}
+
+/** "/ask" leads to the page with this in its address (app/ask/route.ts) */
+const FULLSCREEN = "fullscreen"
+const isLinkToFullscreen = () =>
+  new URLSearchParams(window.location.search).has(FULLSCREEN)
+
+/** Once it is left, loading the page again does not bring it back */
+const forgetFullscreen = () => {
+  if (!isLinkToFullscreen()) return
+  const url = new URL(window.location.href)
+  url.searchParams.delete(FULLSCREEN)
+  window.history.replaceState(window.history.state, "", url)
+}
 
 /** The waters of the whole model, to pick one from, and the river plumes */
 export default function WaterMap({
@@ -41,25 +116,52 @@ export default function WaterMap({
   plumes,
   picked,
   onPick,
+  pointed,
   controls,
   landPanels,
   switches,
+  scene,
+  stage,
+  onLook,
+  sidePanel,
+  footer,
+  heightClassName,
+  onFullscreenChange,
 }: {
   waters: OceanWaters | null
   /** None when they are not shown */
   plumes: Plume[]
   picked: Water | null
-  onPick: (water: Water, at: { lng: number; lat: number }) => void
+  onPick: (
+    water: Water,
+    at: { lng: number; lat: number; depth: number | null }
+  ) => void
+  /** Named in an answer, and pointed at there */
+  pointed: Place | null
   controls: ReactNode
   landPanels: LandPanel[]
   switches: MapSwitch[]
+  /** What an answer says, shown in place of the waters */
+  scene: Scene | null
+  stage: ReturnType<typeof useScene>
+  /** Where the pointer is, when there are drifters to look for; null once it
+   * has left */
+  onLook?: (spot: Spot | null) => void
+  sidePanel?: ReactNode
+  footer?: ReactNode
+  heightClassName?: string
+  onFullscreenChange?: (isFullscreen: boolean) => void
 }) {
   const [hover, setHover] = useState<{
     water: Water
     plume: Plume | null
+    /** How deep it is, m, while the map is about what is below the surface */
+    depth: number | null
     x: number
     y: number
   } | null>(null)
+  // The map is only ever made in a browser, so there is an address to read
+  const [startsFullscreen] = useState(isLinkToFullscreen)
   const theme = useTheme().resolvedTheme === "dark" ? "dark" : "light"
 
   // The water picked fades in
@@ -71,33 +173,185 @@ export default function WaterMap({
     return () => fade.stop()
   }, [picked, reducedMotion])
 
-  const under = ({ coordinate }: PickingInfo) => {
+  // The raised sea hides what is behind it: things are placed on it, and the
+  // pointer is on whatever of it is in front
+  const { map: field, heights } = stage
+  const raisedAt = (viewport: Viewport) =>
+    field && heights
+      ? raisedBy(
+          {
+            ...field,
+            ...heights,
+            values: field.values.array,
+            valuesNext: field.valuesNext.array,
+          },
+          viewport.zoom
+        )
+      : null
+
+  // What lies below the surface is drawn there, if the map has a floor and it
+  // is not switched off: then that is where the pointer is, and things are
+  const { depth: level, seaFloor } = stage
+  const hasFloor = useSeaFloorShown()
+  const isBelow = level !== null && hasFloor
+
+  // An answer about what is below the surface switches the floor on: without
+  // it that would lie on the surface. It can be switched off again
+  const [wantsFloor, toggleFloor] = useSeaFloorChoice()
+  const showFloor = useEffectEvent(() => {
+    if (level !== null && !wantsFloor) toggleFloor()
+  })
+  useEffect(() => showFloor(), [scene?.key])
+
+  const under = ({ coordinate, viewport, x, y }: PickingInfo) => {
     if (!coordinate || !waters) return null
-    const [lng, lat] = coordinate
+    const raised = viewport && raisedAt(viewport)
+    const [lng, lat] = raised
+      ? placeUnder(viewport, [x, y], raised)
+      : viewport && isBelow && seaFloor
+        ? placeOnFloor(
+            viewport,
+            [x, y],
+            (lng, lat) => depthAt(seaFloor, lng, lat),
+            DEEPEST_M,
+            level
+          )
+        : coordinate
     const region = regionAt(waters.grid, lng, lat, NEAR_CELLS)
     const water = region && waters.byId.get(region.id)
-    return water ? { water, lng, lat } : null
+    if (!water) return null
+    const depth = level !== null && seaFloor && depthAt(seaFloor, lng, lat)
+    return { water, lng, lat, depth: depth || null }
   }
 
-  const highlight = (id: string, water: Water, alpha: number, opacity = 1) => [
+  // The drifters near the pointer, from anew once it has moved a little. Over
+  // land the last ones stay
+  const isMoving = useRef(false)
+  const lookedAt = useRef<{ x: number; y: number } | null>(null)
+  const look = (
+    { viewport, x, y }: PickingInfo,
+    at: ReturnType<typeof under>
+  ) => {
+    if (!onLook || !at || !viewport || isMoving.current) return
+    const last = lookedAt.current
+    if (last && Math.hypot(x - last.x, y - last.y) < LOOK_AGAIN_PX) return
+    const origin = pathwaysOriginAt(viewport, x, y)
+    if (!origin) return
+    lookedAt.current = { x, y }
+    onLook({
+      lat: origin.latitude,
+      lng: origin.longitude,
+      radiusMeters: origin.radiusMeters,
+      water: at.water.name,
+    })
+  }
+
+  const leave = () => {
+    lookedAt.current = null
+    onLook?.(null)
+  }
+
+  // The camera goes where the scene is, once for each place: a phrase about
+  // the same place only changes what is seen there
+  const isWide = useWideWindow()
+  const isWhole = stage.area === WHOLE_REGION
+  const area = isWhole && !isWide ? INLAND_REGION : stage.area
+  const focus: MapFocus | null =
+    scene && area
+      ? {
+          key: [area.lat, area.lng, area.km].map((x) => x.toFixed(3)).join(),
+          bounds: isWhole ? boundsRound(area) : viewRound(area),
+          pitch:
+            scene.layer === "tide" || level !== null
+              ? DEFAULT_3D_PITCH
+              : pitchFor(area),
+        }
+      : null
+  // Tilted for one that has a relief, also where the camera is already
+  if (focus) focus.key += ` ${focus.pitch}`
+  // Until it is known where that is, the camera stays where it is
+  const [lastFocus, setLastFocus] = useState<MapFocus | null>(null)
+  if (scene ? focus && focus.key !== lastFocus?.key : lastFocus) {
+    setLastFocus(focus)
+    // The map moves away under a pointer that is still
+    setHover(null)
+  }
+  // One thing at a time: the waters give way to what is shown in them, but can
+  // still be pointed at and picked
+  const isPlace = !scene || scene.layer === "place"
+
+  // The same list at every frame, or its shapes are worked out again at each
+  const patches = useMemo(
+    () =>
+      plumes.map(({ outline }) => ({
+        type: "Feature" as const,
+        properties: {},
+        geometry: outline,
+      })),
+    [plumes]
+  )
+
+  // Pointed at on the map, or by its name in an answer. The same lists while
+  // it is the same: the map is drawn again at every frame of a scene
+  const hoveredId = hover?.water.id
+  const lit = useMemo(
+    () => drawnOf(waters, pointed?.waters ?? (hoveredId ? [hoveredId] : [])),
+    [waters, pointed, hoveredId]
+  )
+  const pickedId = picked?.id
+  const chosen = useMemo(
+    () => drawnOf(waters, pickedId ? [pickedId] : []),
+    [waters, pickedId]
+  )
+  const isChosenLit = !pointed && hoveredId === pickedId
+  const sceneRivers = scene?.rivers
+  const rivers = useMemo(() => {
+    const named = (sceneRivers ?? []).map(([name]) => name)
+    return [
+      ...(sceneRivers ?? []),
+      ...(pointed?.rivers ?? [])
+        .map(([name, ...at]): River => [plainName(name), ...at])
+        .filter(([name]) => !named.includes(name)),
+    ]
+  }, [sceneRivers, pointed])
+
+  const highlight = (
+    id: string,
+    { shapes, borders }: ReturnType<typeof drawnOf>,
+    alpha: number,
+    opacity = 1
+  ) => [
     new SolidPolygonLayer<WaterShape>({
       id: `water-${id}`,
-      data: waters?.shapes.filter((shape) => shape.water === water) ?? [],
+      data: shapes,
       getPolygon: ({ polygon }) => polygon as never,
-      getFillColor: [...PICKED, alpha],
+      getFillColor: [...LIT, alpha],
       opacity,
+      updateTriggers: { getFillColor: alpha },
       parameters: FLAT,
     }),
     new PathLayer<WaterBorder>({
       id: `water-${id}-border`,
-      data:
-        waters?.borders.filter(({ between }) => between.includes(water)) ?? [],
+      data: borders,
       getPath: ({ path }) => path,
-      getColor: [...PICKED, 255],
-      getWidth: 2,
+      getColor: [...LIT, 255],
+      getWidth: 3,
       widthUnits: "pixels",
       opacity,
       parameters: FLAT,
+    }),
+    // The rest of its outline: the shape goes on inland, and is seen only up
+    // to the shore
+    new SolidPolygonLayer<WaterShape, MaskExtensionProps>({
+      id: `water-${id}-shore`,
+      data: shapes,
+      getPolygon: ({ polygon }) => polygon as never,
+      getFillColor: [...LIT, 255],
+      opacity,
+      parameters: FLAT,
+      extensions: [shoreLine],
+      maskId: SEA_MASK_ID,
+      maskByInstance: false,
     }),
   ]
 
@@ -112,31 +366,76 @@ export default function WaterMap({
       controls={controls}
       landPanels={landPanels}
       switches={switches}
-      coastline={{ color: [...WATER[theme], 255], width: 1.5 }}
+      focus={lastFocus}
+      sidePanel={sidePanel}
+      footer={footer}
+      heightClassName={heightClassName}
+      startsFullscreen={startsFullscreen}
+      onFullscreenChange={(isFullscreen) => {
+        if (!isFullscreen) forgetFullscreen()
+        onFullscreenChange?.(isFullscreen)
+      }}
+      // The raised sea covers it
+      bathymetry={scene?.layer === "tide" ? "off" : "on"}
+      placeLabels={scene?.layer !== "tide"}
+      floorField={
+        field && level !== null
+          ? {
+              ...field,
+              contour: null,
+              depth: Number.isFinite(level) ? level : undefined,
+            }
+          : null
+      }
+      // Under data the basemap's own thin grey line, as on the other maps
+      coastline={
+        isPlace ? { color: [...WATER[theme], 255], width: 1.5 } : undefined
+      }
+      overlayLayers={({ isDark }) =>
+        riverLayers(
+          rivers,
+          isDark,
+          (pointed?.rivers ?? []).map(([name]) => plainName(name))
+        )
+      }
       hoverTarget={hover ? "clickable" : "none"}
       onHover={(info) => {
         const at = under(info)
+        // Off the map, onto a panel that lies over it
+        if (info.x < 0) leave()
+        else look(info, at)
         setHover(
           at && {
             water: at.water,
+            depth: at.depth,
             plume: plumeAt(plumes, at.lng, at.lat),
             x: info.x,
             y: info.y,
           }
         )
       }}
-      onPointerLeave={() => setHover(null)}
+      onPointerLeave={() => {
+        setHover(null)
+        leave()
+      }}
+      onInteractingChange={(interacting) => {
+        isMoving.current = interacting
+      }}
       onClick={(info) => {
         const at = under(info)
+        // A tap has no hover before it
+        look(info, at)
         if (at) onPick(at.water, at)
       }}
-      layers={({ viewState }) => {
+      layers={({ viewState, isDark }) => {
         if (!waters) return []
         // In steps, so that a layer is not made again at every frame of a zoom
         const zoom = Math.floor(viewState.zoom * 4) / 4
         return [
+          ...(scene ? sceneLayers(scene, stage, isDark) : []),
           new SolidPolygonLayer<WaterShape>({
             id: "waters",
+            visible: isPlace,
             data: waters.shapes,
             getPolygon: ({ polygon }) => polygon as never,
             getFillColor: [...WATER[theme], 45],
@@ -145,11 +444,8 @@ export default function WaterMap({
           }),
           new GeoJsonLayer({
             id: "plumes",
-            data: plumes.map(({ outline }) => ({
-              type: "Feature" as const,
-              properties: {},
-              geometry: outline,
-            })),
+            visible: isPlace,
+            data: patches,
             getFillColor: [...PLUME[theme], 70],
             getLineColor: [...PLUME[theme], 230],
             getLineWidth: 1.5,
@@ -157,19 +453,9 @@ export default function WaterMap({
             updateTriggers: { getFillColor: theme, getLineColor: theme },
             parameters: FLAT,
           }),
-          ...(hover && hover.water !== picked
-            ? highlight("hover", hover.water, 70)
-            : []),
-          ...(picked
-            ? highlight(
-                "picked",
-                picked,
-                130,
-                reducedMotion ? 1 : pickedOpacity
-              )
-            : []),
           new PathLayer<WaterBorder>({
             id: "water-borders",
+            visible: isPlace,
             data: waters.borders,
             getPath: ({ path }) => path,
             getColor: (border) => [
@@ -182,26 +468,127 @@ export default function WaterMap({
             updateTriggers: { getColor: [theme, zoom] },
             parameters: FLAT,
           }),
+          // Over the borders, which would hide theirs. Not under the raised sea
+          ...(lit.shapes.length && !isChosenLit && !heights
+            ? highlight("hover", lit, isPlace ? 70 : 0)
+            : []),
+          // It stays while there is data, as an outline that hides none of it
+          ...(picked && !heights
+            ? highlight(
+                "picked",
+                chosen,
+                isPlace ? 130 : 0,
+                reducedMotion ? 1 : pickedOpacity
+              )
+            : []),
         ]
       }}
-      overlay={
-        hover && (
-          <span
-            aria-hidden
-            className="map-surface pointer-events-none absolute top-0 left-0 z-[5] rounded border px-1.5 py-0.5 text-center text-xs font-medium whitespace-nowrap"
-            style={{
-              transform: `translate(${hover.x}px, ${hover.y}px) translate(-50%, calc(-100% - 12px))`,
-            }}
-          >
-            {hover.water.name}
-            {hover.plume && (
-              <span className="block font-normal">
-                Fresh patch, probably from the {hover.plume.river}
-              </span>
+      overlay={({ viewport }) => {
+        const raised = raisedAt(viewport)
+        const named =
+          raised &&
+          stage.spot &&
+          raisedViewport(viewport, raised).project([
+            stage.spot.lng,
+            stage.spot.lat,
+          ])
+        return (
+          <>
+            {/* On a phone the legend says it: there is no room for both */}
+            {named && scene && isWide && !hover && (
+              <Tag x={named[0]} y={named[1]}>
+                {scene.water}
+                <span className="block font-normal tabular-nums">
+                  {levelNow(scene, stage)}
+                </span>
+                <span
+                  aria-hidden
+                  className="absolute top-full left-1/2 h-3 border-l border-current"
+                />
+              </Tag>
             )}
-          </span>
+            {scene?.deepest && !hover && (
+              <Deepest
+                viewport={viewport}
+                deepest={scene.deepest}
+                isBelow={isBelow}
+              />
+            )}
+            {hover && (
+              <Tag x={hover.x} y={hover.y}>
+                {hover.water.name}
+                {hover.depth !== null && (
+                  <span className="block font-normal tabular-nums">
+                    {roughDepth(hover.depth)} deep
+                  </span>
+                )}
+                {hover.plume && (
+                  <span className="block font-normal">
+                    Fresh patch, probably from the {hover.plume.river}
+                  </span>
+                )}
+              </Tag>
+            )}
+          </>
         )
-      }
+      }}
     />
   )
 }
+
+/** Half as wide as the deepest point's name, px */
+const TAG_HALF = 85
+
+/** Where the sea is deepest, on the floor */
+function Deepest({
+  viewport,
+  deepest: [lat, lng, metres],
+  isBelow,
+}: {
+  viewport: Viewport
+  deepest: NonNullable<Scene["deepest"]>
+  isBelow: boolean
+}) {
+  const [x, y] = viewport.project([
+    lng,
+    lat,
+    isBelow ? depthZ(metres, viewport.zoom) : 0,
+  ])
+  return (
+    <>
+      <span
+        aria-hidden
+        className="pointer-events-none absolute top-0 left-0 z-[5] size-3 rounded-full border-2 border-white bg-amber-500 shadow"
+        style={{ transform: `translate(${x}px, ${y}px) translate(-50%, -50%)` }}
+      />
+      {/* All of it on the map, also at the end of the model */}
+      <Tag x={Math.max(TAG_HALF, Math.min(viewport.width - TAG_HALF, x))} y={y}>
+        Deepest
+        <span className="block font-normal tabular-nums">
+          {roughDepth(metres)}
+        </span>
+      </Tag>
+    </>
+  )
+}
+
+/** A name just above a point of the map */
+const Tag = ({
+  x,
+  y,
+  children,
+}: {
+  x: number
+  y: number
+  children: ReactNode
+}) => (
+  <span
+    aria-hidden
+    className="map-surface pointer-events-none absolute top-0 left-0 z-[5] rounded border px-1.5 py-0.5 text-center text-xs font-medium whitespace-nowrap"
+    style={{
+      transform: `translate(${x}px, ${y}px) translate(-50%, calc(-100% - 12px))`,
+    }}
+  >
+    {children}
+  </span>
+)

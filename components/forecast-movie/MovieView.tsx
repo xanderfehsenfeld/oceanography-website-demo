@@ -66,18 +66,17 @@ import {
 } from "@/app/interactive/ocean/forecast/variables"
 
 import {
-  buildDrifters,
   driftersAt,
+  loadDrifters,
   metresBetween,
   trailOf,
   type DrifterSet,
-  type TrackJson,
 } from "./drifters"
 import { explorerLink } from "./explorer-link"
 import { isobaths as isobathsOf } from "./isobaths"
 import { aspectOf, closeUpHeight, FILL_ZOOM, mapHeight } from "./map-height"
 import MovieMap from "./MovieMap"
-import { DRIFTER_FILES, type MovieInset, type MovieSpec } from "./movies"
+import type { MovieInset, MovieSpec } from "./movies"
 
 const HOUR_MS = 3_600_000
 const NO_INSETS: MovieInset[] = []
@@ -119,22 +118,6 @@ const TRAIL_HOURS = 6
 const CONCURRENCY = 6
 
 const SWR_ONCE = { revalidateOnFocus: false, refreshInterval: 30 * 60_000 }
-
-async function loadDrifters(
-  id: keyof typeof DRIFTER_FILES
-): Promise<DrifterSet> {
-  const get = async (file: string) => {
-    const res = await fetch(`/api/liveocean-web/${file}`)
-    if (!res.ok) throw new Error(`${res.status} for ${file}`)
-    return res.json()
-  }
-  const { tracks, times } = DRIFTER_FILES[id]
-  const [t, h] = await Promise.all([
-    get(tracks) as Promise<TrackJson[]>,
-    get(times) as Promise<{ t: string[] }[]>,
-  ])
-  return buildDrifters(t, h[0].t)
-}
 
 /** Depth of the sea floor on the whole region's grid, m */
 async function loadDepth(): Promise<Float32Array> {

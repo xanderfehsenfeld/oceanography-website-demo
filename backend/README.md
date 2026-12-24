@@ -117,6 +117,21 @@ here; the page only draws and asks:
   than its surroundings, joined to a river's mouth (`ask/rivers.py`, placed by
   hand) and put down to the nearest river by water. An estimate: the model has
   no tracer for each river.
+- `ask/digest.py` reads `forecast/<date>/digest.json`, which the forecast job
+  writes (`oceanpipe/digest.py`): averages, sea level and what is unusual for
+  each water. Without it `water_report` works the main numbers out itself,
+  which is slower.
+- `ask/samples.py` has the bottle and CTD casts of 2013-2023, in
+  `world/data/samples.json.gz`, written by `pnpm run samples:build`.
+- `ask/scenes.py` is what the map shows for a phrase. Gemini marks phrases as
+  `[phrase](show: layer@level; Water; from to until)`; a mark that makes sense
+  becomes `[phrase](#1)` and a scene, any other becomes plain words.
+
+With `Accept: application/x-ndjson` the answer is streamed, one JSON object a
+line: `{"tool"}`, `{"scene"}`, `{"text"}` (a piece to add), `{"reset": true}`
+(drop the text so far), then `{"done": true}` or `{"error"}`. Otherwise it is
+`{answer, tools}` in one piece.
+
 - The waters are in `world/data/ocean-waters.bin`, the map's own outlines, and
   `water-cells.bin.gz`, the same for each cell of the model's grid. Both are
   written by `pnpm run waters:build`, which has to be run again if the grid

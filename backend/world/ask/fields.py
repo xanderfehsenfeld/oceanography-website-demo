@@ -2,6 +2,7 @@
 2013-2024 hindcast's maps and daily series. A water is given as the places of
 its regions in regions(), counted from 1 (tools._water)."""
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from functools import cache, lru_cache
@@ -41,11 +42,41 @@ def cells_in(values) -> np.ndarray:
     return np.isin(grid()["water"], list(values))
 
 
+@cache
+def depths() -> np.ndarray:
+    """How deep the model's sea is in each of grid()'s cells, m. Stored in one
+    byte each, so to about 3%"""
+    found = read_json("hypoxia/manifest.json")["depth"]
+    data = np.frombuffer(fetch_bytes(f"hypoxia/{found['file']}"), np.uint8)
+    return decode_table(found["encoding"])[data[grid()["cells"]]]
+
+
+def deepest(inside) -> tuple[float, float, float] | None:
+    """Latitude, longitude and depth of a water's deepest cell"""
+    g, depth = grid(), depths()
+    at = np.flatnonzero(inside & np.isfinite(depth))
+    if not at.size:
+        return None
+    cell = at[np.argmax(depth[at])]
+    return round(float(g["lat"][cell]), 4), round(float(g["lon"][cell]), 4), float(depth[cell])
+
+
 # ------------------------------------------------------------------ forecast
 
+# How long a forecast is the latest without looking again
+LATEST_SECONDS = 300
+_newest: dict = {}
+
+
 def latest() -> dict:
-    # Not cached: there is a new one every day
-    return read_json("forecast/" + fetch_json("forecast/latest.json")["manifest"])
+    """The manifest of the newest forecast. For an hour after there is a new
+    one, storage still gives the old one now and then: never go back to it, or
+    one answer would be about both."""
+    if not _newest or time.monotonic() > _newest["until"]:
+        path = fetch_json("forecast/latest.json")["manifest"]
+        _newest["path"] = max(path, _newest.get("path", ""))
+        _newest["until"] = time.monotonic() + LATEST_SECONDS
+    return read_json("forecast/" + _newest["path"])
 
 
 @lru_cache(maxsize=24)

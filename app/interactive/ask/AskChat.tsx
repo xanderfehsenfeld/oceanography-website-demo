@@ -15,23 +15,28 @@ import {
   type ChatModelAdapter,
   type ThreadMessage,
 } from "@assistant-ui/react"
+import { LuArrowUp, LuSquare } from "react-icons/lu"
 import useSWR from "swr"
 
 import { Button } from "@/components/ui/button"
-import TypedText from "@/app/interactive/drifters/_pathways/TypedText"
 
+import AnswerText from "./AnswerText"
 import {
   describeTool,
   fetchAskEnabled,
-  sendQuestion,
+  streamAnswer,
   type AskMessage,
   type AskTool,
 } from "./askApi"
 import QuestionInput from "./QuestionInput"
+import { useShownScene } from "./SceneContext"
+import type { Scene } from "./scenes"
 
 const EXAMPLES = [
+  "What is interesting in the water right now?",
   "Which river plumes are out there now?",
   "Where is the water most acidic?",
+  "Where is the deepest point, and how deep is it?",
   "Which waters have the longest drifter tracks?",
   "What is the fastest water in Admiralty Inlet, and when?",
   "Which rivers feed Budd Inlet?",
@@ -42,11 +47,14 @@ const examplesFor = (water: string | null) =>
   water
     ? [
         `What is ${water} like right now?`,
+        `Where does the water in ${water} go today?`,
         `Is there a river plume in ${water}?`,
         ...EXAMPLES,
       ]
     : EXAMPLES
 
+/** Of the suggestions, the first ones that are about the water picked */
+const ABOUT_WATER = 3
 /** As many as fit in one row; the others still complete what is typed */
 const SHOWN = 4
 
@@ -68,23 +76,37 @@ export const toConversation = (
 
 /** The conversation's state, for the dock and the card on the map */
 export function AskProvider({
-  context,
+  contextFor,
+  onQuestion,
+  onScene,
   children,
 }: {
   /** What is picked on the page: the assistant is told */
-  context: string
+  contextFor: (question: string) => string
+  onQuestion?: (text: string) => void
+  /** The first thing an answer has to show on the map */
+  onScene?: (scene: Scene) => void
   children: ReactNode
 }) {
   const adapter: ChatModelAdapter = {
-    async run({ messages, abortSignal }) {
-      const { text, tools } = await sendQuestion(
-        toConversation(messages),
-        context,
+    async *run({ messages, abortSignal }) {
+      const conversation = toConversation(messages)
+      const question = conversation.at(-1)?.text ?? ""
+      onQuestion?.(question)
+      let lead: string | null = null
+      for await (const { text, tools, scenes, choices } of streamAnswer(
+        conversation,
+        contextFor(question),
         abortSignal
-      )
-      return {
-        content: [{ type: "text", text }],
-        metadata: { custom: { tools } },
+      )) {
+        if (scenes.length && scenes[0].key !== lead) {
+          lead = scenes[0].key
+          onScene?.(scenes[0])
+        }
+        yield {
+          content: [{ type: "text", text }],
+          metadata: { custom: { tools, scenes, choices } },
+        }
       }
     },
   }
@@ -98,55 +120,97 @@ export function AskProvider({
 /** Where to ask, docked under the map: about anything, picked or not */
 export function AskDock({
   water,
+  isSmall = false,
   children,
 }: {
   water: string | null
+  /** On a phone: as low as it can be */
+  isSmall?: boolean
   /** Beside the question */
   children?: ReactNode
 }) {
   const { data: enabled, isLoading } = useSWR("ask-enabled", fetchAskEnabled)
   const suggestions = examplesFor(water)
+  const hasConversation = useHasConversation()
+  // Under an answer only those about the water picked
+  const shown = suggestions.slice(
+    0,
+    !hasConversation ? SHOWN : water ? ABOUT_WATER : 0
+  )
   if (!enabled)
     return (
       <div className="flex flex-wrap items-center gap-3 text-sm">
         {children}
-        {!isLoading && <p>The assistant is not switched on.</p>}
+        {!isLoading && (
+          <p role="alert" className="py-2 text-base text-destructive">
+            The assistant is not switched on, so it cannot answer questions.
+            {process.env.NODE_ENV === "development" &&
+              " Set GEMINI_API_KEY in backend/.env and restart the backend."}
+          </p>
+        )}
       </div>
     )
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex [scrollbar-width:none] gap-1.5 overflow-x-auto">
-        {suggestions.slice(0, SHOWN).map((prompt) => (
-          <ThreadPrimitive.Suggestion key={prompt} prompt={prompt} send asChild>
-            <button
-              type="button"
-              className="h-7 shrink-0 cursor-pointer rounded-full border px-3 text-xs whitespace-nowrap hover:bg-map-panel-hover focus-visible:ring-2 focus-visible:ring-map-panel-ring focus-visible:outline-none focus-visible:ring-inset disabled:opacity-50"
+      {shown.length > 0 && (
+        <div className="flex [scrollbar-width:none] gap-1.5 overflow-x-auto">
+          {shown.map((prompt) => (
+            <ThreadPrimitive.Suggestion
+              key={prompt}
+              prompt={prompt}
+              send
+              asChild
             >
-              {prompt}
-            </button>
-          </ThreadPrimitive.Suggestion>
-        ))}
-      </div>
+              <button
+                type="button"
+                className="h-7 shrink-0 cursor-pointer rounded-full border px-3 text-xs whitespace-nowrap hover:bg-map-panel-hover focus-visible:ring-2 focus-visible:ring-map-panel-ring focus-visible:outline-none focus-visible:ring-inset disabled:opacity-50"
+              >
+                {prompt}
+              </button>
+            </ThreadPrimitive.Suggestion>
+          ))}
+        </div>
+      )}
       <ComposerPrimitive.Root className="flex flex-wrap items-stretch gap-2">
         {children}
-        <QuestionInput suggestions={suggestions} />
+        <QuestionInput
+          suggestions={suggestions}
+          placeholder={
+            !isSmall
+              ? "Ask anything about these waters"
+              : water
+                ? `Ask about ${water}`
+                : "Ask about these waters"
+          }
+        />
         <AuiIf condition={({ thread }) => !thread.isRunning}>
           <ComposerPrimitive.Send asChild>
-            <Button className="h-auto px-6 text-base">Ask</Button>
+            <Button
+              aria-label="Ask"
+              title="Ask"
+              className="h-auto w-14 max-md:w-11"
+            >
+              <LuArrowUp aria-hidden className="size-6" />
+            </Button>
           </ComposerPrimitive.Send>
         </AuiIf>
         <AuiIf condition={({ thread }) => thread.isRunning}>
           <ComposerPrimitive.Cancel asChild>
-            <Button variant="outline" className="h-auto px-6 text-base">
-              Stop
+            <Button
+              variant="outline"
+              aria-label="Stop"
+              title="Stop"
+              className="h-auto w-14 max-md:w-11"
+            >
+              <LuSquare aria-hidden className="size-5 fill-current" />
             </Button>
           </ComposerPrimitive.Cancel>
         </AuiIf>
       </ComposerPrimitive.Root>
       <p className="text-[11px] leading-tight text-muted-foreground">
-        Google&apos;s Gemini writes the answers from LiveOcean model results and
-        can be wrong. Google may read and keep what you type. Not for
-        navigation, spill response or rescue.
+        {isSmall
+          ? "Written by Google’s Gemini: can be wrong. Google may keep what you type. Not for navigation or rescue."
+          : "Google’s Gemini writes the answers from LiveOcean model results and can be wrong. Google may read and keep what you type. Not for navigation, spill response or rescue."}
       </p>
     </div>
   )
@@ -155,28 +219,33 @@ export function AskDock({
 export const useHasConversation = () =>
   useAuiState(({ thread }) => thread.messages.length > 0)
 
-/** The questions and answers, in a card on the map */
+/**
+ * The questions and answers in full size: beside the map's subject, or under
+ * the map on a phone.
+ */
 export function AskAnswers() {
   const aui = useAui()
   const list = useRef<HTMLDivElement>(null)
   // The newest question at the top, so that a long answer is read from its
-  // beginning: when it is asked, and again when there is an answer under it
-  const newest = useAuiState(
-    ({ thread }) => `${thread.messages.length} ${thread.isRunning}`
-  )
+  // beginning: when it is asked. As it is written the text stays where it is
+  const asked = useAuiState(({ thread }) => thread.messages.length)
   useEffect(() => {
     const questions =
       list.current?.querySelectorAll<HTMLElement>("[data-question]")
     if (questions?.length)
       list.current!.scrollTop = questions[questions.length - 1].offsetTop
-  }, [newest])
+  }, [asked])
   return (
-    <ThreadPrimitive.Root className="text-xs leading-snug max-md:text-sm">
-      <div className="mb-1 flex justify-between">
-        <p className="font-semibold">Answers</p>
+    <ThreadPrimitive.Root
+      data-testid="answers"
+      className="map-surface not-prose flex h-full animate-in flex-col border-l text-base duration-500 fade-in slide-in-from-right-8 motion-reduce:animate-none max-md:border-t max-md:border-l-0"
+      onPointerMove={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center justify-between border-b px-5 py-2 max-md:px-4 max-md:py-1">
+        <h2 className="text-lg font-semibold max-md:text-sm">Answers</h2>
         <button
           type="button"
-          className="cursor-pointer underline underline-offset-2"
+          className="cursor-pointer text-sm underline underline-offset-2"
           onClick={() => aui.thread().reset()}
         >
           Clear
@@ -184,11 +253,13 @@ export function AskAnswers() {
       </div>
       <div
         ref={list}
-        className="relative flex flex-col gap-2 overflow-y-auto md:max-h-[min(20rem,38vh)]"
+        className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 py-4 max-md:px-4 max-md:py-3"
       >
         <ThreadPrimitive.Messages
           components={{ UserMessage, AssistantMessage }}
         />
+        {/* Room to bring the newest question to the top */}
+        <div aria-hidden className="min-h-[40%] shrink-0" />
       </div>
     </ThreadPrimitive.Root>
   )
@@ -198,36 +269,76 @@ function UserMessage() {
   return (
     <MessagePrimitive.Root
       data-question
-      className="font-medium whitespace-pre-wrap not-first:border-t not-first:pt-2"
+      className="text-lg leading-snug font-semibold whitespace-pre-wrap not-first:mt-3 not-first:border-t not-first:pt-4"
     >
       <MessagePrimitive.Parts />
     </MessagePrimitive.Root>
   )
 }
 
-/** Typed out word by word, as the drifter pages' summaries are */
-const TypedAnswer = ({ text }: { text: string }) => <TypedText text={text} />
+/** What the last answer asks the reader to pick from, if it is a question */
+export const useChoices = () =>
+  useAuiState(({ thread }) =>
+    thread.isRunning
+      ? undefined
+      : (thread.messages.at(-1)?.metadata.custom.choices as
+          string[] | undefined)
+  )
+
+const NO_SCENES: Scene[] = []
 
 function AssistantMessage() {
   const tools = useAuiState(
     ({ message }) => message.metadata.custom.tools as AskTool[] | undefined
   )
+  const scenes = useAuiState(
+    ({ message }) => message.metadata.custom.scenes as Scene[] | undefined
+  )
+  const text = useAuiState(({ message }) =>
+    message.content
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("")
+  )
   const isRunning = useAuiState(
     ({ message }) => message.status?.type === "running"
   )
+  const isLast = useAuiState(({ message }) => message.isLast)
+  const choices = useChoices()
+  // A choice that is a water is outlined on the map while it is pointed at
+  const { find, point } = useShownScene()
+  const latest = tools?.at(-1)
   return (
-    <MessagePrimitive.Root aria-live="polite">
-      {isRunning ? (
+    <MessagePrimitive.Root aria-live="polite" aria-busy={isRunning}>
+      {text && <AnswerText text={text} scenes={scenes ?? NO_SCENES} />}
+      {isRunning && !text && (
         <p className="animate-pulse text-muted-foreground motion-reduce:animate-none">
-          Looking at the data…
+          {latest ? `Looking up: ${describeTool(latest)}…` : "Thinking…"}
         </p>
-      ) : (
-        <div className="whitespace-pre-wrap">
-          <MessagePrimitive.Parts components={{ Text: TypedAnswer }} />
+      )}
+      {isLast && choices && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {choices.map((choice) => (
+            <ThreadPrimitive.Suggestion
+              key={choice}
+              prompt={choice}
+              send
+              asChild
+            >
+              <Button
+                variant="outline"
+                className="h-auto text-left text-base whitespace-normal"
+                onPointerEnter={() => point(find?.(choice)[0]?.place ?? null)}
+                onPointerLeave={() => point(null)}
+                onClick={() => point(null)}
+              >
+                {choice}
+              </Button>
+            </ThreadPrimitive.Suggestion>
+          ))}
         </div>
       )}
       <MessagePrimitive.Error>
-        <ErrorPrimitive.Root className="flex items-center gap-3 text-destructive">
+        <ErrorPrimitive.Root className="mt-2 flex items-center gap-3 text-destructive">
           <ErrorPrimitive.Message />
           <ActionBarPrimitive.Reload asChild>
             <Button variant="outline" size="sm">
@@ -236,8 +347,8 @@ function AssistantMessage() {
           </ActionBarPrimitive.Reload>
         </ErrorPrimitive.Root>
       </MessagePrimitive.Error>
-      {!!tools?.length && (
-        <details className="mt-1 text-muted-foreground">
+      {!isRunning && !!tools?.length && (
+        <details className="mt-3 text-sm text-muted-foreground">
           <summary className="cursor-pointer">Data used</summary>
           <ul className="mt-1 list-disc pl-5">
             {tools.map((tool, i) => (

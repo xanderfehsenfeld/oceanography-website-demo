@@ -1,4 +1,5 @@
 import json
+import time
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -6,11 +7,13 @@ import responses
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from world.archive import archive_forecast
-from world.ask import tools
-from world.ask.gemini import URL, _plain
+from world.ask import fields, gemini, samples, scenes, tools
+from world.ask.gemini import URL
 from world.ask.ocean import BASE
 from world.ask.places import places
 from world.ask.regions import water_name
+from world.ask.unmarked import Unmarked
+from world.ask.waters import meant_in, named_in, which
 
 GEMINI = URL.format("test-model")
 START = datetime(2026, 12, 21, 16)
@@ -83,10 +86,36 @@ class DrifterToolTests(TestCase):
         self.assertEqual(result["fastest_of_whole_forecast"]["cm_per_s"], 2)
         self.assertIn("2026-12-2", result["fastest_still_to_come"]["in_the_hour_from"])
 
-    def test_comparison_names_the_longest_track(self):
+    def test_comparison_leaves_out_waters_with_few_drifters(self):
         result = tools.run("compare_waters", {"by": "track_length", "area": "puget_sound"})
-        self.assertAlmostEqual(result["single_longest_track"]["km_travelled"], 5.4, delta=0.1)
-        self.assertEqual(result["most"], [])  # fewer than five drifters anywhere
+        self.assertEqual(result["most"], [])
+
+    def test_finds_single_drifters_and_shows_them(self):
+        archive_forecast("wgh0_tracks.json", [
+            drift(-124.0, 46.60, 0),
+            # There and back: a long path that ends where it began
+            {"x": [-124.0 + 0.01 * (i % 2) for i in range(len(LABELS))],
+             "y": [46.60] * len(LABELS)}], [{"t": LABELS}])
+        result = tools.run("find_drifters", {})
+        self.assertEqual(result["drifters_that_match"], 5)
+        path, line = (result[f"longest_{by}"][0]
+                      for by in ("along_the_path", "as_the_crow_flies"))
+        self.assertGreater(path["km_along_its_path"], 50)
+        self.assertLess(path["km_as_the_crow_flies"], 1)
+        self.assertAlmostEqual(line["km_as_the_crow_flies"], 5.4, delta=0.1)
+
+        with patch("world.ask.scenes._tide", return_value={}):
+            scene = scenes.scene_of(f"drifter; {line['id']}")
+        self.assertEqual(len(scene["paths"]), 1)
+        self.assertEqual(len(scene["paths"][0]), len(scene["hours"]))
+        for wrong in ("drifter; 0-0", "drifter; Elliott Bay", "drifter; " + line["id"] + "999"):
+            self.assertIsNone(scenes.scene_of(wrong), wrong)
+
+    def test_finds_drifters_by_where_they_go(self):
+        everywhere = tools.run("find_drifters", {"released_in": "Main Basin"})
+        self.assertEqual(everywhere["drifters_that_match"], 3)
+        self.assertIn("no drifter", tools.run(
+            "find_drifters", {"released_in": "Main Basin", "ends_in": "Dabob Bay"})["error"])
 
     def test_dates_without_a_forecast(self):
         result = tools.run("drifters_released_near", {
@@ -104,14 +133,35 @@ class ToolTests(SimpleTestCase):
         ):
             self.assertIn("error", tools.run(name, arguments), name)
 
+    def test_gemini_would_accept_the_declarations(self):
+        """It refuses every question if one of them is wrong"""
+        for tool in tools.DECLARATIONS:
+            for name, value in tool.get("parameters", {}).get("properties", {}).items():
+                with self.subTest(tool=tool["name"], argument=name):
+                    self.assertIsInstance(value.get("type"), str)
+                    self.assertLessEqual(set(value), {"type", "description", "enum", "items"})
+
     def test_names_waters_as_the_map_does(self):
         # The places of lib/places/__tests__/regions.test.ts
         self.assertEqual(water_name(47.75, -122.85), "Dabob Bay")
         self.assertEqual(water_name(47.62, -121.0), "water without a name")
 
-    def test_answers_lose_their_markdown(self):
-        self.assertEqual(_plain("Rivers:\n*   **Skagit**: 3 * 2 km\n- Fraser, -5 °C"),
-                         "Rivers:\n• Skagit: 3 * 2 km\n• Fraser, -5 °C")
+    def test_finds_the_waters_in_a_question(self):
+        self.assertEqual(named_in("Is hood canal like Elliott Bay?"), ["Hood Canal", "Elliott Bay"])
+        self.assertEqual(named_in("How deep is the sea?"), [])
+
+    def test_a_name_that_waters_share_is_no_water(self):
+        one, other = "Hale Passage near Carr Inlet", "Hale Passage near Rosario Strait"
+        result = tools.run("drifters_released_in", {"water": "Hale Passage", "area": "puget_sound"})
+        self.assertIn(one, result["error"])
+        self.assertIn(other, result["error"])
+        self.assertEqual(named_in("Drifters in hale passage"), ["hale passage"])
+        # The one named last is meant. Not after both, as when asked which
+        meant = meant_in(["Hale Passage?", f"The reader picked {one}."])
+        self.assertEqual(which("Hale Passage + Elliott Bay", meant), f"{one}+ Elliott Bay")
+        self.assertEqual(which(["hale passage", 3], meant), [one, 3])
+        self.assertEqual(named_in("Drifters in hale passage", meant), [one])
+        self.assertEqual(meant_in([one, f"{one} or {other}?"]), {})
 
     def test_suggests_waters_with_a_similar_name(self):
         result = tools.run("drifters_released_in", {"water": "dabob", "area": "puget_sound"})
@@ -119,17 +169,30 @@ class ToolTests(SimpleTestCase):
 
     @responses.activate
     def test_tides_turn_where_the_sea_level_does(self):
+        fields._newest.clear()
+        self.addCleanup(fields._newest.clear)
         responses.get(f"{BASE}/forecast/latest.json", json={"manifest": "d/manifest.json"})
         responses.get(f"{BASE}/forecast/d/manifest.json", json={
             "start": "2026-12-22T00:00:00Z",
             "tides": [{"id": "seattle", "label": "Seattle", "values": [0, 1, 2, 1, -1, 0]}]})
         now = datetime(2026, 12, 22, 3, tzinfo=UTC)
         with patch("world.ask.tools.timezone.now", return_value=now):
-            tides = tools.run("tide_forecast", {"station": "seattle"})
+            tides = tools.run("tide_forecast", {"water": "seattle"})
         self.assertEqual([(t["tide"], t["at"]) for t in tides["already_passed"]],
                          [("high", "Mon 2026-12-21 18:00 Pacific")])
         self.assertEqual([(t["tide"], t["at"]) for t in tides["coming"]],
                          [("low", "Mon 2026-12-21 20:00 Pacific")])
+
+    @responses.activate
+    def test_does_not_go_back_to_an_older_forecast(self):
+        fields._newest.clear()
+        self.addCleanup(fields._newest.clear)
+        for day in ("2026-12-24", "2026-12-23"):
+            responses.get(f"{BASE}/forecast/latest.json", json={"manifest": f"{day}/manifest.json"})
+        with patch("world.ask.fields.read_json", side_effect=lambda path: path), \
+                patch("world.ask.fields.LATEST_SECONDS", -1):
+            self.assertEqual({fields.latest(), fields.latest()},
+                             {"forecast/2026-12-24/manifest.json"})
 
     def test_finds_places(self):
         names = [p["name"] for p in tools.run("find_place", {"name": "hood canal"})["places"]]
@@ -144,8 +207,17 @@ class AskViewTests(TestCase):
             {"messages": [{"role": "user", "text": text}]}), content_type="application/json")
 
     def reply(self, *parts):
-        responses.post(GEMINI, json={"candidates": [
-            {"content": {"role": "model", "parts": list(parts)}, "finishReason": "STOP"}]})
+        """Gemini's answer, each part in a piece of its own"""
+        responses.post(GEMINI, body="".join(
+            "data: " + json.dumps({"candidates": [
+                {"content": {"role": "model", "parts": [part]}}]}) + "\r\n\r\n"
+            for part in parts))
+
+    def stream(self, text="Where is Hood Canal?"):
+        response = self.client.post("/api/ask", json.dumps(
+            {"messages": [{"role": "user", "text": text}]}), content_type="application/json",
+            headers={"Accept": "application/x-ndjson"})
+        return [json.loads(line) for line in b"".join(response.streaming_content).splitlines()]
 
     @responses.activate
     def test_runs_the_tools_the_model_asks_for(self):
@@ -166,14 +238,107 @@ class AskViewTests(TestCase):
         self.assertEqual(answered["response"]["places"][0]["name"], "Hood Canal")
 
     @responses.activate
+    @patch("world.ask.scenes._rivers", return_value={})
+    def test_streams_what_it_does_and_writes(self, _):
+        self.reply({"text": "Let me look."},
+                   {"functionCall": {"name": "find_place", "args": {"name": "Hood Canal"}}})
+        self.reply({"text": "It is [in the we"}, {"text": "st](show: place; Hood Canal)"},
+                   {"text": " of [Seattle](show: gold; Hood Canal)."})
+        events = self.stream()
+        self.assertEqual(events[:2], [
+            {"reset": True},
+            {"tool": {"name": "find_place", "arguments": {"name": "Hood Canal"}}}])
+        [scene] = [event["scene"] for event in events if "scene" in event]
+        self.assertEqual((scene["id"], scene["layer"], scene["water"]),
+                         (1, "place", "Hood Canal"))
+        self.assertEqual("".join(event.get("text", "") for event in events[2:]),
+                         "It is [in the west](#1) of Seattle.")
+        self.assertEqual(events[-1], {"done": True})
+
+    @responses.activate
+    def test_says_in_the_stream_what_goes_wrong_later(self):
+        self.reply({"functionCall": {"name": "find_place", "args": {"name": "Hood Canal"}}})
+        responses.post(GEMINI, status=500)
+        self.assertEqual(self.stream()[-1], {"error": "The assistant is not working right now."})
+
+    @responses.activate
+    def test_a_speed_is_shown_by_drifters_whatever_is_marked(self):
+        self.reply({"functionCall": {"name": "water_speed", "args": {}}})
+        self.reply({"text": "Up to 3 knots."})
+        with patch("world.ask.gemini.tools.run", return_value={tools.MARK: "drifters; x"}), \
+                patch("world.ask.gemini.scene_of", return_value={"layer": "drifters"}):
+            events = self.stream()
+        # And it had to look something up first
+        self.assertEqual(
+            [json.loads(call.request.body)["toolConfig"]["functionCallingConfig"]["mode"]
+             for call in responses.calls], ["ANY", "AUTO"])
+        self.assertEqual(events[1:3], [
+            {"scene": {"id": 0, "layer": "drifters"}}, {"text": "Up to 3 knots."}])
+
+    @responses.activate
     def test_tells_the_model_what_the_page_shows(self):
         self.reply({"text": "Yes."})
         self.client.post("/api/ask", json.dumps({
             "messages": [{"role": "user", "text": "Why?"}], "context": "Hood Canal"}),
             content_type="application/json")
         sent = json.loads(responses.calls[0].request.body)["contents"]
-        self.assertEqual([p["text"] for p in sent[-1]["parts"]],
+        self.assertEqual([p["text"] for p in sent[-1]["parts"]][:2],
                          ["[The page shows: Hood Canal]", "Why?"])
+
+    @responses.activate
+    def test_a_named_water_is_looked_up_before_the_model_is_asked(self):
+        self.reply({"text": "Fresh."})
+        with patch("world.ask.tools.run", return_value={"water": "Dabob Bay"}):
+            events = self.stream("How is dabob bay?")
+        self.assertEqual(events[0], {
+            "tool": {"name": "water_report", "arguments": {"water": "Dabob Bay"}}})
+        sent = json.loads(responses.calls[0].request.body)
+        self.assertIn("Already looked up", sent["contents"][-1]["parts"][1]["text"])
+        self.assertEqual(sent["toolConfig"]["functionCallingConfig"]["mode"], "AUTO")
+
+    @responses.activate
+    @patch("world.ask.scenes._rivers", return_value={})
+    def test_the_water_picked_is_the_one_meant(self, _):
+        self.reply({"functionCall": {"name": "tide_forecast", "args": {"water": "Hale Passage"}}})
+        self.reply({"text": "It is [here](show: place; Hale Passage)."})
+        with patch("world.ask.tools.run", return_value={"tide": "high"}):
+            response = self.client.post("/api/ask", json.dumps({
+                "messages": [{"role": "user", "text": "Where is Hale Passage?"}],
+                "context": "The reader picked Hale Passage near Carr Inlet on the map."}),
+                content_type="application/json", headers={"Accept": "application/x-ndjson"})
+            events = [json.loads(line) for line in response.streaming_content]
+        picked = "Hale Passage near Carr Inlet"
+        self.assertEqual(events[0]["tool"]["arguments"], {"water": picked})
+        [scene] = [event["scene"] for event in events if "scene" in event]
+        self.assertEqual((scene["water"], len(scene["waters"])), (picked, 1))
+
+    @responses.activate
+    def test_asks_the_reader_and_takes_the_choice(self):
+        choices = ["Hale Passage near Carr Inlet", "Hale Passage near Rosario Strait"]
+        self.reply({"functionCall": {"name": "ask_reader", "args": {
+            "question": "Which one?", "choices": choices}}})
+        self.assertEqual(self.stream("Drifters in Hale Passage"), [
+            {"text": "Which one?"}, {"choices": choices}, {"done": True}])
+        sent = json.loads(responses.calls[0].request.body)["contents"]
+        self.assertIn(choices[1], sent[0]["parts"][1]["text"])
+
+        self.reply({"text": "They go north."})
+        self.client.post("/api/ask", json.dumps({"messages": [
+            {"role": "user", "text": "Drifters in Hale Passage"},
+            {"role": "assistant", "text": "Which one?"},
+            {"role": "user", "text": choices[0]}]}), content_type="application/json")
+        sent = json.loads(responses.calls[1].request.body)["contents"]
+        self.assertIn("the reader's choice", sent[-1]["parts"][1]["text"])
+        self.assertNotIn("Several waters", json.dumps(sent))
+
+    @responses.activate
+    def test_thinking_aloud_is_no_answer(self):
+        self.reply({"text": "It goes north. "}, {"text": "*Wait:* the tool returned another."})
+        self.reply({"text": "It goes south."})
+        events = self.stream()
+        self.assertEqual(events, [
+            {"text": "It goes north."}, {"reset": True}, {"text": "It goes south."},
+            {"done": True}])
 
     @responses.activate
     def test_stops_at_the_daily_limit(self):
@@ -202,3 +367,179 @@ class AskViewTests(TestCase):
     def test_is_off_without_a_key(self):
         self.assertEqual(self.client.get("/api/ask").json(), {"enabled": False})
         self.assertEqual(self.ask().status_code, 503)
+
+
+@patch("world.ask.scenes.timezone.now", return_value=datetime(2026, 12, 22, 20, tzinfo=UTC))
+@patch("world.ask.scenes._rivers", return_value={"rivers": [["Test River", 47, -122]]})
+@patch("world.ask.scenes._tide", return_value={"tide": "of Hood Canal"})
+@patch("world.ask.scenes.fields.latest", return_value={"start": "2026-12-22T00:00:00Z"})
+class SceneTests(SimpleTestCase):
+    def test_a_window_is_in_pacific_time(self, *_):
+        scene = scenes.scene_of("drifters; Elliott Bay; 2026-12-23T12:00 to 2026-12-23T18:00")
+        self.assertEqual(scene["from"], "2026-12-23T20:00:00+00:00")
+        self.assertEqual(scene["to"], "2026-12-24T02:00:00+00:00")
+
+    def test_a_window_outside_the_forecast_is_from_now(self, *_):
+        for when in ("2019-01-01T00:00 to 2019-01-02T00:00", "this afternoon", ""):
+            scene = scenes.scene_of(f"temp; Elliott Bay; {when}")
+            self.assertEqual(scene["from"], "2026-12-22T20:00:00+00:00", when)
+            self.assertEqual(scene["to"], "2026-12-23T20:00:00+00:00", when)
+
+    def test_layers_levels_and_waters(self, *_):
+        scene = scenes.scene_of("oxygen@bottom; hood canal + Elliott Bay")
+        self.assertEqual((scene["layer"], scene["level"], scene["water"]),
+                         ("oxygen", "bottom", "Hood Canal and Elliott Bay"))
+        self.assertGreater(len(scene["waters"]), 10)
+        self.assertEqual(scenes.scene_of("temp@30 m; Elliott Bay")["level"], "30")
+        self.assertEqual(scenes.scene_of("temp; everywhere")["waters"], [])
+        for wrong in ("gold; Elliott Bay", "temp; Atlantis", "temp@7; Elliott Bay", "temp"):
+            self.assertIsNone(scenes.scene_of(wrong), wrong)
+
+    def test_rivers_are_named_only_where_fresh_water_is_the_subject(self, *_):
+        self.assertIn("rivers", scenes.scene_of("salt; Elliott Bay"))
+        self.assertIn("rivers", scenes.scene_of("place; Elliott Bay"))
+        for quiet in ("temp; Elliott Bay", "drifters; Elliott Bay", "salt; everywhere"):
+            self.assertNotIn("rivers", scenes.scene_of(quiet), quiet)
+        self.assertIn("tide", scenes.scene_of("temp; Elliott Bay"))
+        for name in ("zeta", "Water height", "sea level@surface"):
+            self.assertEqual(scenes.scene_of(f"{name}; Elliott Bay")["layer"], "tide")
+        self.assertNotIn("tide", scenes.scene_of("place; Elliott Bay"))
+
+    def marked(self, text, waters=("Elliott Bay",)):
+        unmarked = Unmarked([], {}, list(waters))
+        events = [e for letter in text for e in unmarked.feed(letter)] + list(unmarked.finish())
+        return ("".join(e.get("text", "") for e in events),
+                [(e["scene"]["layer"], e["scene"].get("level"), e["scene"]["water"])
+                 for e in events if "scene" in e])
+
+    def test_a_forecast_value_is_marked_if_the_model_forgot(self, *_):
+        text, found = self.marked(
+            "The model shows surface phytoplankton concentrations in the Central Puget Sound are "
+            "currently low, between 0.1 and 0.15 mmol N/m³. Phytoplankton stays at 0.1.",
+            ["Central Puget Sound"])
+        self.assertIn("[phytoplankton concentrations in the Central Puget Sound](#1)", text)
+        self.assertIn("[Phytoplankton stays at 0.1](#1)", text)
+        self.assertEqual(found, [("phytoplankton", "surface", "Central Puget Sound")])
+        # In a list, under a bold name; and what is not named is where it was asked about
+        text, found = self.marked("- **Oxygen:** At the bottom it is 220 mmol/m³.\n")
+        self.assertEqual(text, "- **Oxygen:** [At the bottom it is 220 mmol/m³](#1).\n")
+        self.assertEqual(found, [("oxygen", "bottom", "Elliott Bay")])
+
+    def test_a_mark_is_about_the_water_asked_about(self, *_):
+        _, found = self.marked("Hood Canal has 9 °C, a low temperature. The tide is at 3 feet. "
+                               "Drifters reach Port Madison after 24 hours.")
+        self.assertEqual([water for *_, water in found],
+                         ["Hood Canal", "Elliott Bay", "Elliott Bay"])
+
+    def test_other_sentences_are_left_as_they_are(self, *_):
+        for text in ("Plankton is scarce.", "It is [9 °C warm](#1) today.", "It has 3 rivers.",
+                     "A sample had 30 psu, salty for 2022.",
+                     "General knowledge, not from our data: plankton needs 5 things.",
+                     "Hale Passage is 9 °C cold."):
+            waters = () if "Hale" in text else ("Elliott Bay",)
+            self.assertEqual(self.marked(text, waters), (text, []))
+
+    def test_a_mark_is_at_the_depth_asked_about(self, *_):
+        for question, level in (("Temperature 100 m deep?", "100"), ("at 25 meters", "30"),
+                                ("on the sea floor", "bottom"), ("How warm is it?", "surface"),
+                                ("within 100 m away", "surface")):
+            self.assertEqual(scenes.level_asked(question), level)
+        for mark, level in (("temp", "100"), ("temp@surface", "surface"), ("salt@30", "30")):
+            _, [scene] = scenes.Marks(level="100").feed(f"[x](show: {mark}; Elliott Bay)")
+            self.assertEqual(scene["level"], level)
+        _, [scene] = scenes.Marks(level="100").feed("[x](show: tide; Elliott Bay)")
+        self.assertEqual(scene["layer"], "tide")
+        found = [e["scene"]["level"] for text in ("It is 9 °C warm.", "The surface is 8 °C cold.")
+                 for e in (lambda u: [*u.feed(text), *u.finish()])(
+                     Unmarked([], {}, ["Elliott Bay"], "100")) if "scene" in e]
+        self.assertEqual(found, ["100", "surface"])
+
+    def test_samples_are_points(self, *_):
+        scene = scenes.scene_of("samples; Hood Canal")
+        self.assertGreater(scene["casts"], 400)
+        self.assertLessEqual(len(scene["points"]), scenes.MAX_POINTS)
+
+    def test_one_sample_comes_with_the_model(self, *_):
+        cast = next(c for c in samples.casts() if "salt" in c.profiles and c.region)
+        sample = scenes.scene_of(f"sample@salt; {cast.number}")["sample"]
+        self.assertEqual(sample["day"], cast.day)
+        self.assertEqual(len(sample["measured"]), len(sample["model"]))
+        for wrong in ("sample@salt; 99999999", "sample@salt; Elliott Bay"):
+            self.assertIsNone(scenes.scene_of(wrong), wrong)
+
+    def test_other_brackets_stay_and_broken_marks_leave_their_phrase(self, *_):
+        for text, expected in (
+            ("a [b] c", "a [b] c"), ("[x](http://y.z)", "[x](http://y.z)"),
+            ("the [plume](show: plumes; Elliott", "the plume"), ("an open [bracket", "an open bracket"),
+            ("no words [ (show: sample@temp; 7060) ].", "no words ."), ("nor (show: tide; x) here", "nor  here"),
+            ("cooler [temp@100; Hood Canal]. Yes", "cooler . Yes"),
+            ("that day [show: sample@salt; 7065]", "that day "),
+            ("[warm](how_usual; temp; Hood Canal) now", "warm now"),
+            ("cut off (show: ti", "cut off "), ("a (see b) c (s", "a (see b) c (s"),
+        ):
+            marks = scenes.Marks()
+            ready = "".join(marks.feed(letter)[0] for letter in text)
+            self.assertEqual(ready + marks.finish(), expected)
+
+
+class SampleTests(SimpleTestCase):
+    def test_measured_values_by_depth(self):
+        result = tools.run("real_samples", {"water": "Hood Canal", "variable": "oxygen",
+                                            "first_year": 2015, "last_year": 2016})
+        self.assertEqual(set(result["by_year"]), {"2015", "2016"})
+        deep, shallow = (result["by_depth"]["oxygen"][b] for b in ("20-60 m", "0-5 m"))
+        self.assertLess(deep["measured_mean"], shallow["measured_mean"])
+        self.assertIn("2016", result["newest_cast"]["date"])
+
+    def test_samples_against_the_model(self):
+        with patch("world.ask.tools._now_and_measured", return_value=None):
+            result = tools.run("samples_against_model", {
+                "water": "Puget Sound", "year": 2014, "calendar_month": 10})
+        self.assertEqual(result["how_many"], sum(
+            int(share.split()[0]) for share in result["model_was"].values()))
+        self.assertTrue(all("October 2014" in s["taken"] for s in result["samples"]))
+        self.assertEqual(len({s["id"] for s in result["samples"]}), len(result["samples"]))
+
+    def test_the_nearest_sample_stands_in_for_none(self):
+        result = tools.run("samples_against_model", {
+            "water": "Elliott Bay", "year": 2014, "calendar_month": 12})
+        self.assertEqual(result["samples_then"], "none")
+        self.assertRegex(result["nearest_in_time"]["taken"], "201[45]")
+
+    def test_a_sample_for_every_variable(self):
+        with patch("world.ask.tools._now_and_measured", return_value=None):
+            result = tools.run("samples_against_model", {"water": "Hood Canal", "variable": "all"})
+        self.assertEqual(list(result), samples.VARIABLES)
+        self.assertIn("(show: sample@oxygen; ", result["oxygen"]["mark"])
+
+    def test_words_fit_the_record(self):
+        """`CLOSE` is what half and three quarters of all casts keep within"""
+        for variable, limits in samples.CLOSE.items():
+            off = [o for c in samples.casts() if (o := samples.off_by(c, variable)) is not None]
+            for limit, share in zip(limits, (0.5, 0.75)):
+                self.assertAlmostEqual(sum(o <= limit for o in off) / len(off), share, delta=0.03)
+
+    def test_says_when_there_are_none(self):
+        result = tools.run("real_samples", {"water": "Elliott Bay", "first_year": 2013,
+                                            "last_year": 2013, "variable": "gold"})
+        self.assertIn("variable must be", result["error"])
+        self.assertIn("nobody took samples", tools.run("real_samples", {"water": "Budd Inlet",
+                      "first_year": 2020, "last_year": 2020, "calendar_month": 5})["error"])
+
+
+class PatienceTests(SimpleTestCase):
+    def test_a_long_wait_has_signs_of_life(self):
+        def slow():
+            time.sleep(0.2)
+            yield {"a": 1}
+
+        def broken():
+            yield {"a": 1}
+            raise gemini.Busy("too busy", 503)
+
+        with patch.object(gemini, "STILL_HERE_SECONDS", 0.05):
+            pieces = list(gemini._with_signs_of_life(slow()))
+            self.assertIsNone(pieces[0])
+            self.assertEqual(pieces[-1], {"a": 1})
+            with self.assertRaises(gemini.Busy):
+                list(gemini._with_signs_of_life(broken()))

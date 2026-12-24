@@ -14,12 +14,15 @@ import {
 } from "vitest"
 
 import { AskAnswers, AskDock, AskProvider } from "../AskChat"
+import { SceneContext } from "../SceneContext"
+import type { Scene } from "../scenes"
 
 interface Sent {
   messages: { role: string; text: string }[]
   context: string
 }
 let sent: Sent[] = []
+let hasMouse = true
 const server = setupServer()
 
 beforeAll(() => {
@@ -27,6 +30,13 @@ beforeAll(() => {
 })
 beforeEach(() => {
   sent = []
+  hasMouse = true
+  // jsdom has none
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: hasMouse && query === "(pointer: fine)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }))
   server.use(http.get("/api/ask", () => HttpResponse.json({ enabled: true })))
 })
 afterEach(() => {
@@ -41,7 +51,7 @@ afterAll(() => {
 const cache = new Map()
 const chat = (water: string | null = null, context = "") => (
   <SWRConfig value={{ provider: () => cache }}>
-    <AskProvider context={context}>
+    <AskProvider contextFor={() => context}>
       <AskAnswers />
       <AskDock water={water} />
     </AskProvider>
@@ -58,6 +68,8 @@ const answers = (reply: (count: number) => Response) =>
   )
 
 /** An answer is typed out: each word is an element of its own */
+/** An answer is typed out, which takes a second or more */
+const TYPING = { timeout: 4000 }
 const typed = (text: string) => (_: string, element: Element | null) =>
   element?.tagName === "P" && element.textContent === text
 
@@ -77,7 +89,7 @@ describe("AskChat", () => {
     )
     const { rerender } = render(chat())
     await ask("First?")
-    await screen.findByText(typed("Answer 1"))
+    await screen.findByText(typed("Answer 1"), {}, TYPING)
     screen.getByText("Place names (name Hood Canal)")
 
     rerender(chat("Dabob Bay", "About Dabob Bay"))
@@ -85,7 +97,7 @@ describe("AskChat", () => {
     fireEvent.change(input, { target: { value: "is there" } })
     fireEvent.keyDown(input, { key: "Tab" })
     fireEvent.click(screen.getByRole("button", { name: "Ask" }))
-    await screen.findByText(typed("Answer 2"))
+    await screen.findByText(typed("Answer 2"), {}, TYPING)
     fireEvent.click(screen.getByText("Clear"))
     expect(screen.queryByText(typed("Answer 2"))).toBeNull()
     expect(sent.map(({ context }) => context)).toEqual(["", "About Dabob Bay"])
@@ -97,6 +109,18 @@ describe("AskChat", () => {
         text: "Is there a river plume in Dabob Bay?",
       },
     ])
+  })
+
+  test("is ready to be typed in, but not on a touch screen", async () => {
+    render(chat())
+    const input = await screen.findByLabelText("Your question")
+    expect(document.activeElement).toBe(input)
+    cleanup()
+
+    hasMouse = false
+    render(chat())
+    await screen.findByLabelText("Your question")
+    expect(document.activeElement).toBe(document.body)
   })
 
   test("completes what is typed, until it is told not to", async () => {
@@ -134,8 +158,117 @@ describe("AskChat", () => {
     await ask("First?")
     await screen.findByText("Try again tomorrow.")
     await ask("Second?")
-    await screen.findByText(typed("Answer 2"))
+    await screen.findByText(typed("Answer 2"), {}, TYPING)
     expect(sent[1].messages).toEqual([{ role: "user", text: "Second?" }])
+  })
+
+  const stream = (...events: object[]) =>
+    new HttpResponse(events.map((e) => `${JSON.stringify(e)}\n`).join(""), {
+      headers: { "Content-Type": "application/x-ndjson" },
+    })
+  const plume = { id: 1, layer: "plumes", water: "Elliott Bay", waters: ["a"] }
+  const tide = { id: 2, layer: "tide", water: "Elliott Bay", waters: ["a"] }
+
+  test("shows an answer's first scene, and another when its phrase is clicked", async () => {
+    answers(() =>
+      stream(
+        { tool: { name: "water_report", arguments: { water: "Elliott Bay" } } },
+        { text: "Let me see" },
+        { reset: true },
+        { scene: plume },
+        { text: "[A plume](#1) is out, " },
+        { scene: tide },
+        { text: "and [the tide falls](#2) in Puget Sound." },
+        { done: true }
+      )
+    )
+    const onScene = vi.fn<(scene: Scene) => void>()
+    const onQuestion = vi.fn<(text: string) => void>()
+    const show = vi.fn<(scene: Scene) => void>()
+    const point = vi.fn()
+    const visit = vi.fn()
+    const place = { waters: ["a", "b"], rivers: [] }
+    render(
+      <SWRConfig value={{ provider: () => cache }}>
+        <AskProvider
+          contextFor={() => ""}
+          onScene={onScene}
+          onQuestion={onQuestion}
+        >
+          <SceneContext
+            value={{
+              shown: null,
+              show,
+              point,
+              visit,
+              find: (text) =>
+                text.split(/(Puget Sound)/).map((piece) => ({
+                  text: piece,
+                  place: piece === "Puget Sound" ? place : null,
+                })),
+            }}
+          >
+            <AskAnswers />
+            <AskDock water={null} />
+          </SceneContext>
+        </AskProvider>
+      </SWRConfig>
+    )
+    await ask("How is it?")
+    await screen.findByText(
+      typed("A plume is out, and the tide falls in Puget Sound."),
+      {},
+      TYPING
+    )
+    expect(onQuestion).toHaveBeenCalledWith("How is it?")
+    expect(onScene).toHaveBeenCalledOnce()
+    expect(onScene.mock.calls[0][0]).toMatchObject(plume)
+    fireEvent.click(screen.getByRole("button", { name: "the tide falls" }))
+    expect(show.mock.calls[0][0]).toMatchObject(tide)
+
+    const name = screen.getByRole("button", { name: "Puget Sound" })
+    fireEvent.pointerEnter(name)
+    expect(point).toHaveBeenLastCalledWith(place)
+    fireEvent.pointerLeave(name)
+    expect(point).toHaveBeenLastCalledWith(null)
+    fireEvent.click(name)
+    expect(visit).toHaveBeenCalledWith("Puget Sound", place)
+  })
+
+  test("a question back is answered with one of its choices", async () => {
+    answers((n) =>
+      n === 1
+        ? stream(
+            { text: "Which Mud Bay do you mean?" },
+            {
+              choices: [
+                "Mud Bay near Lopez Sound",
+                "Mud Bay near Port Orchard",
+              ],
+            },
+            { done: true }
+          )
+        : stream({ text: "It is muddy." }, { done: true })
+    )
+    render(chat())
+    await ask("How is Mud Bay?")
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mud Bay near Port Orchard" })
+    )
+    await screen.findByText(typed("It is muddy."), {}, TYPING)
+    expect(screen.queryByRole("button", { name: /Mud Bay near/ })).toBeNull()
+    expect(sent[1].messages.map(({ text }) => text)).toEqual([
+      "How is Mud Bay?",
+      "Which Mud Bay do you mean?",
+      "Mud Bay near Port Orchard",
+    ])
+  })
+
+  test("an answer that breaks off is an error, not a short answer", async () => {
+    answers(() => stream({ text: "The water is" }))
+    render(chat())
+    await ask("How is it?")
+    await screen.findByRole("button", { name: "Try again" })
   })
 
   test("says so when it is switched off", async () => {
@@ -143,6 +276,8 @@ describe("AskChat", () => {
       http.get("/api/ask", () => HttpResponse.json({ enabled: false }))
     )
     render(chat())
-    await screen.findByText("The assistant is not switched on.")
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toContain("The assistant is not switched on")
+    expect(screen.queryByLabelText("Your question")).toBeNull()
   })
 })
