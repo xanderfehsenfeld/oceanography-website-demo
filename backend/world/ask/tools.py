@@ -270,6 +270,11 @@ def drift_from_now(water, hours=12, area="puget_sound"):
     }
 
 
+# What to show on the map for a tool's result, as in a mark (scenes.py)
+MARK = "show_on_the_map"
+SPEED_HOURS = 3
+
+
 def water_speed(water, area="puget_sound"):
     name, is_in = _water(water)
     [forecast] = _forecasts(area, None, None)
@@ -288,8 +293,12 @@ def water_speed(water, area="puget_sound"):
                 "lat": round(lat, 3), "lon": round(lon, 3)}
 
     now = timezone.now()
+    # Drifters in the water some hours before it is fastest, until after it
+    peak = max([step for step in steps if step[1] >= now] or steps, key=lambda step: step[0])[1]
+    begin, end = (peak + timedelta(hours=h) for h in (-SPEED_HOURS, SPEED_HOURS))
     return {
         "water": name,
+        MARK: f"drifters; {name}; {begin.isoformat()} to {end.isoformat()}",
         "forecast_from": _pacific(forecast.start), "forecast_to": _pacific(forecast.times[-1]),
         "fastest_still_to_come": fastest([step for step in steps if step[1] >= now]),
         "fastest_of_whole_forecast": fastest(steps),
@@ -555,6 +564,89 @@ def ocean_history(variable, water, group_by, start_date="2013-01-01",
         raise ToolError(f"that is {len(rows)} rows, at most {MAX_ROWS}: "
                         "group by a longer period or narrow the dates")
     return {"water": name, "units": UNITS[variable], "surface_averages": rows}
+
+
+LESS_AND_MORE = {
+    "temp": ("colder", "warmer"), "salt": ("fresher", "saltier"),
+    "oxygen": ("lower", "higher"), "phytoplankton": ("lower", "higher"), "NO3": ("lower", "higher"),
+}
+
+
+def _rank_in_words(variable, percentile):
+    """"fresher than 88% of days": a bare 12th percentile gets read backwards"""
+    if percentile is None:
+        return None
+    less, more = LESS_AND_MORE[variable]
+    word, percent = (less, 100 - percentile) if percentile < 50 else (more, percentile)
+    how = "unusual" if percent > 90 else f"a little {word} than usual" if percent > 75 else "about usual"
+    return f"{how}: {word} than {percent}% of days in this season of 2013-2024"
+
+
+# Days either side of the date that count as the same season, as in the digest
+SEASON_DAYS = 15
+MMOL_PER_MG = 31.25
+
+
+def how_usual(water, variable, below=None, above=None):
+    """The same season in every year of the hindcast, and where the forecast
+    is among them"""
+    _one_of(variable, "variable", [*UNITS, "bottom_oxygen"])
+    name, chosen, _ = _cells(water)
+    now = timezone.now().astimezone(PACIFIC).date()
+    if variable == "bottom_oxygen":
+        # Only monthly maps of it are kept
+        units, season = "mg/L (below 2 is hypoxic)", f"the month of {now:%B}, 2014-2024"
+        maps = fields.map_means("hypoxia", chosen)[:, 0]
+        found = [(y, float(v)) for y, m, v in
+                 _months({"start": {"year": 2014, "month": 1}}, maps)
+                 if m == now.month and np.isfinite(v)]
+    else:
+        units, season = UNITS[variable], f"within {SEASON_DAYS} days of {now:%B} {now.day}, 2013-2024"
+        first, values = fields.daily(variable, chosen)
+        found = []
+        for i in np.flatnonzero(np.isfinite(values)).tolist():
+            day = first + timedelta(days=i)
+            # Days into the year, going round at its end
+            apart = abs(day.timetuple().tm_yday - now.timetuple().tm_yday)
+            if min(apart, 365 - apart) <= SEASON_DAYS:
+                found.append((day.year, float(values[i])))
+    if not found:
+        raise ToolError(f"the hindcast has no {variable} in {name}")
+    values = np.array([v for _, v in found])
+    years: dict[int, list] = {}
+    for year, value in found:
+        years.setdefault(year, []).append(value)
+    low, middle, high = np.percentile(values, [10, 50, 90])
+    result = {
+        "water": name, "units": units, "season": season,
+        "record": "monthly means" if variable == "bottom_oxygen" else "daily surface means",
+        "median": round(float(middle), 2),
+        "middle_80_percent": [round(float(low), 2), round(float(high), 2)],
+        "lowest_and_highest": [round(float(values.min()), 2), round(float(values.max()), 2)],
+        "mean_by_year": {y: round(sum(v) / len(v), 2) for y, v in years.items()},
+    }
+    for word, limit, hit in (("below", below, np.less), ("above", above, np.greater)):
+        if limit is None:
+            continue
+        limit = _number(limit, word, -1000, 1000)
+        result[f"percent_of_the_record_{word}_{limit:g}"] = round(
+            100 * float(hit(values, limit).mean()))
+        result[f"years_with_any_{word}_{limit:g}"] = [
+            y for y, v in years.items() if hit(np.array(v), limit).any()]
+
+    report = digest.of_water(fields.latest(), name) or {}
+    key, level = ("oxygen", "bottom") if variable == "bottom_oxygen" else (variable, "surface")
+    forecast = report.get("days", {}).get(key, {}).get(level)
+    if forecast:
+        scale = MMOL_PER_MG if variable == "bottom_oxygen" else 1
+        result["forecast_each_day"] = [
+            None if v is None else round(v / scale, 2) for v in forecast]
+    ranked = report.get("usual", {}).get(variable)
+    result["forecast_each_day_against_the_record"] = [
+        _rank_in_words(variable, p) for p in ranked["percentile"]] if ranked else (
+        "not known: the forecast's model differs from the record's in this, or it was not "
+        "worked out. Tell what the record says, not whether the forecast is unusual")
+    return result
 
 
 def _months(manifest, values):
@@ -897,7 +989,10 @@ def _forecast_report(manifest, name, inside):
         "first_day_surface_extremes_as_value_lat_lon": found.get("today", {}),
         "percent_of_the_sea_floor_hypoxic_each_day": found.get("hypoxic_percent"),
         "percent_of_the_surface_corrosive_to_shells_each_day": found.get("corrosive_percent"),
-        "surface_against_the_same_season_2013_2024": found.get("usual") or "cannot be compared",
+        "surface_against_the_same_season_2013_2024": {
+            v: {"median": usual["median"], "middle_80_percent": usual["middle_80_percent"],
+                "each_day": [_rank_in_words(v, p) for p in usual["percentile"]]}
+            for v, usual in found.get("usual", {}).items()} or "cannot be compared",
         "river_plumes_percent_of_it_covered_each_day": found.get("plumes") or "none",
     }
 
@@ -943,9 +1038,12 @@ def notable_now():
     found = digest.read(manifest)
     if not found:
         raise ToolError("not worked out for this forecast: use rank_waters_now")
-    return {"forecast_from": manifest["start"], "notable": found["notable"],
-            "note": "Percentiles are of the daily surface means at this time of year in "
-                    "2013-2024: 50 is usual, 0 or 100 beyond anything in that record. "
+    rows = [{**{k: v for k, v in row.items() if k != "percentile_for_the_season"},
+             **({"against_the_season": _rank_in_words(
+                 row["variable"], row["percentile_for_the_season"])} if "variable" in row else {})}
+            for row in found["notable"]]
+    return {"forecast_from": manifest["start"], "notable": rows,
+            "note": "Compared are daily surface means. 100% is beyond anything in that record. "
                     "`forecast` has one value for each day."}
 
 
@@ -975,6 +1073,7 @@ def list_data():
         "tide_forecast": "the next three days in any water",
         "forecast_conditions": "three days from " + fields.latest()["start"] + ", from Oregon to "
                                "northern Vancouver Island, at " + ", ".join(LEVELS) + " (m)",
+        "how_usual": "any water's surface, or oxygen at the bottom, in this season of 2013-2024",
         "ocean_history": "daily surface averages of any water, 2013-01-01 to 2024-12-31",
         "monthly_history": "2014 to 2024: " + ", ".join(MONTHLY),
         "low_oxygen_area": "monthly, 2014 to 2024",
@@ -1099,6 +1198,20 @@ _TOOLS = [
           "plumes, fresh or salty patches, and where a river's water is.",
           {"water": {**_WATER["water"], "description":
                      _WATER["water"]["description"] + ". Leave out for all plumes"}}),
+    _tool(how_usual,
+          "Whether something is common, normal or rare for the time of year in a water: the same "
+          "season in every year of the 2013-2024 hindcast, how often it was below or above a "
+          "value you give, in which years, and where the forecast ranks. Call it before saying "
+          "that anything is usual, typical, common, rare or unusual, unless another tool's result "
+          "has compared it already. There is no such record of pH, aragonite, plumes, tides or "
+          "drifters.",
+          {"water": _WATER["water"],
+           "variable": {"type": "STRING", "enum": [*UNITS, "bottom_oxygen"], "description":
+                        "at the surface, but for bottom_oxygen"},
+           "below": {"type": "NUMBER", "description":
+                     "how often it was below this, such as today's value or a limit"},
+           "above": {"type": "NUMBER", "description": "how often it was above this"}},
+          ["water", "variable"]),
     _tool(ocean_history,
           "Daily surface averages of any water from the 2013-2024 hindcast. calendar_month "
           "averages each month over all the years (the seasonal cycle, and what is normal).",

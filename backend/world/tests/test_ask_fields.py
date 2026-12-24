@@ -1,5 +1,5 @@
 import gzip
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
 
 import numpy as np
@@ -81,6 +81,25 @@ class FieldTests(SimpleTestCase):
         self.assertEqual(later, 20)
         self.assertEqual(result["lowest_now"]["value"], 15)
         self.assertEqual(result["highest_now"]["value"], 25)
+
+    def test_how_usual_a_season_is(self):
+        # 20 psu, but 10 in the winter days of 2014, and a July unlike them
+        days = [date(2013, 1, 1) + timedelta(days=i) for i in range(4 * 365 + 1)]
+        values = np.array([10.0 if d.month in (12, 1) and d.year == 2014 else
+                           99.0 if d.month == 7 else 20.0 for d in days])
+        report = {"days": {"salt": {"surface": [12, 13, 14]}},
+                  "usual": {"salt": {"percentile": [20, 21, 22]}}}
+        with patch("world.ask.fields.daily", return_value=(days[0], values)), \
+                patch("world.ask.tools.timezone.now", return_value=NOW), \
+                patch("world.ask.digest.of_water", return_value=report):
+            result = tools.run("how_usual", {
+                "water": "Elliott Bay", "variable": "salt", "below": 15})
+        # Nothing of July; both ends of the year
+        self.assertEqual(result["lowest_and_highest"], [10, 20])
+        self.assertEqual(result["percent_of_the_record_below_15"], 25)
+        self.assertEqual(result["years_with_any_below_15"], [2014])
+        self.assertIn("fresher than 80% of days",
+                      result["forecast_each_day_against_the_record"][0])
 
     def test_ranks_waters(self):
         self.salt(1, self.plume())

@@ -130,6 +130,7 @@ const TOOL_LABELS: Record<string, string> = {
   water_speed: "How fast the water moves",
   compare_waters: "The waters compared",
   find_drifters: "Single drifters",
+  how_usual: "The same season in 2013–2024",
   drifters_arriving_near: "Drifters arriving at a place",
   tide_forecast: "Tide forecast",
   forecast_conditions: "Ocean forecast",

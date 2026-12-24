@@ -221,6 +221,20 @@ class AskViewTests(TestCase):
         self.assertEqual(self.stream()[-1], {"error": "The assistant is not working right now."})
 
     @responses.activate
+    def test_a_speed_is_shown_by_drifters_whatever_is_marked(self):
+        self.reply({"functionCall": {"name": "water_speed", "args": {}}})
+        self.reply({"text": "Up to 3 knots."})
+        with patch("world.ask.gemini.tools.run", return_value={tools.MARK: "drifters; x"}), \
+                patch("world.ask.gemini.scene_of", return_value={"layer": "drifters"}):
+            events = self.stream()
+        # And it had to look something up first
+        self.assertEqual(
+            [json.loads(call.request.body)["toolConfig"]["functionCallingConfig"]["mode"]
+             for call in responses.calls], ["ANY", "AUTO"])
+        self.assertEqual(events[1:3], [
+            {"scene": {"id": 0, "layer": "drifters"}}, {"text": "Up to 3 knots."}])
+
+    @responses.activate
     def test_tells_the_model_what_the_page_shows(self):
         self.reply({"text": "Yes."})
         self.client.post("/api/ask", json.dumps({

@@ -12,7 +12,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from . import tools
-from .scenes import FIELDS, OTHERS, Marks
+from .scenes import FIELDS, OTHERS, Marks, scene_of
 
 logger = logging.getLogger(__name__)
 
@@ -43,15 +43,19 @@ What to say
   means for plankton and oxygen. Leave out what is ordinary. Do not list everything.
 - A number alone says little. Where the report has them, give with it:
   - how it compares with the same season in 2013-2024: "unusually fresh for late
-    December", "about usual". If nothing stands out, say that in one sentence. Without
-    such a comparison in a tool result, say nothing about how usual a value is: not
-    "typical", "expected", "normal for winter" or "unusual" either.
+    December", "about usual". If nothing stands out, say that in one sentence.
+    Give the ground for it: "fresher than on 88% of late-December days since 2013".
+    water_report compares the surface; for anything else, or for how often something
+    happens, call how_usual. There is no record of pH, aragonite, plumes, tides or
+    drifters: of those, and of whatever no tool compared, never say how usual they are,
+    in any words: not "typical", "common", "standard", "expected", "normal for winter",
+    "often" or "unusual". Leave that thought out.
   - where it is going over the three days: rising, falling or steady.
   - what it means for life or people there, once it crosses a limit. Bottom oxygen
     below 62.5 mmol/m³ (2 mg/L) is hypoxic: fish and crabs leave or die. Aragonite
     saturation below 1 is corrosive: oysters, clams and pteropods build shells poorly.
-    Surface water below 1 is common in this region in winter, so do not begin with it
-    then, and give it one sentence at most, unless that is what was asked.
+    Do not begin with corrosive water, and give it one sentence at most, unless that is
+    what was asked.
 - Good things to begin with: a river plume and where the tide and wind take it, where the
   water goes, a large tide, anything the tools list as notable.
 - For how a water is, the highest and lowest tide still to come and the wind, with when
@@ -107,6 +111,7 @@ Show it on the map
   that find_drifters gives instead of a water: (show: drifter; 12-345); plumes is salinity with the plume's edge;
   samples is where bottles were taken; place is only where it is. The first seven can
   have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom).
+- There is no map of the water's speed or currents: for those mark drifters.
 - The water is a name that the tools know, or two or more with + between them.
 - Write the paragraph first, then put the brackets round words that are already in it.
   Never add words for the mark. Always mark the main point, in the first paragraph.
@@ -133,7 +138,7 @@ class Busy(AskError):
     """This model cannot answer now; another may"""
 
 
-def _generate(model, contents, seconds_left, may_use_tools) -> Iterator[dict]:
+def _generate(model, contents, seconds_left, mode) -> Iterator[dict]:
     """The model's reply in the pieces it comes in"""
     now = timezone.now().astimezone(tools.PACIFIC)
     body = {
@@ -143,7 +148,7 @@ def _generate(model, contents, seconds_left, may_use_tools) -> Iterator[dict]:
         "contents": contents,
         "tools": [{"functionDeclarations": tools.DECLARATIONS}],
         "toolConfig": {"functionCallingConfig": {
-            "mode": "AUTO" if may_use_tools else "NONE"}},
+            "mode": mode}},
         "generationConfig": {
             "maxOutputTokens": 8192,
             "thinkingConfig": {"thinkingLevel": "LOW"},
@@ -200,13 +205,17 @@ def answer(messages, context="") -> Iterator[dict]:
 def _converse(model, contents, deadline, patience) -> Iterator[dict]:
     # Its own copy: a model starts afresh, without another's thought signatures
     contents = list(contents)
+    lead = None
     for round_number in range(MAX_ROUNDS):
         seconds_left = deadline - time.monotonic()
         if seconds_left <= 0:
             raise AskError("That took too long. Try a simpler question.", 504)
         parts, calls, marks, wrote, reason = [], [], Marks(), False, None
-        for piece in _generate(model, contents, min(seconds_left, patience),
-                               round_number < MAX_ROUNDS - 1):
+        # It has to look something up before it says anything: left to choose,
+        # it sometimes makes the numbers up
+        mode = ("ANY" if round_number == 0 else
+                "AUTO" if round_number < MAX_ROUNDS - 1 else "NONE")
+        for piece in _generate(model, contents, min(seconds_left, patience), mode):
             candidate = (piece.get("candidates") or [{}])[0]
             reason = candidate.get("finishReason") or piece.get("promptFeedback") or reason
             for part in (candidate.get("content") or {}).get("parts") or []:
@@ -215,6 +224,11 @@ def _converse(model, contents, deadline, patience) -> Iterator[dict]:
                     calls.append(part["functionCall"])
                 elif part.get("text") and not part.get("thought") and not calls:
                     text, scenes = marks.feed(part["text"])
+                    # A speed has no map of its own: the drifters show it,
+                    # whatever the model marks
+                    if lead and (scene := scene_of(lead)):
+                        yield {"scene": {"id": 0, **scene}}
+                    lead = None
                     yield from ({"scene": scene} for scene in scenes)
                     if text:
                         wrote = wrote or bool(text.strip())
@@ -240,6 +254,7 @@ def _converse(model, contents, deadline, patience) -> Iterator[dict]:
                 result = tools.run(call["name"], call.get("args"))
             except requests.RequestException:
                 result = {"error": "the data could not be read right now"}
+            lead = result.get(tools.MARK, lead)
             results.append({"functionResponse": {
                 "name": call["name"], "response": result,
                 **({"id": call["id"]} if "id" in call else {})}})
