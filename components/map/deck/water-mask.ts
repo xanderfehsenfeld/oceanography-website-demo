@@ -9,7 +9,7 @@ import {
 import { load } from "@loaders.gl/core"
 import { MVTLoader } from "@loaders.gl/mvt"
 
-import { BASEMAP_TILES } from "./basemap"
+import { BASEMAP_TILES, TILE_DEBOUNCE_MS } from "./basemap"
 import { SmoothMaskExtension } from "./smooth-mask"
 
 /**
@@ -198,6 +198,7 @@ class WaterMaskLayer extends CompositeLayer<WaterMaskProps> {
           minZoom: BASEMAP_TILES.minZoom,
           maxZoom: BASEMAP_TILES.maxZoom,
           extent: BASEMAP_TILES.bounds,
+          debounceTime: TILE_DEBOUNCE_MS,
           pickable: false,
           getTileData: ({
             url,

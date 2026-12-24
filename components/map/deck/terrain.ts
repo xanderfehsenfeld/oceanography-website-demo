@@ -9,6 +9,7 @@ import {
 import { TileLayer, _Tileset2D as Tileset2D } from "@deck.gl/geo-layers"
 import { SimpleMeshLayer } from "@deck.gl/mesh-layers"
 
+import { TILE_DEBOUNCE_MS } from "./basemap"
 import { FLOOR_SHADING_BOOST, WaterTint } from "./bathymetry"
 import {
   FIELD_GLSL,
@@ -908,6 +909,7 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
         // meshes one at a time, so more would only queue up there, where a
         // tile that has left the view can no longer be skipped.
         maxRequests: 6,
+        debounceTime: TILE_DEBOUNCE_MS,
       } as never
     )
   }

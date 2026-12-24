@@ -20,6 +20,14 @@ export const BASEMAP_TILES = {
   bounds: [-129.08, 43.5, -118.48, 52.02] as [number, number, number, number],
 }
 
+/**
+ * How long the camera must want no new tile before those it wants are fetched,
+ * ms. A flight passes through several zooms, and building each one's tiles
+ * made it stutter: only those of where it slows down are worth it. Until they
+ * come the coarser ones are shown.
+ */
+export const TILE_DEBOUNCE_MS = 150
+
 export type RGBA = [number, number, number, number]
 
 interface BasemapColors {
@@ -121,6 +129,7 @@ export function basemapLayers(
     data: TILEJSON_URL,
     minZoom: 6,
     maxZoom: 13,
+    debounceTime: TILE_DEBOUNCE_MS,
     pickable: false,
     stroked: false,
     lineWidthUnits: "pixels" as const,
