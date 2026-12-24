@@ -28,7 +28,7 @@ import {
   type AskMessage,
   type AskTool,
 } from "./askApi"
-import { feedbackUrl } from "./feedback"
+import { feedbackUrl, type AnswerToReport } from "./feedback"
 import QuestionInput from "./QuestionInput"
 import { useShownScene } from "./SceneContext"
 import type { Scene } from "./scenes"
@@ -64,6 +64,16 @@ const SHOWN = 4
 const textOf = ({ content }: ThreadMessage) =>
   content.map((part) => (part.type === "text" ? part.text : "")).join("")
 
+/** What an answer to a question about drifters opens with */
+const showsDrifters = ({ layer }: Scene) =>
+  layer === "drifters" || layer === "arriving" || layer === "drifter"
+
+/** What a few words such as "tides" were taken to ask: told with the answer */
+const questionInFull = (answer: ThreadMessage | undefined) =>
+  answer?.role === "assistant"
+    ? (answer.metadata.custom.question as string | undefined)
+    : undefined
+
 /** The conversation, without questions that got no answer */
 export const toConversation = (
   messages: readonly ThreadMessage[]
@@ -73,7 +83,7 @@ export const toConversation = (
     const next = messages[i + 1]
     const isUnanswered = message.role === "user" && next && !textOf(next)
     return text && message.role !== "system" && !isUnanswered
-      ? [{ role: message.role, text }]
+      ? [{ role: message.role, text: questionInFull(next) ?? text }]
       : []
   })
 
@@ -94,24 +104,42 @@ export function AskProvider({
   const adapter: ChatModelAdapter = {
     async *run({ messages, abortSignal }) {
       const conversation = toConversation(messages)
-      const question = conversation.at(-1)?.text ?? ""
+      const typed = conversation.at(-1)?.text ?? ""
+      let question = typed
       const context = contextFor(question)
       onQuestion?.(question)
+      const askedAt = Date.now()
       let lead: string | null = null
       let hasScenes = false
-      for await (const { text, tools, scenes, choices } of streamAnswer(
+      for await (const soFar of streamAnswer(
         conversation,
         context,
         abortSignal
       )) {
+        const { text, tools, scenes, choices, model } = soFar
+        question = soFar.question ?? typed
         hasScenes = scenes.length > 0
-        if (scenes.length && scenes[0].key !== lead) {
-          lead = scenes[0].key
-          onScene?.(scenes[0])
+        const first =
+          (/\bdrift/i.test(question) && scenes.find(showsDrifters)) ||
+          scenes.at(0)
+        if (first && first.key !== lead) {
+          lead = first.key
+          onScene?.(first)
         }
         yield {
           content: [{ type: "text", text }],
-          metadata: { custom: { tools, scenes, choices, context } },
+          metadata: {
+            custom: {
+              tools,
+              scenes,
+              choices,
+              context,
+              question: soFar.question,
+              model,
+              askedAt,
+              seconds: (Date.now() - askedAt) / 1000,
+            },
+          },
         }
       }
       // What a draft showed that did not count after all
@@ -304,12 +332,16 @@ export function AskAnswers() {
 }
 
 function UserMessage() {
+  const id = useAuiState(({ message }) => message.id)
+  const inFull = useAuiState(({ thread: { messages } }) =>
+    questionInFull(messages[messages.findIndex((m) => m.id === id) + 1])
+  )
   return (
     <MessagePrimitive.Root
       data-question
       className="text-lg leading-snug font-semibold whitespace-pre-wrap not-first:mt-3 not-first:border-t not-first:pt-4"
     >
-      <MessagePrimitive.Parts />
+      {inFull ?? <MessagePrimitive.Parts />}
     </MessagePrimitive.Root>
   )
 }
@@ -337,6 +369,8 @@ function FeedbackLink({
   const message = useAuiState(({ message }) => message)
   const { shown } = useShownScene()
   const { status } = message
+  const { context, question, model, askedAt, seconds } = message.metadata
+    .custom as Partial<AnswerToReport>
   const url = feedbackUrl({
     conversation: toConversation(
       messages.slice(
@@ -352,7 +386,11 @@ function FeedbackLink({
     tools,
     scenes,
     shown,
-    context: String(message.metadata.custom.context ?? ""),
+    context: context ?? "",
+    question,
+    model,
+    askedAt,
+    seconds,
   })
   return (
     <a

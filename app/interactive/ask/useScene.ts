@@ -154,8 +154,9 @@ export function driftAt(
 }
 
 /**
- * The drifters that are in some waters at a time or, `arriving`, that come
- * into them later, and their way from then on.
+ * The drifters that are in some waters at a time and their way from then on
+ * or, `arriving`, those that come into them later. Where none are in them at
+ * first it is those that come, from where they come in.
  */
 export function driftsOf(
   within: DriftHours,
@@ -175,16 +176,28 @@ export function driftsOf(
   }
   // Once an hour is enough to see where one goes
   const step = set.perHour ?? 1
+  /** When one comes in that is not there at first; 0 if it never does */
   const comesIn = (drifter: number) => {
     for (let i = first + step; i <= last; i += step)
-      if (isIn(drifter, i)) return true
-    return false
+      if (isIn(drifter, i)) return i
+    return 0
   }
-  return set.lon.flatMap((_, drifter) => {
-    const startsIn = isIn(drifter, first)
-    const isWanted =
-      layer === "arriving" ? !startsIn && comesIn(drifter) : startsIn
-    return (isWanted && driftAt(within, drifter)) || []
+  const those = (wayOf: (drifter: number) => Drift | false | null) =>
+    set.lon.flatMap((_, drifter) => wayOf(drifter) || [])
+  if (layer === "arriving")
+    return those(
+      (drifter) =>
+        !isIn(drifter, first) &&
+        comesIn(drifter) > 0 &&
+        driftAt(within, drifter)
+    )
+  const there = those(
+    (drifter) => isIn(drifter, first) && driftAt(within, drifter)
+  )
+  if (there.length) return there
+  return those((drifter) => {
+    const since = comesIn(drifter)
+    return since > 0 && driftAt({ ...within, first: since }, drifter)
   })
 }
 

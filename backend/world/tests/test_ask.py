@@ -8,6 +8,7 @@ import responses
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from world.archive import archive_forecast
+from world.ask.wording import in_full, is_whole
 from world.ask import fields, gemini, samples, scenes, tools
 from world.ask.gemini import URL
 from world.ask.ocean import BASE
@@ -24,6 +25,9 @@ LABELS = [(START + timedelta(hours=h)).strftime("%m/%d/%Y - %I%p PST") for h in 
 
 def drift(lon, lat, east_per_hour):
     return {"x": [str(lon + east_per_hour * h) for h in range(73)], "y": [str(lat)] * 73}
+
+
+HERE = {"id": "here", "name": "Here"}
 
 
 class DrifterToolTests(TestCase):
@@ -63,6 +67,26 @@ class DrifterToolTests(TestCase):
         result = tools.run("drifters_released_in", {"water": name.upper(), "area": "puget_sound"})
         self.assertEqual(result["water"], name)
         self.assertGreaterEqual(result["forecasts"][0]["drifters"], 2)
+
+    def test_where_none_are_released_those_that_pass_are_told(self):
+        with patch("world.ask.tools._water", return_value=("X", lambda region: region is HERE)), \
+                patch("world.ask.tools._paths", return_value=[
+                    ([(-122.4, 47.6)] * 3, [None, None, HERE]), ([(-122.5, 47.6)] * 3, [None] * 3)]):
+            result = tools.run("drifters_released_in", {"water": "X"})
+        [forecast] = result["forecasts"]
+        self.assertEqual((forecast["drifters"],
+                          forecast["drifters_released_outside_that_come_in"]), (0, 1))
+        self.assertIn("pass through", result["note"])
+
+    def test_the_place_decides_which_drifters_are_looked_at(self):
+        for asked, area in (
+            ({"water": "Grays Harbor"}, "willapa_grays_harbor"),
+            ({"water": "Elliott Bay"}, "puget_sound"),
+            ({"lat": 46.95, "lon": -124.05}, "willapa_grays_harbor"),
+            # Both have some there
+            ({"water": "Washington shelf"}, None)):
+            with self.subTest(asked):
+                self.assertEqual(tools._area_of(asked), area)
 
     def test_drift_from_now(self):
         now = (START + timedelta(hours=8 + 24)).replace(tzinfo=UTC)
@@ -219,7 +243,10 @@ class AskViewTests(TestCase):
         response = self.client.post("/api/ask", json.dumps(
             {"messages": [{"role": "user", "text": text}]}), content_type="application/json",
             headers={"Accept": "application/x-ndjson"})
-        return [json.loads(line) for line in b"".join(response.streaming_content).splitlines()]
+        events = [json.loads(line) for line in b"".join(response.streaming_content).splitlines()]
+        # Which model writes is told for the feedback on an answer
+        self.assertTrue(any("model" in event for event in events))
+        return [event for event in events if "model" not in event]
 
     @responses.activate
     def test_runs_the_tools_the_model_asks_for(self):
@@ -278,14 +305,27 @@ class AskViewTests(TestCase):
             {"scene": {"id": 0, "layer": "drifters"}}, {"text": "Up to 3 knots."}])
 
     @responses.activate
+    def test_an_answer_about_drifters_shows_some(self):
+        for name, result, mark in (
+            ("drifters_arriving_in", {"water": "Grays Harbor"}, "arriving; Grays Harbor;"),
+            ("find_drifters", {"longest_along_the_path": [{"id": "1-2"}]}, "drifter; 1-2;")):
+            self.reply({"functionCall": {"name": name, "args": {}}})
+            self.reply({"text": "There are many."})
+            with patch("world.ask.gemini.tools.run", return_value=result), \
+                    patch("world.ask.gemini.scene_of", return_value={"layer": "drifters"}) as shown:
+                events = self.stream("Which drifters pass?")
+            shown.assert_called_once_with(mark)
+            self.assertEqual(events[-2:], [{"scene": {"id": 0, "layer": "drifters"}}, {"done": True}])
+
+    @responses.activate
     def test_tells_the_model_what_the_page_shows(self):
         self.reply({"text": "Yes."})
         self.client.post("/api/ask", json.dumps({
-            "messages": [{"role": "user", "text": "Why?"}], "context": "Hood Canal"}),
+            "messages": [{"role": "user", "text": "Why is it green?"}], "context": "Hood Canal"}),
             content_type="application/json")
         sent = json.loads(responses.calls[0].request.body)["contents"]
         self.assertEqual([p["text"] for p in sent[-1]["parts"]][:2],
-                         ["[The page shows: Hood Canal]", "Why?"])
+                         ["[The page shows: Hood Canal]", "Why is it green?"])
 
     @responses.activate
     def test_a_named_water_is_looked_up_before_the_model_is_asked(self):
@@ -308,11 +348,37 @@ class AskViewTests(TestCase):
                 "messages": [{"role": "user", "text": "Where is Hale Passage?"}],
                 "context": "The reader picked Hale Passage near Carr Inlet on the map."}),
                 content_type="application/json", headers={"Accept": "application/x-ndjson"})
-            events = [json.loads(line) for line in response.streaming_content]
+            events = [json.loads(line) for line in response.streaming_content][1:]
         picked = "Hale Passage near Carr Inlet"
         self.assertEqual(events[0]["tool"]["arguments"], {"water": picked})
         [scene] = [event["scene"] for event in events if "scene" in event]
         self.assertEqual((scene["water"], len(scene["waters"])), (picked, 1))
+
+    def ask_in_full(self, typed, full, context="The reader picked Hood Canal on the map."):
+        responses.post(GEMINI.replace("streamGenerateContent", "generateContent").split("?")[0], json={
+            "candidates": [{"content": {"parts": [{"text": full}]}}]})
+        return in_full([{"role": "user", "text": typed}], context)
+
+    @responses.activate
+    def test_a_few_words_become_a_whole_question(self):
+        full = "What are the tides doing in Hood Canal?"
+        self.assertEqual(self.ask_in_full("tides", full + "\n"), full)
+        self.reply({"text": "They rise."})
+        events = self.stream("tides hood canal")
+        self.assertEqual(events[0], {"question": full})
+        self.assertIn(full, responses.calls[-1].request.body.decode())
+        # Not about a water that nobody named, and nothing but a question
+        for other in ("What are the tides doing in Dabob Bay?", "tides", "I cannot help."):
+            responses.reset()
+            self.assertIsNone(self.ask_in_full("tides", other))
+
+    @responses.activate
+    def test_a_whole_question_stays_as_it_is(self):
+        for typed in ("How salty is Elliott Bay tomorrow morning", "Show me the tides there"):
+            self.assertIsNone(in_full([{"role": "user", "text": typed}], ""))
+        self.assertEqual(len(responses.calls), 0)
+        for typed in ("tides", "And tomorrow?", "what about the bottom?", "Why?"):
+            self.assertFalse(is_whole(typed), typed)
 
     @responses.activate
     def test_asks_the_reader_and_takes_the_choice(self):
@@ -321,7 +387,7 @@ class AskViewTests(TestCase):
             "question": "Which one?", "choices": choices}}})
         self.assertEqual(self.stream("Drifters in Hale Passage"), [
             {"text": "Which one?"}, {"choices": choices}, {"done": True}])
-        sent = json.loads(responses.calls[0].request.body)["contents"]
+        sent = json.loads(responses.calls[-1].request.body)["contents"]
         self.assertIn(choices[1], sent[0]["parts"][1]["text"])
 
         self.reply({"text": "They go north."})
@@ -329,7 +395,7 @@ class AskViewTests(TestCase):
             {"role": "user", "text": "Drifters in Hale Passage"},
             {"role": "assistant", "text": "Which one?"},
             {"role": "user", "text": choices[0]}]}), content_type="application/json")
-        sent = json.loads(responses.calls[1].request.body)["contents"]
+        sent = json.loads(responses.calls[-1].request.body)["contents"]
         self.assertIn("the reader's choice", sent[-1]["parts"][1]["text"])
         self.assertNotIn("Several waters", json.dumps(sent))
 

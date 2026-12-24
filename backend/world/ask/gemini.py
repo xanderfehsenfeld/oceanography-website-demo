@@ -16,10 +16,11 @@ from django.db import connections
 from django.utils import timezone
 
 from . import tools
-from .scenes import FIELDS, OTHERS, Marks, level_asked, scene_of
+from .scenes import DRIFTERS, FIELDS, OTHERS, Marks, at_time, level_asked, scene_of
 from .unmarked import Unmarked
 from .waters import meant_in, named_in, namesakes, which
 from .when import time_asked
+from .wording import in_full
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +160,9 @@ Show it on the map
   drawn on the sea floor and those of a depth as a level sheet above it. Always give the depth
   when the sentence is about water below the surface, and @surface when the question was about
   deeper water but the sentence is about the surface.
+- An answer about drifters always has a mark that shows some. For the drifters of a water in
+  general mark drifters or arriving with that water, not single ones. Where none start in it,
+  drifters shows those that pass through it, from where they come in.
 - There is no map of the water's speed or currents: for those mark drifters.
 - The water is a name that the tools know, or two or more with + between them.
 - Write the paragraph first, then put the brackets round words that are already in it.
@@ -303,12 +307,18 @@ def answer(messages, context="") -> Iterator[dict]:
     """`messages`: [{"role": "user" or "assistant", "text": ...}], the last
     one the question; `context`: what the page shows beside the chat.
 
-    The answer as events: {"tool": what is being looked up}, {"scene": what
+    The answer as events: {"question": in full, when a few words were typed},
+    {"model": which one writes from here on}, {"tool": what is being looked up}, {"scene": what
     the map can show}, always before the {"text": piece} that links to it,
     {"choices": [...]} for the reader to pick from when the text is a question,
     {"reset": True} when the text so far does not count after all, and
     {"waiting": True} when there has been nothing to send for a while."""
     deadline = time.monotonic() + DEADLINE_SECONDS
+    # A water's name alone is mostly the reader's choice of several
+    is_name = len(messages) > 1 and named_in(messages[-1]["text"]) == [messages[-1]["text"].strip()]
+    if not is_name and (full := in_full(messages, context)):
+        yield {"question": full}
+        messages = [*messages[:-1], {**messages[-1], "text": full}]
     contents = [{"role": "user" if m["role"] == "user" else "model",
                  "parts": [{"text": m["text"]}]} for m in messages]
     if context:
@@ -352,21 +362,42 @@ def answer(messages, context="") -> Iterator[dict]:
         contents[-1]["parts"].append({"text": LEAVE_NOTHING_OUT})
     level, when = level_asked(question), time_asked(question, timezone.now())
     about = waters or named_in(context, meant)
-    asking = contents, meant, about, level, when
+    asking = contents, question, meant, about, level, when
     *others, last = settings.GEMINI_MODELS
     for model in others:
         try:
+            yield {"model": model}
             yield from _converse(model, *asking, deadline, PATIENCE_SECONDS, is_ready)
             return
         except Busy as busy:
             logger.warning("%s: %s", model, busy)
             yield {"reset": True}
+    yield {"model": last}
     try:
         yield from _converse(last, *asking, deadline, DEADLINE_SECONDS, is_ready)
     except ThinkingAloud:
         logger.warning("%s: thinking aloud", last)
         yield {"reset": True}
         yield from _converse(last, *asking, deadline, DEADLINE_SECONDS, is_ready)
+
+
+ABOUT_DRIFTERS = re.compile(r"\bdrift", re.IGNORECASE)
+
+
+def _drifters_for(question, about, looked_up) -> str | None:
+    """The mark for an answer about drifters that shows none: the single one
+    that was looked for, or those of the water asked about"""
+    if not ABOUT_DRIFTERS.search(question):
+        return None
+    for name, arguments, result in reversed(looked_up):
+        if name == "find_drifters" and "error" not in result:
+            if passes := arguments.get("passes_through"):
+                return f"drifters; {passes}"
+            return next(f"drifter; {rows[0]['id']}" for key, rows in result.items()
+                        if key.endswith("_along_the_path"))
+        if "drift" in name and (water := result.get("water") or result.get("in")):
+            return f"{'arriving' if 'arriving' in name else 'drifters'}; {water}"
+    return f"drifters; {about[0]}" if about else None
 
 
 def _question_back(arguments) -> Iterator[dict]:
@@ -378,11 +409,11 @@ def _question_back(arguments) -> Iterator[dict]:
         yield {"choices": list(dict.fromkeys(choices))[:MAX_CHOICES]}
 
 
-def _converse(model, contents, meant, about, level, when, deadline, patience,
-              is_ready) -> Iterator[dict]:
+def _converse(model, contents, question, meant, about, level, when, deadline,
+              patience, is_ready) -> Iterator[dict]:
     # Its own copy: a model starts afresh, without another's thought signatures
     contents = list(contents)
-    lead = None
+    lead, looked_up = None, []
     for round_number in range(MAX_ROUNDS):
         marks = Marks(meant, level, when)
         unmarked = Unmarked(marks.scenes, meant, about, level, when)
@@ -423,6 +454,10 @@ def _converse(model, contents, meant, about, level, when, deadline, patience,
                 wrote += rest
                 yield from unmarked.feed(rest)
             yield from unmarked.finish()
+            if not any(scene["layer"] in DRIFTERS for scene in marks.scenes):
+                some = _drifters_for(question, about, looked_up)
+                if some and (scene := scene_of(at_time(some, when))):
+                    yield {"scene": {"id": 0, **scene}}
             if not wrote.strip():
                 logger.warning("Gemini gave no answer: %s", reason)
                 raise AskError("The assistant had no answer to that. Try asking differently.")
@@ -443,6 +478,7 @@ def _converse(model, contents, meant, about, level, when, deadline, patience,
         for name, arguments in asked:
             yield {"tool": {"name": name, "arguments": arguments}}
         found = yield from _look_up(asked)
+        looked_up += [(*call, result) for call, result in zip(asked, found)]
         for call, result in zip(calls, found):
             lead = result.get(tools.MARK, lead)
             results.append({"functionResponse": {

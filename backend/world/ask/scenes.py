@@ -25,6 +25,7 @@ LEVELS = ["surface", "10", "30", "100", "bottom"]
 # were taken, one sample beside the model, or only where it is
 OTHERS = ["tide", "depth", "drifters", "arriving", "drifter", "plumes", "samples", "sample",
           "place"]
+DRIFTERS = ["drifters", "arriving", "drifter"]
 # Other names for one, such as that of the forecast's own variable
 ALSO = {"zeta": "tide", "height": "tide", "water height": "tide", "sea level": "tide",
         "bathymetry": "depth", "sea floor": "depth", "seafloor": "depth", "sea_floor": "depth"}

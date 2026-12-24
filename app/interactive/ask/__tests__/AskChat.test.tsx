@@ -282,6 +282,23 @@ describe("AskChat", () => {
     expect(onScene).toHaveBeenLastCalledWith(null)
   })
 
+  test("a few words are shown, and kept, as the question they ask", async () => {
+    const full = "What are the tides doing in Budd Inlet?"
+    answers((n) =>
+      n === 1
+        ? stream({ question: full }, { text: "They rise." }, { done: true })
+        : stream({ text: "They fall." }, { done: true })
+    )
+    render(chat())
+    await ask("tides")
+    await screen.findByText(typed("They rise."), {}, TYPING)
+    expect(screen.getByText(full)).toBeTruthy()
+    expect(screen.queryByText("tides")).toBeNull()
+    await ask("And tomorrow?")
+    await screen.findByText(typed("They fall."), {}, TYPING)
+    expect(JSON.stringify(sent.at(-1))).toContain(full)
+  })
+
   test("a question back is answered with one of its choices", async () => {
     answers((n) =>
       n === 1

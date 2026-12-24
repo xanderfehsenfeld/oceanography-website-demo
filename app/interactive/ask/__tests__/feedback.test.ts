@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs"
-
 import { describe, expect, test } from "vitest"
 
 import { feedbackUrl, type AnswerToReport } from "../feedback"
@@ -8,7 +6,7 @@ import type { Scene } from "../scenes"
 const report: AnswerToReport = {
   conversation: [
     { role: "user", text: "How is Budd Inlet?" },
-    { role: "assistant", text: "Fresh." },
+    { role: "assistant", text: "[Fresh](#1)." },
     { role: "user", text: "And at the bottom & beyond?" },
   ],
   answer: "It is [saltier there](#1).",
@@ -18,25 +16,51 @@ const report: AnswerToReport = {
   ] as Scene[],
   shown: "1-1",
   context: "The reader picked Budd Inlet on the map.",
+  model: "gemini-test",
+  askedAt: Date.UTC(2026, 0, 2),
+  seconds: 2.34,
 }
-const fieldsOf = (url: string) => new URL(url).searchParams
+const bodyOf = (url: string) => new URL(url).searchParams.get("body") ?? ""
 
 describe("the feedback link", () => {
-  test("fills in the form with the question, the answer and what it showed", () => {
+  test("has the question, the answer and all about it in the issue", () => {
     const url = feedbackUrl(report)
     expect(url).toMatch(/^https:\/\/github\.com\/.+\/issues\/new\?/)
-    const fields = fieldsOf(url)
-    expect(fields.get("question")).toBe("And at the bottom & beyond?")
-    expect(fields.get("answer")).toBe("It is saltier there.")
-    const details = fields.get("details")
-    expect(details).toContain("salt@bottom; Budd Inlet; on the map now")
-    expect(details).toContain("- How is Budd Inlet?")
-    expect(details).toContain("picked Budd Inlet")
+    const body = bodyOf(url)
+    for (const part of [
+      "### Question\n\nAnd at the bottom & beyond?",
+      "### Answer\n\nIt is saltier there.",
+      "gemini-test",
+      "2026-01-02T00:00:00.000Z",
+      "2.3 s",
+      "picked Budd Inlet",
+      "salt@bottom; Budd Inlet; “saltier there”; **on the map now**",
+      "Depth of the sea floor (water Budd Inlet)",
+      "**How is Budd Inlet?**\n\nFresh.",
+      navigator.userAgent,
+    ])
+      expect(body).toContain(part)
+  })
 
-    const template = fields.get("template")
-    const form = readFileSync(`.github/ISSUE_TEMPLATE/${template}`, "utf8")
-    for (const field of ["question", "answer", "details"])
-      expect(form).toContain(`id: ${field}\n`)
+  test("has what was typed beside what it was taken to ask", () => {
+    const question = "What are the tides doing in Budd Inlet?"
+    const conversation = [{ role: "user" as const, text: "tides" }]
+    expect(
+      bodyOf(feedbackUrl({ ...report, conversation, question }))
+    ).toContain(`### Question\n\n${question}\n\n(typed: tides)`)
+  })
+
+  test("a long conversation is cut before the answer is", () => {
+    const url = feedbackUrl({
+      ...report,
+      conversation: [
+        { role: "user", text: "Très salé? ".repeat(900) },
+        ...report.conversation,
+      ],
+    })
+    expect(url.length).toBeLessThanOrEqual(7000)
+    expect(bodyOf(url)).toContain("It is saltier there.")
+    expect(bodyOf(url)).toContain("gemini-test")
   })
 
   test("a long answer is cut to what GitHub takes", () => {
@@ -44,14 +68,13 @@ describe("the feedback link", () => {
       ...report,
       answer: "Très salé, “oui”. ".repeat(900),
     })
-    expect(url.length).toBeLessThan(7001)
-    const fields = fieldsOf(url)
-    expect(fields.get("answer")).toMatch(/^Très salé.*… \(cut\)$/)
-    expect(fields.get("question")).toBe("And at the bottom & beyond?")
+    expect(url.length).toBeLessThanOrEqual(7000)
+    expect(bodyOf(url)).toMatch(/Très salé.*… \(cut\)\n\n### Details/)
+    expect(bodyOf(url)).toContain("And at the bottom & beyond?")
   })
 
   test("an answer that failed says how", () => {
     const url = feedbackUrl({ ...report, answer: "", error: "Broke off." })
-    expect(fieldsOf(url).get("answer")).toBe("Broke off.")
+    expect(bodyOf(url)).toContain("### Answer\n\n**Error:** Broke off.")
   })
 })

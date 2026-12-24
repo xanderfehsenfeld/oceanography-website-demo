@@ -22,6 +22,20 @@ vi.mock("@/app/interactive/landMask", async (original) => ({
   loadLandMask: () => Promise.resolve(null),
 }))
 
+/** East of 120.5 W is a water of its own */
+const twoWaters = { grid: "two" } as unknown as OceanWaters
+vi.mock("@/lib/places/regions", async (original) => {
+  const { regionAt, ...others } =
+    await original<typeof import("@/lib/places/regions")>()
+  return {
+    ...others,
+    regionAt: (...asked: Parameters<typeof regionAt>) =>
+      (asked[0] as unknown) === "two"
+        ? { id: asked[1] > -120.5 ? "east" : "west" }
+        : regionAt(...asked),
+  }
+})
+
 const water = (id: string, name: string, cells = 1): Water => ({
   id,
   name,
@@ -164,6 +178,25 @@ describe("drifters", () => {
     expect(drifts).toHaveLength(1)
     expect(drifts[0].hours).toEqual([-0.5, 0.5, 1.5])
     expect(placeAt(drifts[0], 0)[0]).toBeCloseTo(-121.5)
+  })
+
+  test("of a water that none start in are those that come in, from there on", () => {
+    const { drifts, all } = {
+      drifts: driftsOf(
+        hoursOf(set, 0, 3 * HOUR),
+        { layer: "drifters", waters: ["east"] },
+        twoWaters
+      ),
+      all: driftsOf(
+        hoursOf(set, 0, 3 * HOUR),
+        { layer: "arriving", waters: ["east"] },
+        twoWaters
+      ),
+    }
+    expect(drifts.map(({ hours }) => hours)).toEqual([[2, 3]])
+    expect(drifts[0].path[0]).toEqual([-120, 47])
+    // Where they come from is seen when that is what is asked
+    expect(all.map(({ hours }) => hours)).toEqual([[0, 1, 2, 3]])
   })
 
   test("near a spot are those in the ring, or the nearest few, never far ones", () => {
