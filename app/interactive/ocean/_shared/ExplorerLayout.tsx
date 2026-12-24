@@ -32,6 +32,8 @@ export interface PageAbout {
  * drawer that the card opens. On a phone the map is a block, with `panel`
  * and the explanation under it.
  *
+ * Something in it with `data-over-window` lies over the site's top bar too.
+ *
  * `data-map-frame` also takes the page's margins away: see `has-` in
  * app/layout.tsx and app/interactive/layout.tsx.
  */
@@ -89,7 +91,7 @@ function MapFrame({
     <MapFrameContext value={frame}>
       <div
         data-map-frame
-        className={`relative isolate bg-background md:h-[max(26rem,calc(100dvh-4rem))] md:overflow-hidden ${className}`}
+        className={`relative isolate bg-background has-data-over-window:z-[60] md:h-[max(26rem,calc(100dvh-4rem))] md:overflow-hidden ${className}`}
       >
         {map}
         {!isWide && panel && <div className="mt-8">{panel}</div>}

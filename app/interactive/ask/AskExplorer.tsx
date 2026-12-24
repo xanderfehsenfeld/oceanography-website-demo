@@ -4,6 +4,7 @@ import {
   useEffect,
   useEffectEvent,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react"
@@ -22,7 +23,7 @@ import { AskAnswers, AskDock, AskProvider, useHasConversation } from "./AskChat"
 import { placeFinder, sceneOfPlace, type Place } from "./places"
 import { SceneContext } from "./SceneContext"
 import { meansThePick, watersNamedIn, type Scene } from "./scenes"
-import { CloseScene, SceneDock, SceneLegend } from "./SceneView"
+import { SceneCard, SceneDock, SceneLegend } from "./SceneView"
 import { useExplore } from "./useExplore"
 import { useScene } from "./useScene"
 import {
@@ -171,15 +172,26 @@ function AskMap({
     if (!hasConversation) giveBack()
   }, [hasConversation])
 
+  // On a phone the map, the answers and the question's box are one window
+  // high once there are answers, so that what an answer shows is in view
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const isFramed = !isWide && (hasConversation || isFullscreen)
+  const frame = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (hasConversation && !isWide && !isFullscreen)
+      frame.current?.scrollIntoView({ block: "start" })
+  }, [hasConversation, isWide, isFullscreen])
+
   // Always at the bottom of the window
   const dock = (
     <MapPanel
-      className="px-4 pt-2 pb-3"
+      className="px-4 pt-2 pb-3 max-md:px-3 max-md:pb-2"
       // Keep a drag over the text from panning the map
       onPointerMove={(e) => e.stopPropagation()}
     >
-      <AskDock water={water?.name ?? null}>
-        {water && (
+      <AskDock water={water?.name ?? null} isSmall={!isWide}>
+        {/* On a phone it is let go by a second tap on it */}
+        {water && isWide && (
           <Button
             variant="outline"
             className="h-auto max-w-64 text-base"
@@ -219,100 +231,131 @@ function AskMap({
           "Ask anything about the sea from Oregon to Vancouver Island: where the water goes, river plumes, tides, temperature, oxygen, now or since 2013.",
       }}
       map={
-        <>
-          <WaterMap
-            waters={waters.data ?? null}
-            plumes={(showPlumes && plumes) || NO_PLUMES}
-            picked={water}
-            pointed={pointed}
-            onPick={(picked, at) => {
-              onPick(picked, at)
-              // Into the question that is being written, if there is one
-              const composer = aui.composer()
-              const { text } = composer.getState()
-              if (
-                text.trim() &&
-                !text.toLowerCase().includes(picked.name.toLowerCase())
-              )
-                composer.setText(`${text.trimEnd()} ${picked.name}`)
-            }}
-            switches={
-              plumes?.length && !scene
-                ? [
-                    {
-                      label: "River plumes",
-                      title: showPlumes
-                        ? "Hide the river plumes"
-                        : "Show the river plumes",
-                      // In the patches' own colour while they are shown
-                      icon: (
-                        <LuDroplets
-                          className={
-                            showPlumes
-                              ? "text-emerald-700 dark:text-emerald-300"
-                              : undefined
-                          }
-                        />
-                      ),
-                      isOn: showPlumes,
-                      onToggle: () => setShowPlumes(!showPlumes),
-                    },
-                  ]
-                : []
+        <div
+          ref={frame}
+          data-fullscreen-frame
+          data-over-window={(isFullscreen && !isWide) || undefined}
+          className={
+            isWide
+              ? "contents"
+              : isFullscreen
+                ? "fixed inset-0 z-10 flex flex-col bg-background"
+                : isFramed
+                  ? "flex h-[calc(100dvh-4rem)] scroll-mt-16 flex-col max-sm:-mx-5"
+                  : undefined
+          }
+        >
+          <div
+            className={
+              isWide
+                ? "contents"
+                : `relative ${isFramed ? "flex min-h-0 flex-col" : ""} ${
+                    isFramed && hasConversation ? "h-[45%] shrink-0" : "flex-1"
+                  }`
             }
-            scene={scene}
-            stage={stage}
-            onLook={explore.canLook ? explore.look : undefined}
-            sidePanel={isWide && answers}
-            heightClassName={
-              hasConversation ? "max-h-[42dvh] min-h-[42dvh]" : undefined
-            }
-            landPanels={
-              shownData && isWide
-                ? [
-                    {
-                      id: "scene",
-                      title: "Legend",
-                      priority: 1,
-                      size: { width: 260, height: 110 },
-                      content: <SceneLegend scene={shownData} stage={stage} />,
-                    },
-                  ]
-                : []
-            }
-            controls={
-              shownData && (
-                // Its time is the answer's. A finger never leaves the map, so
-                // touching this is what ends the look at other drifters
-                <div onPointerDownCapture={() => explore.look(null)}>
-                  <SceneDock
-                    scene={shownData}
-                    stage={stage}
-                    onClose={isWide ? () => onScene(null) : undefined}
-                  />
-                </div>
-              )
-            }
-            footer={isWide && dock}
-          />
-          {/* On a phone the answers are under the map, both in the window at
-            once, and the question's box stays at the window's edge */}
+          >
+            <WaterMap
+              waters={waters.data ?? null}
+              plumes={(showPlumes && plumes) || NO_PLUMES}
+              picked={water}
+              pointed={pointed}
+              onFullscreenChange={setIsFullscreen}
+              onPick={(picked, at) => {
+                const composer = aui.composer()
+                const { text } = composer.getState()
+                if (!isWide && picked.id === water?.id && !text.trim())
+                  return onClear()
+                onPick(picked, at)
+                // Into the question that is being written, if there is one
+                if (
+                  text.trim() &&
+                  !text.toLowerCase().includes(picked.name.toLowerCase())
+                )
+                  composer.setText(`${text.trimEnd()} ${picked.name}`)
+              }}
+              switches={
+                plumes?.length && !scene
+                  ? [
+                      {
+                        label: "River plumes",
+                        title: showPlumes
+                          ? "Hide the river plumes"
+                          : "Show the river plumes",
+                        // In the patches' own colour while they are shown
+                        icon: (
+                          <LuDroplets
+                            className={
+                              showPlumes
+                                ? "text-emerald-700 dark:text-emerald-300"
+                                : undefined
+                            }
+                          />
+                        ),
+                        isOn: showPlumes,
+                        onToggle: () => setShowPlumes(!showPlumes),
+                      },
+                    ]
+                  : []
+              }
+              scene={scene}
+              stage={stage}
+              onLook={explore.canLook ? explore.look : undefined}
+              sidePanel={isWide && answers}
+              heightClassName={
+                isFramed ? "min-h-0" : "max-h-[60dvh] min-h-[60dvh]"
+              }
+              landPanels={
+                shownData && isWide
+                  ? [
+                      {
+                        id: "scene",
+                        title: "Legend",
+                        priority: 1,
+                        size: { width: 260, height: 110 },
+                        content: (
+                          <SceneLegend scene={shownData} stage={stage} />
+                        ),
+                      },
+                    ]
+                  : []
+              }
+              controls={
+                shownData &&
+                isWide && (
+                  // Its time is the answer's. A finger never leaves the map, so
+                  // touching this is what ends the look at other drifters
+                  <div onPointerDownCapture={() => explore.look(null)}>
+                    <SceneDock
+                      scene={shownData}
+                      stage={stage}
+                      onClose={() => onScene(null)}
+                    />
+                  </div>
+                )
+              }
+              footer={isWide && dock}
+            />
+            {shownData && !isWide && (
+              <div onPointerDownCapture={() => explore.look(null)}>
+                <SceneCard
+                  scene={shownData}
+                  stage={stage}
+                  onClose={() => onScene(null)}
+                  // In fullscreen the button for the theme is in the corner
+                  className={`absolute right-2.5 z-20 ${isFullscreen ? "top-16" : "top-2.5"}`}
+                />
+              </div>
+            )}
+          </div>
           {!isWide && (
             <>
-              {shownData && (
-                // A small map has no room for its legend
-                <div className="mt-4 flex items-start gap-3 text-xs">
-                  <div className="min-w-0 flex-1">
-                    <SceneLegend scene={shownData} stage={stage} />
-                  </div>
-                  <CloseScene onClose={() => onScene(null)} />
-                </div>
-              )}
-              {answers && <div className="mt-4 h-[60dvh]">{answers}</div>}
-              <div className="sticky bottom-0 z-30">{dock}</div>
+              {answers && <div className="min-h-0 flex-1">{answers}</div>}
+              <div className={isFramed ? "shrink-0" : "sticky bottom-0 z-30"}>
+                {dock}
+              </div>
             </>
           )}
-        </>
+        </div>
       }
     >
       {children}

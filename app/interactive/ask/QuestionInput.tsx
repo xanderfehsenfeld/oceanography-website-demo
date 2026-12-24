@@ -22,8 +22,10 @@ const completionOf = (suggestions: string[], typed: string) =>
  */
 export default function QuestionInput({
   suggestions,
+  placeholder,
 }: {
   suggestions: string[]
+  placeholder: string
 }) {
   const aui = useAui()
   const typed = useAuiState(({ composer }) => composer.text)
@@ -81,18 +83,18 @@ export default function QuestionInput({
         ref={input}
         aria-label="Your question"
         aria-describedby={rest ? hintId : undefined}
-        placeholder="Ask anything about these waters"
+        placeholder={placeholder}
         autoFocus={false}
         minRows={1}
         maxRows={4}
         maxLength={MAX_QUESTION_LENGTH}
         onKeyDown={onKeyDown}
-        className="block min-h-11 w-full resize-none rounded-md border border-input bg-background px-3 py-1.5 text-sm break-words outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-17"
+        className="block min-h-11 w-full resize-none rounded-md border border-input bg-background px-3 py-1.5 text-sm break-words outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 max-md:py-2 max-md:text-base md:min-h-17"
       />
       {/* The same text in the same place, to put the rest after it */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 overflow-hidden border border-transparent px-3 py-1.5 text-sm break-words whitespace-pre-wrap"
+        className="pointer-events-none absolute inset-0 overflow-hidden border border-transparent px-3 py-1.5 text-sm break-words whitespace-pre-wrap max-md:py-2 max-md:text-base"
       >
         <span className="invisible">{typed}</span>
         {rest && (

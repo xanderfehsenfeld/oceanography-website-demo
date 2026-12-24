@@ -77,6 +77,7 @@ export default function WaterMap({
   sidePanel,
   footer,
   heightClassName,
+  onFullscreenChange,
 }: {
   waters: OceanWaters | null
   /** None when they are not shown */
@@ -97,6 +98,7 @@ export default function WaterMap({
   sidePanel?: ReactNode
   footer?: ReactNode
   heightClassName?: string
+  onFullscreenChange?: (isFullscreen: boolean) => void
 }) {
   const [hover, setHover] = useState<{
     water: Water
@@ -262,6 +264,7 @@ export default function WaterMap({
       sidePanel={sidePanel}
       footer={footer}
       heightClassName={heightClassName}
+      onFullscreenChange={onFullscreenChange}
       // Under data the basemap's own thin grey line, as on the other maps
       coastline={
         isPlace ? { color: [...WATER[theme], 255], width: 1.5 } : undefined

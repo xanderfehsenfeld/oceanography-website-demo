@@ -118,9 +118,12 @@ export function AskProvider({
 /** Where to ask, docked under the map: about anything, picked or not */
 export function AskDock({
   water,
+  isSmall = false,
   children,
 }: {
   water: string | null
+  /** On a phone: as low as it can be */
+  isSmall?: boolean
   /** Beside the question */
   children?: ReactNode
 }) {
@@ -168,10 +171,23 @@ export function AskDock({
       )}
       <ComposerPrimitive.Root className="flex flex-wrap items-stretch gap-2">
         {children}
-        <QuestionInput suggestions={suggestions} />
+        <QuestionInput
+          suggestions={suggestions}
+          placeholder={
+            !isSmall
+              ? "Ask anything about these waters"
+              : water
+                ? `Ask about ${water}`
+                : "Ask about these waters"
+          }
+        />
         <AuiIf condition={({ thread }) => !thread.isRunning}>
           <ComposerPrimitive.Send asChild>
-            <Button aria-label="Ask" title="Ask" className="h-auto w-14">
+            <Button
+              aria-label="Ask"
+              title="Ask"
+              className="h-auto w-14 max-md:w-11"
+            >
               <LuArrowUp aria-hidden className="size-6" />
             </Button>
           </ComposerPrimitive.Send>
@@ -182,7 +198,7 @@ export function AskDock({
               variant="outline"
               aria-label="Stop"
               title="Stop"
-              className="h-auto w-14"
+              className="h-auto w-14 max-md:w-11"
             >
               <LuSquare aria-hidden className="size-5 fill-current" />
             </Button>
@@ -190,9 +206,9 @@ export function AskDock({
         </AuiIf>
       </ComposerPrimitive.Root>
       <p className="text-[11px] leading-tight text-muted-foreground">
-        Google&apos;s Gemini writes the answers from LiveOcean model results and
-        can be wrong. Google may read and keep what you type. Not for
-        navigation, spill response or rescue.
+        {isSmall
+          ? "Written by Google’s Gemini: can be wrong. Google may keep what you type. Not for navigation or rescue."
+          : "Google’s Gemini writes the answers from LiveOcean model results and can be wrong. Google may read and keep what you type. Not for navigation, spill response or rescue."}
       </p>
     </div>
   )
@@ -220,11 +236,11 @@ export function AskAnswers() {
   return (
     <ThreadPrimitive.Root
       data-testid="answers"
-      className="map-surface not-prose flex h-full animate-in flex-col border-l text-base duration-500 fade-in slide-in-from-right-8 motion-reduce:animate-none max-md:border-l-0"
+      className="map-surface not-prose flex h-full animate-in flex-col border-l text-base duration-500 fade-in slide-in-from-right-8 motion-reduce:animate-none max-md:border-t max-md:border-l-0"
       onPointerMove={(e) => e.stopPropagation()}
     >
-      <div className="flex items-center justify-between border-b px-5 py-2">
-        <h2 className="text-lg font-semibold">Answers</h2>
+      <div className="flex items-center justify-between border-b px-5 py-2 max-md:px-4 max-md:py-1">
+        <h2 className="text-lg font-semibold max-md:text-sm">Answers</h2>
         <button
           type="button"
           className="cursor-pointer text-sm underline underline-offset-2"
@@ -235,7 +251,7 @@ export function AskAnswers() {
       </div>
       <div
         ref={list}
-        className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 py-4"
+        className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 py-4 max-md:px-4 max-md:py-3"
       >
         <ThreadPrimitive.Messages
           components={{ UserMessage, AssistantMessage }}

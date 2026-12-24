@@ -3,6 +3,7 @@
 import { useMemo, type ReactNode } from "react"
 import type { LayersList } from "@deck.gl/core"
 import { ScatterplotLayer, TextLayer } from "@deck.gl/layers"
+import { LuPause, LuPlay } from "react-icons/lu"
 import { RxCross2 } from "react-icons/rx"
 
 import { FEET, signedFeet, tideAt, tideTrend } from "@/lib/ocean/tide"
@@ -211,12 +212,27 @@ function drawn(drifts: Drift[]) {
 }
 
 /** What the colours mean, in the card that finds itself a place on the land */
-export function SceneLegend({ scene, stage }: { scene: Scene; stage: Stage }) {
+export function SceneLegend({
+  scene,
+  stage,
+  isSmall = false,
+}: {
+  scene: Scene
+  stage: Stage
+  /** Only what is needed to read the map: the answer says the rest */
+  isSmall?: boolean
+}) {
   const field = fieldOf(scene)
   return (
     <div data-testid="scene-legend" className="space-y-1">
-      <p className="text-sm leading-tight font-semibold">{titleOf(scene)}</p>
-      {scene.layer !== "place" && <p className="opacity-80">{scene.water}</p>}
+      <p
+        className={`${isSmall ? "pr-5 text-xs" : "text-sm"} leading-tight font-semibold`}
+      >
+        {titleOf(scene)}
+      </p>
+      {scene.layer !== "place" && !isSmall && (
+        <p className="opacity-80">{scene.water}</p>
+      )}
       {field && stage.colours && (
         <ColorLegend
           scale={stage.colours}
@@ -237,8 +253,8 @@ export function SceneLegend({ scene, stage }: { scene: Scene; stage: Stage }) {
       {scene.edge !== undefined && (
         <p>
           {hasEdge(scene, stage) ? "Inside the line: fresher" : "Fresher"} than{" "}
-          {formatValue(variableById("salt"), scene.edge)}, probably from the{" "}
-          {scene.river}
+          {formatValue(variableById("salt"), scene.edge)}
+          {!isSmall && `, probably from the ${scene.river}`}
         </p>
       )}
       {stage.drifts &&
@@ -250,7 +266,9 @@ export function SceneLegend({ scene, stage }: { scene: Scene; stage: Stage }) {
             />
             <p className="flex justify-between">
               <span>Start</span>
-              <span>{Math.round(stage.span)} hours later</span>
+              <span>
+                {Math.round(stage.span)} {isSmall ? "h" : "hours"} later
+              </span>
             </p>
             {scene.km ? (
               scene.km.map(([path, straight], i) => (
@@ -258,7 +276,7 @@ export function SceneLegend({ scene, stage }: { scene: Scene; stage: Stage }) {
                   {path} km along its path, {straight} km as the crow flies
                 </p>
               ))
-            ) : (
+            ) : isSmall ? null : (
               <p>
                 {stage.drifts.length} simulated{" "}
                 {stage.drifts.length === 1 ? "drifter" : "drifters"}
@@ -276,6 +294,62 @@ export function SceneLegend({ scene, stage }: { scene: Scene; stage: Stage }) {
         </p>
       )}
     </div>
+  )
+}
+
+const statusOf = (stage: Stage) =>
+  stage.error ? "Could not be loaded" : stage.isWaiting ? "Loading…" : null
+
+/**
+ * On a phone, in a corner of the map: the legend, and the time that is shown
+ * with a button to hold it. There is no room for a strip to drag through it.
+ */
+export function SceneCard({
+  scene,
+  stage,
+  onClose,
+  className,
+}: {
+  scene: Scene
+  stage: Stage
+  onClose: () => void
+  className: string
+}) {
+  const status = statusOf(stage)
+  return (
+    <MapPanel
+      className={`${scene.sample ? "w-44" : "w-36"} rounded px-2 py-1.5 text-[11px] leading-tight ${className}`}
+    >
+      <SceneLegend scene={scene} stage={stage} isSmall />
+      {(status || stage.time !== null) && (
+        <div className="mt-1.5 flex items-center gap-2">
+          {stage.time !== null && (
+            <PanelButton
+              aria-label={stage.playing ? "Pause" : "Play"}
+              onClick={() => stage.setPlaying(!stage.playing)}
+            >
+              {stage.playing ? (
+                <LuPause className="fill-current" />
+              ) : (
+                <LuPlay className="fill-current" />
+              )}
+            </PanelButton>
+          )}
+          <span className="font-semibold tabular-nums">
+            {status ?? clock.format(stage.time!)}
+          </span>
+        </div>
+      )}
+      <button
+        type="button"
+        aria-label="Show the whole map"
+        // Larger to a finger than it looks
+        className="absolute -top-1 -right-1 flex size-9 cursor-pointer items-center justify-center"
+        onClick={onClose}
+      >
+        <RxCross2 />
+      </button>
+    </MapPanel>
   )
 }
 
@@ -316,13 +390,7 @@ export function SceneDock({
   const close = onClose && <CloseScene onClose={onClose} />
   const trend =
     strip && tideTrend(strip.metres, strip.offset + stage.hour).slice(2)
-  const status = stage.error
-    ? "Could not be loaded"
-    : stage.isWaiting
-      ? "Loading…"
-      : trend
-        ? `Tide ${trend}`
-        : null
+  const status = statusOf(stage) ?? (trend ? `Tide ${trend}` : null)
   if (stage.time === null)
     return (
       <Docked>

@@ -250,6 +250,13 @@ export interface DeckMapProps {
    */
   hoverRefreshKey?: unknown
   onHoverRefresh?: (info: PickingInfo) => void
+  /**
+   * The map has gone fullscreen or back, and with it the element round it that
+   * has `data-fullscreen-frame`, if there is one. Where a page cannot go
+   * fullscreen (iPhones) this is all that happens: the page is to lay that
+   * element over the window.
+   */
+  onFullscreenChange?: (isFullscreen: boolean) => void
   /** Called when the user starts/stops dragging, zooming or rotating. */
   onInteractingChange?: (isInteracting: boolean) => void
   onPointerLeave?: () => void
@@ -500,6 +507,7 @@ function DeckMap({
   hoverRefreshKey,
   onHoverRefresh,
   onInteractingChange,
+  onFullscreenChange,
   onPointerLeave,
   onViewStateChange,
   onViewportChange,
@@ -583,13 +591,22 @@ function DeckMap({
     return () => document.removeEventListener("fullscreenchange", onChange)
   }, [])
 
+  const tellFullscreen = useEffectEvent(() =>
+    onFullscreenChange?.(isFullscreen)
+  )
+  useEffect(() => tellFullscreen(), [isFullscreen])
+
   const toggleFullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen()
+    else if (isFullscreen) setIsFullscreen(false)
     else {
       const map = mapContainerRef.current
       // The frame also holds the page's text, which comes along
       const whole = fillsWindow && map?.closest("[data-map-frame]")
-      ;(whole || map)?.requestFullscreen()
+      const frame = map?.closest("[data-fullscreen-frame]")
+      const element = whole || frame || map
+      if (element?.requestFullscreen) element.requestFullscreen()
+      else if (frame) setIsFullscreen(true)
     }
   }
 
