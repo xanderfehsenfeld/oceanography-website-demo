@@ -51,7 +51,7 @@ afterAll(() => {
 const cache = new Map()
 const chat = (water: string | null = null, context = "") => (
   <SWRConfig value={{ provider: () => cache }}>
-    <AskProvider context={context}>
+    <AskProvider contextFor={() => context}>
       <AskAnswers />
       <AskDock water={water} />
     </AskProvider>
@@ -185,7 +185,11 @@ describe("AskChat", () => {
     const show = vi.fn<(scene: Scene) => void>()
     render(
       <SWRConfig value={{ provider: () => cache }}>
-        <AskProvider context="" onScene={onScene} onQuestion={onQuestion}>
+        <AskProvider
+          contextFor={() => ""}
+          onScene={onScene}
+          onQuestion={onQuestion}
+        >
           <SceneContext value={{ shown: null, show }}>
             <AskAnswers />
             <AskDock water={null} />

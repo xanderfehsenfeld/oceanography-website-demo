@@ -805,8 +805,14 @@ def _live_report(manifest, inside):
 
     with ThreadPoolExecutor(len(LIVE)) as pool:
         means = list(pool.map(now, LIVE))
+    area = fields.grid()["area"]
+    _, plumes = plumes_now()
+    covered = {p["river"]: round(100 * float(
+        area[p["cells"]][inside[p["cells"]]].sum() / area[inside].sum())) for p in plumes}
     return {"only_now": {f"{variable} at the {level}, {FORECAST_UNITS[variable]}": round(value, 2)
-                         for (variable, level), value in zip(LIVE, means) if value is not None}}
+                         for (variable, level), value in zip(LIVE, means) if value is not None},
+            "river_plumes_percent_of_it_covered_now":
+                {river: percent for river, percent in covered.items() if percent} or "none"}
 
 
 def _forecast_report(manifest, name, inside):

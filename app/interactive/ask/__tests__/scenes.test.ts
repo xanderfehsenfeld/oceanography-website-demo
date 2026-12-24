@@ -5,6 +5,7 @@ import type { DrifterSet } from "@/components/forecast-movie/drifters"
 import {
   boundsRound,
   circleRound,
+  meansThePick,
   parseAnswer,
   pitchFor,
   upTo,
@@ -26,6 +27,7 @@ const named = [
   water("madison-bay", "Port Madison Bay"),
   water("mud-small", "Mud Bay", 1),
   water("mud-large", "Mud Bay", 9),
+  water("shelf", "Washington shelf"),
 ]
 const waters = {
   byId: new Map(named.map((w) => [w.id, w])),
@@ -92,7 +94,20 @@ describe("the waters a question names", () => {
     ])
     expect(watersNamedIn("And Hood Canal?", waters)).toEqual(["hood"])
     expect(watersNamedIn("Mud Bay", waters)).toEqual(["mud-large"])
+    expect(watersNamedIn("How is the Washington coast?", waters)).toEqual([
+      "shelf",
+    ])
   })
+})
+
+test("the water picked is meant only where the question says so", () => {
+  for (const question of ["What lives here?", "Is this bay salty?"])
+    expect(meansThePick(question)).toBe(true)
+  for (const question of [
+    "How are the San Juan Islands this afternoon?",
+    "Is there a plume off the coast?",
+  ])
+    expect(meansThePick(question)).toBe(false)
 })
 
 test("a bay is seen tilted, a sea flat, both with room round them", () => {

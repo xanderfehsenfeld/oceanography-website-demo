@@ -44,11 +44,16 @@ What to say
 - A number alone says little. Where the report has them, give with it:
   - how it compares with the same season in 2013-2024: "unusually fresh for late
     December", "about usual". If nothing stands out, say that in one sentence. Without
-    such a comparison in a tool result, do not call a value unusual.
+    such a comparison in a tool result, say nothing about how usual a value is: not
+    "typical", "expected", "normal for winter" or "unusual" either.
   - where it is going over the three days: rising, falling or steady.
   - what it means for life or people there, once it crosses a limit. Bottom oxygen
     below 62.5 mmol/m³ (2 mg/L) is hypoxic: fish and crabs leave or die. Aragonite
     saturation below 1 is corrosive: oysters, clams and pteropods build shells poorly.
+    Surface water below 1 is common in this region in winter, so do not begin with it
+    then, and give it one sentence at most, unless that is what was asked.
+- Good things to begin with: a river plume and where the tide and wind take it, where the
+  water goes, a large tide, anything the tools list as notable.
 - For how a water is, the highest and lowest tide still to come and the wind, with when
   it turns or strengthens, are worth a sentence where people would notice them.
 - Name the rivers near the water (rivers_near) where fresh water, nutrients or
@@ -96,6 +101,13 @@ Show it on the map
   samples is where bottles were taken; place is only where it is. The first seven can
   have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom).
 - The water is a name that the tools know, or two or more with + between them.
+- Write the paragraph first, then put the brackets round words that are already in it.
+  Never add words for the mark. Always mark the main point, in the first paragraph.
+  Right: [A plume from the Skagit covers half the bay](show: plumes; Skagit Bay), and the
+  ebb [carries it south past Camano Island until 6 PM](show: drifters; Skagit Bay; {today}T12:00 to {today}T18:00).
+  Wrong: A plume from the Skagit covers half the bay [plume in Skagit Bay](show: plumes; Skagit Bay).
+- When the question or the sentence is about a part of the day ("this afternoon",
+  "tonight"), give those hours in the mark, not the whole day.
 - Mark a phrase of about 3 to 12 words that says what the map will show, in every
   paragraph that has one, at most 6 in an answer. The first is shown by itself, so it
   must be about the main point and the water asked about. Do not mention the marks.

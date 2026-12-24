@@ -109,8 +109,11 @@ export default function WaterMap({
       : null
   // Until it is known where that is, the camera stays where it is
   const [lastFocus, setLastFocus] = useState<MapFocus | null>(null)
-  if (scene ? focus && focus.key !== lastFocus?.key : lastFocus)
+  if (scene ? focus && focus.key !== lastFocus?.key : lastFocus) {
     setLastFocus(focus)
+    // The map moves away under a pointer that is still
+    setHover(null)
+  }
   // One thing at a time: the waters give way to what is shown in them, but can
   // still be pointed at and picked
   const isPlace = !scene || scene.layer === "place"

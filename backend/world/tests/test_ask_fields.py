@@ -175,7 +175,9 @@ class FieldTests(SimpleTestCase):
         self.salt(1, np.full((SIZE, SIZE), 200))
         with patch("world.ask.tools.LIVE", [("salt", "surface")]):
             report = self.report()
-        self.assertEqual(report["forecast"], {"only_now": {"salt at the surface, psu": 20}})
+        self.assertEqual(report["forecast"], {
+            "only_now": {"salt at the surface, psu": 20},
+            "river_plumes_percent_of_it_covered_now": "none"})
         self.assertIn("no tides", report["tide"]["error"])
 
 

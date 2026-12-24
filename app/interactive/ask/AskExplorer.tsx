@@ -14,7 +14,7 @@ import ExplorerLayout from "@/app/interactive/ocean/_shared/ExplorerLayout"
 
 import { AskAnswers, AskDock, AskProvider, useHasConversation } from "./AskChat"
 import { SceneContext } from "./SceneContext"
-import { watersNamedIn, type Scene } from "./scenes"
+import { meansThePick, watersNamedIn, type Scene } from "./scenes"
 import { CloseScene, SceneDock, SceneLegend } from "./SceneView"
 import { useScene } from "./useScene"
 import {
@@ -35,33 +35,48 @@ interface Pick {
 /** Ask anything about the data; a water picked on the map is "here" */
 export default function AskExplorer({ children }: { children: ReactNode }) {
   const [pick, setPick] = useState<Pick | null>(null)
-  // Names repeat, so the assistant is told where it is too
-  const context = pick
-    ? `The reader picked ${pick.water.name} on the map, at latitude ${pick.lat.toFixed(3)}, longitude ${pick.lng.toFixed(3)}.`
-    : ""
   const waters = useSWR("ocean-waters", fetchWaters, {
     revalidateOnFocus: false,
   })
   const [scene, setScene] = useState<Scene | null>(null)
 
-  // Off to the water a question names while the answer is being worked out
+  const namedIn = (question: string) =>
+    waters.data ? watersNamedIn(question, waters.data) : []
+
+  // Not told when the question is about another water, or the answer may be
+  // about the one picked. Names repeat, so it is told where that is too
+  const contextFor = (question: string) => {
+    const named = namedIn(question)
+    return pick && (!named.length || named.includes(pick.water.id))
+      ? `The reader picked ${pick.water.name} on the map, at latitude ${pick.lat.toFixed(3)}, longitude ${pick.lng.toFixed(3)}.`
+      : ""
+  }
+
+  // Off to the water a question names while the answer is being worked out.
+  // To the one picked only when that is meant: the question may be about a
+  // place that is not known here, and then the answer says where to look
   const lookThere = (question: string) => {
-    if (!waters.data) return
-    const named = watersNamedIn(question, waters.data)
-    const ids = named.length || !pick ? named : [pick.water.id]
-    if (!ids.length) return
-    const [first] = ids
+    const named = namedIn(question)
+    const ids =
+      !named.length && pick && meansThePick(question) ? [pick.water.id] : named
+    const water = waters.data?.byId.get(ids[0])
+    if (pick && named.length && !named.includes(pick.water.id)) setPick(null)
+    if (!water) return
     setScene({
       key: `question-${question}`,
       id: 0,
       layer: "place",
-      water: waters.data.byId.get(first)!.name,
+      water: ids.length > 1 ? "The waters asked about" : water.name,
       waters: ids,
     })
   }
 
   return (
-    <AskProvider context={context} onQuestion={lookThere} onScene={setScene}>
+    <AskProvider
+      contextFor={contextFor}
+      onQuestion={lookThere}
+      onScene={setScene}
+    >
       <SceneContext value={{ shown: scene?.key ?? null, show: setScene }}>
         <AskMap
           waters={waters}

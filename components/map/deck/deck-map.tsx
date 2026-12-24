@@ -1285,6 +1285,7 @@ function DeckMap({
                 <Attribution
                   sources={terrain.manifest?.attribution}
                   placeNames={placeLabels}
+                  compact={compactAttribution}
                 />
               </div>
             </div>

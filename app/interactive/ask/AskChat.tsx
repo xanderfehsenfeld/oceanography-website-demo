@@ -74,13 +74,13 @@ export const toConversation = (
 
 /** The conversation's state, for the dock and the card on the map */
 export function AskProvider({
-  context,
+  contextFor,
   onQuestion,
   onScene,
   children,
 }: {
   /** What is picked on the page: the assistant is told */
-  context: string
+  contextFor: (question: string) => string
   onQuestion?: (text: string) => void
   /** The first thing an answer has to show on the map */
   onScene?: (scene: Scene) => void
@@ -89,11 +89,12 @@ export function AskProvider({
   const adapter: ChatModelAdapter = {
     async *run({ messages, abortSignal }) {
       const conversation = toConversation(messages)
-      onQuestion?.(conversation.at(-1)?.text ?? "")
+      const question = conversation.at(-1)?.text ?? ""
+      onQuestion?.(question)
       let lead: string | null = null
       for await (const { text, tools, scenes } of streamAnswer(
         conversation,
-        context,
+        contextFor(question),
         abortSignal
       )) {
         if (scenes.length && scenes[0].key !== lead) {

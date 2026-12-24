@@ -171,6 +171,22 @@ export function boundsRound({ lat, lng, km }: Circle): MapBounds {
 
 export const pitchFor = ({ km }: Circle) => (km <= TILTED_KM ? PITCH : 0)
 
+/** What people call several waters, or one of another name, by their names */
+const ALSO_CALLED: Record<string, string[]> = {
+  "salish sea": [
+    "Strait of Georgia",
+    "Strait of Juan de Fuca",
+    "Haro Strait",
+    "Rosario Strait",
+    "San Juan Channel",
+    "Puget Sound",
+  ],
+  "san juan islands": ["Haro Strait", "Rosario Strait", "San Juan Channel"],
+  "san juans": ["Haro Strait", "Rosario Strait", "San Juan Channel"],
+  "washington coast": ["Washington shelf"],
+  "oregon coast": ["Oregon shelf"],
+}
+
 /** Every name a question can use, longest first, and the waters it means */
 function namesOf({ grid, byId }: OceanWaters): [string, string[]][] {
   const names = new Map<string, string[]>()
@@ -193,8 +209,18 @@ function namesOf({ grid, byId }: OceanWaters): [string, string[]][] {
   }
   for (const { name, id } of largest.values())
     if (!basins.has(name.toLowerCase())) add(name, id)
+  for (const [name, others] of Object.entries(ALSO_CALLED)) {
+    const ids = others.flatMap((other) => names.get(other.toLowerCase()) ?? [])
+    if (ids.length && !names.has(name)) names.set(name, ids)
+  }
   return [...names].sort(([a], [b]) => b.length - a.length)
 }
+
+/** "here", "this bay": the water picked on the map */
+export const meansThePick = (question: string) =>
+  /\bhere\b|\bth(is|ese) (water|bay|area|place|spot|region|inlet|canal|strait|sound)s?\b/i.test(
+    question
+  )
 
 const LETTER = /[\p{L}\d]/u
 
