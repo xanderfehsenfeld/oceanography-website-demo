@@ -76,6 +76,19 @@ const drawnOf = (waters: OceanWaters | null, ids: readonly string[]) => {
   }
 }
 
+/** "/ask" leads to the page with this in its address (app/ask/route.ts) */
+const FULLSCREEN = "fullscreen"
+const isLinkToFullscreen = () =>
+  new URLSearchParams(window.location.search).has(FULLSCREEN)
+
+/** Once it is left, loading the page again does not bring it back */
+const forgetFullscreen = () => {
+  if (!isLinkToFullscreen()) return
+  const url = new URL(window.location.href)
+  url.searchParams.delete(FULLSCREEN)
+  window.history.replaceState(window.history.state, "", url)
+}
+
 /** The waters of the whole model, to pick one from, and the river plumes */
 export default function WaterMap({
   waters,
@@ -121,6 +134,8 @@ export default function WaterMap({
     x: number
     y: number
   } | null>(null)
+  // The map is only ever made in a browser, so there is an address to read
+  const [startsFullscreen] = useState(isLinkToFullscreen)
   const theme = useTheme().resolvedTheme === "dark" ? "dark" : "light"
 
   // The water picked fades in
@@ -300,7 +315,11 @@ export default function WaterMap({
       sidePanel={sidePanel}
       footer={footer}
       heightClassName={heightClassName}
-      onFullscreenChange={onFullscreenChange}
+      startsFullscreen={startsFullscreen}
+      onFullscreenChange={(isFullscreen) => {
+        if (!isFullscreen) forgetFullscreen()
+        onFullscreenChange?.(isFullscreen)
+      }}
       // The raised sea covers it
       bathymetry={scene?.layer === "tide" ? "off" : "on"}
       placeLabels={scene?.layer !== "tide"}

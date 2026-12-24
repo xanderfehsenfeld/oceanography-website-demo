@@ -266,6 +266,11 @@ export interface DeckMapProps {
    * element over the window.
    */
   onFullscreenChange?: (isFullscreen: boolean) => void
+  /**
+   * Opens filling the window, for a link to it. A page cannot go fullscreen
+   * by itself, so it is laid out as where that is not possible at all.
+   */
+  startsFullscreen?: boolean
   /** Called when the user starts/stops dragging, zooming or rotating. */
   onInteractingChange?: (isInteracting: boolean) => void
   onPointerLeave?: () => void
@@ -518,6 +523,7 @@ function DeckMap({
   onHoverRefresh,
   onInteractingChange,
   onFullscreenChange,
+  startsFullscreen = false,
   onPointerLeave,
   onViewStateChange,
   onViewportChange,
@@ -603,7 +609,7 @@ function DeckMap({
 
   // ── fullscreen ────────────────────────────────────────────────────────────
   const mapContainerRef = useRef<HTMLDivElement>(null)
-  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(startsFullscreen)
 
   useEffect(() => {
     const onChange = () =>

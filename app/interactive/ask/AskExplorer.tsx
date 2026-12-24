@@ -249,7 +249,7 @@ function AskMap({
         <div
           ref={frame}
           data-fullscreen-frame
-          data-over-window={(isFullscreen && !isWide) || undefined}
+          data-over-window={isFullscreen || undefined}
           className={
             isWide
               ? "contents"
