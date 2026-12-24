@@ -12,6 +12,9 @@
     "places:build": "tsx scripts/places/build-places.ts",
     "landmask:build": "tsx scripts/drifters/build-land-mask.ts",
     "regions:build": "tsx scripts/places/build-regions.ts",
+    "waters:build": "tsx scripts/places/build-waters.ts",
+    "modelcheck:build": "tsx scripts/model-check/build.ts",
+    "samples:build": "tsx scripts/samples/build.ts",
     "home:media": "tsx scripts/home-media/build.ts",
     "start": "next start",
     "test": "vitest",
@@ -26,6 +29,7 @@
     "build-storybook": "storybook build"
   },
   "dependencies": {
+    "@assistant-ui/react": "^0.15.45",
     "@deck.gl/core": "^9.4.2",
     "@deck.gl/extensions": "^9.4.2",
     "@deck.gl/geo-layers": "^9.4.2",

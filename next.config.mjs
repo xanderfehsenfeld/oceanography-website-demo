@@ -66,6 +66,18 @@ const nextConfig = {
         destination: `${BACKEND_URL}/api/forecast/drifters/:file`,
         basePath: false,
       },
+
+      {
+        // The assistant's questions (backend/world/ask/)
+        source: "/api/ask",
+        destination: `${BACKEND_URL}/api/ask`,
+        basePath: false,
+      },
+      {
+        source: "/api/ask/plumes",
+        destination: `${BACKEND_URL}/api/ask/plumes`,
+        basePath: false,
+      },
     ]
   },
 }

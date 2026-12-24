@@ -1,0 +1,52 @@
+import { toMetadata } from "@/lib/search/metadata"
+import ExplorerPage from "@/app/interactive/ocean/_shared/ExplorerPage"
+
+import AskExplorer from "./AskExplorer"
+import { searchMeta } from "./search-meta"
+
+// Tab title and SEO come from the same object the search index reads
+export const metadata = toMetadata(searchMeta, "/interactive/ask")
+
+export default function Ask() {
+  return (
+    <ExplorerPage paths={["ask"]} meta={searchMeta}>
+      <AskExplorer>
+        <h3>Ask the Data</h3>
+        <p>
+          Ask about any water the LiveOcean model covers. The assistant can look
+          up the latest three-day forecast (temperature, salinity, oxygen,
+          plankton, nitrate, acidity and tide), simulated drifters in Puget
+          Sound, Willapa Bay and Grays Harbor, the record since 2013 (surface
+          water, bottom oxygen, currents, marine heatwaves, spring blooms, the
+          water column), real samples taken by ships from 2013 to 2023, and how
+          far the model is from measurements. A water clicked on the map is what
+          &ldquo;here&rdquo; means, and its name is added to a question you are
+          writing.
+        </p>
+        <p>
+          The map follows the answer. Point at or click an underlined phrase to
+          see what it says: a map of the forecast, a river plume, drifters on
+          their way or where samples were taken. The curve under the map is the
+          tide there, and dragging along it moves through time. River mouths are
+          placed by hand and named where fresh water is the subject.
+        </p>
+        <p>
+          The green patches are river plumes in the forecast now: surface water
+          at least 2 psu fresher than the water around it and joined to a
+          river&apos;s mouth. Each is put down to the nearest river by water.
+          That is an estimate, as the model does not mark each river&apos;s
+          water. The bays and straits are OpenStreetMap&apos;s. The divisions of
+          the open sea are ours, at 200 m deep and by coast.
+        </p>
+        <p>
+          Google&apos;s Gemini chooses what to look up and words the answer;
+          &ldquo;Data used&rdquo; under it says what it looked up. Background,
+          such as which rivers feed a bay, comes from what it knows in general,
+          and it says so. It can be wrong. Google may read and keep what you
+          type, so leave out anything personal. Not for navigation, spill
+          response or rescue.
+        </p>
+      </AskExplorer>
+    </ExplorerPage>
+  )
+}

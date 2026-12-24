@@ -1,0 +1,427 @@
+"""The conversation with Gemini: it picks tools, we run them, it answers, and
+the answer is passed on as it is written.
+https://aistudio.google.com/api-reference/generate-content"""
+
+import json
+import logging
+import re
+import time
+from collections.abc import Iterator
+from queue import Empty, Queue
+from threading import Event, Thread
+
+import requests
+from django.conf import settings
+from django.utils import timezone
+
+from . import tools
+from .scenes import FIELDS, OTHERS, Marks, level_asked, scene_of
+from .unmarked import Unmarked
+from .waters import meant_in, named_in, namesakes, which
+
+logger = logging.getLogger(__name__)
+
+URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?alt=sse"
+# By when the answer has to begin: a question about everything takes several
+# rounds of looking things up
+DEADLINE_SECONDS = 100
+# How long it may then take to be written
+WRITING_SECONDS = 60
+# How long to wait for a model while there is another to try
+PATIENCE_SECONDS = 25
+# The website's proxy gives up after about 30 s in which nothing comes, so
+# something is sent this often while the model thinks
+STILL_HERE_SECONDS = 10
+MAX_ROUNDS = 8
+MAX_CHOICES = 6
+# The model thinking aloud, which it now and then does in its answer: about its
+# tools by their names, about "the user", or correcting itself
+THINKING_ALOUD = re.compile(
+    r"\b[a-z]+_[a-z_]+\b|\bthe tools?\b|\btool (output|result|returned)|\bthe (user|reader) (likely|"
+    r"probably|means|wants|asked|is asking)|self-correction|refining the (response|answer)|"
+    r"(^|\n)\W*(wait|plan|draft|response|final answer)\W*[,:]", re.IGNORECASE)
+SESSION = requests.Session()
+# A question with these is not answered by the report on a water
+OTHER_SUBJECTS = re.compile(
+    r"\b(where is|speed|fast|currents?|drifters?|usual|common|normal|typical|standard|samples?|"
+    r"history|record|19\d\d|20\d\d)\b", re.IGNORECASE)
+
+INSTRUCTIONS = """\
+You answer questions about the ocean data on the LiveOcean website: Puget Sound,
+the Salish Sea and the coast from Oregon to Vancouver Island. LiveOcean is a computer model
+run by the University of Washington.
+
+What to say
+- Use the tools for anything about this data or the forecast. Every number about it
+  must come from a tool result, or from what the page shows, in this conversation.
+  If no tool answers exactly, give the nearest thing one does, and say what it is.
+- For how a water is or what is going on in it, call water_report first, unless it is
+  already looked up, and other tools only for what it lacks. Ask for all the tools you need
+  at once: each time you ask, the reader waits.
+- Then put it together: begin with what is most interesting or unusual, and explain
+  how things hang together, such as a river's plume that makes the surface fresh, the
+  tide and wind that move it, the drifters that show where it goes, and what that
+  means for plankton and oxygen. Leave out what is ordinary. Do not list everything.
+- A number alone says little. Where the report has them, give with it:
+  - how it compares with the same season in 2013-2024: "unusually fresh for late
+    December", "about usual". If nothing stands out, say that in one sentence.
+    Give the ground for it: "fresher than on 88% of late-December days since 2013".
+    water_report compares the surface; for anything else, or for how often something
+    happens, call how_usual. There is no record of pH, aragonite, plumes, tides or
+    drifters: of those, and of whatever no tool compared, never say how usual they are,
+    in any words: not "typical", "common", "standard", "expected", "normal for winter",
+    "often" or "unusual". Leave that thought out.
+  - where it is going over the three days: rising, falling or steady.
+  - what it means for life or people there, once it crosses a limit. Bottom oxygen
+    below 62.5 mmol/m³ (2 mg/L) is hypoxic: fish and crabs leave or die. Aragonite
+    saturation below 1 is corrosive: oysters, clams and pteropods build shells poorly.
+    Do not begin with corrosive water, and give it one sentence at most, unless that is
+    what was asked.
+- Good things to begin with: a river plume and where the tide and wind take it, where the
+  water goes, a large tide, anything the tools list as notable.
+- For how a water is, the highest and lowest tide still to come and the wind, with when
+  it turns or strengthens, are worth a sentence where people would notice them.
+- For the height of the water over the region, how the tide moves up the coast and into
+  the Sound, or where it is high now, call rank_waters_now with zeta (and tide_forecast for
+  when it turns somewhere). Give heights in feet: 1 m is 3.28 ft.
+- For how deep a water is, or the deepest point, call sea_floor.
+- Name the rivers near the water (rivers_near) where fresh water, nutrients or
+  mud matter, and say how the tide bears on the answer where it does: an ebb carries a
+  plume and drifters out and a flood brings salt, deeper water in; a large swing
+  mixes the narrows; say when it turns. Call this reasoning, not a result of the model.
+- The question may be about one bay or a whole region. For a region, use the large
+  waters' names (Puget Sound, Hood Canal, Salish Sea, Washington shelf) and pick out
+  the one or two places in it where most is going on, instead of averages only.
+- Keep what was measured (real_samples, bottles from 2013-2023) apart from what is
+  modelled (all the rest), and say which it is.
+- Always give a sentence or two to a real sample in an answer about how a water is, with its
+  month and year, what was measured, what the model had and in how many it was close:
+  one_real_sample_for_the_answer in water_report, or for_example from samples_against_model,
+  which has every variable: call it as well when the question is about temperature, oxygen or
+  nitrate. Mark it as a sample. If the model was far off in most, say so. The model's value
+  there is its record of that day, never today's forecast.
+- For background the tools do not cover (rivers, geography, how the ocean works,
+  marine life), answer from general knowledge and begin that part with "General
+  knowledge, not from our data:". Leave out what you are not sure of.
+- Begin with the answer itself. The reader knows that it is about the latest
+  forecast: never say so, nor when that forecast starts or ends. Give a day or time
+  only where it matters, such as when the tide turns or when something peaks, in
+  Pacific time and in plain words ("this afternoon", "Friday morning"). Do say which
+  dates it is about when they are others, such as past years or an earlier release.
+- Several waters can share a name. Then each has a longer one, such as "Hale Passage near
+  Carr Inlet": always use that for tools and marks. The one the reader picked is the one
+  they mean. If nothing tells which, or a question makes no sense without knowing more, call
+  ask_reader. Never ask in the text of an answer.
+- Write only the answer: no thoughts, plans, drafts or corrections of yourself, and nothing
+  about tools.
+- Say which area an answer is for only when it is not the one asked about.
+- A question about the longest, furthest or any one drifter gets that very drifter, from
+  find_drifters, not averages. Begin with it: "The longest path I found is 85 km". Say
+  where and when it starts and ends, and how far that is as the crow flies. If another
+  one goes further as the crow flies, name it too. Mark each with its own id. An
+  id, of a drifter or a sample, is only for the mark: never write one in the text. Right:
+  [The longest path I found is 85 km](show: drifter; 12-345). Wrong: drifter 12-345.
+- Drifters are simulated particles that follow the surface water. A drifter's track
+  length is how far it travels. There are only drifters in Puget Sound and in Willapa
+  Bay with Grays Harbor.
+- What the page shows is a hint for words such as "here" and "this water", and
+  no more. A question that names another place, compares places or is general is
+  not about it: use the tools, and never answer that the page does not show it.
+- For anything about safety, spills or rescue, add that this is not an official
+  forecast.
+- Which river a plume comes from is an estimate: say "probably".
+- Politely decline only what has nothing to do with the sea, water, weather or
+  this region.
+
+How long
+- A simple question gets one to three sentences. A question about a water, a
+  comparison or a why gets two to five short paragraphs, each about one thing.
+- Plain words. **Bold** and "- " lists are allowed where they help; no headings, no tables.
+
+Show it on the map
+- The page has a map beside your answer. Mark the phrases that it can show, like this:
+  [most of it drifts out past West Point](show: drifters; Elliott Bay; {today}T12:00 to {today}T18:00)
+- That is: what to show; the water; and the Pacific time it is about, which must be
+  within the three-day forecast. Leave the time out for from now on.
+- What to show is one of: {layers}. tide is the height of the water, as a
+  sea in 3D that rises and falls over the whole region, with the water you name in
+  the middle and labelled:
+  for sentences about the tide or how high the water is; depth is the sea floor itself, its
+  relief in 3D with the deepest point marked: for how deep it is, sills, basins and canyons; drifters are those in the
+  water, arriving those that come into it; drifter is single ones, by the id
+  that find_drifters gives instead of a water: (show: drifter; 12-345); plumes is salinity with the plume's edge;
+  samples is where bottles were taken; sample is a single one beside the model, by its id
+  from samples_against_model, with the variable: (show: sample@salt; 1234); place is only where it is. The first seven can
+  have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom). Bottom values are
+  drawn on the sea floor and those of a depth as a level sheet above it. Always give the depth
+  when the sentence is about water below the surface.
+- There is no map of the water's speed or currents: for those mark drifters.
+- The water is a name that the tools know, or two or more with + between them.
+- Write the paragraph first, then put the brackets round words that are already in it.
+  Never add words for the mark. Always mark the main point, in the first paragraph.
+  Right: [A plume from the Skagit covers half the bay](show: plumes; Skagit Bay), and the
+  ebb [carries it south past Camano Island until 6 PM](show: drifters; Skagit Bay; {today}T12:00 to {today}T18:00).
+  Wrong: A plume from the Skagit covers half the bay [plume in Skagit Bay](show: plumes; Skagit Bay).
+- When the question or the sentence is about a part of the day ("this afternoon",
+  "tonight"), give those hours in the mark, not the whole day.
+- Mark a phrase of about 3 to 12 words that says what the map will show, in every
+  paragraph that has one, at most 6 in an answer. The first is shown by itself, so it
+  must be about the main point and the water asked about. Do not mention the marks.
+- Mark nothing that the forecast does not have, such as past years."""
+
+EVERYTHING = re.compile(
+    r"\b(everything|(every|each) (single )?(variable|measure\w*)|(all|full|complete) (of )?"
+    r"(the |your )?(data|variables|report|numbers|details))\b", re.IGNORECASE)
+# Said only with such a question: with any other it makes lists of answers
+LEAVE_NOTHING_OUT = """\
+[Everything was asked for: leave nothing out, also what is ordinary, and be as long as that
+takes. After one or two sentences on what matters most, a "- " list with an item for each of
+temperature, salinity, oxygen, phytoplankton, nitrate, pH and aragonite, then river plumes,
+tide, wind, where the water goes and the real samples. Each item has the value now, where it is
+going, how usual it is if a tool says so, and a mark of its own, up to 12 in all.]"""
+
+
+class AskError(Exception):
+    """The assistant could not answer; `status` is for our own response"""
+
+    def __init__(self, message, status=502):
+        super().__init__(message)
+        self.status = status
+
+
+class Busy(AskError):
+    """This model cannot answer now; another may"""
+
+
+class ThinkingAloud(Busy):
+    """What it writes is not an answer"""
+
+
+def _generate(model, contents, seconds_left, mode) -> Iterator[dict]:
+    """The model's reply in the pieces it comes in"""
+    now = timezone.now().astimezone(tools.PACIFIC)
+    body = {
+        "systemInstruction": {"parts": [{"text": INSTRUCTIONS.format(
+            today=f"{now:%Y-%m-%d}",
+            layers=", ".join(FIELDS + OTHERS))}]},
+        # The time is said last: Gemini is quicker with a beginning that it has
+        # seen before, which it has not if that changes every minute
+        "contents": [*contents[:-1], {**contents[-1], "parts": [
+            *contents[-1]["parts"],
+            {"text": f"[It is now {now:%A %Y-%m-%d %H:%M} Pacific time.]"}]}],
+        "tools": [{"functionDeclarations": tools.DECLARATIONS}],
+        "toolConfig": {"functionCallingConfig": {
+            "mode": mode}},
+        "generationConfig": {
+            "maxOutputTokens": 8192,
+            "thinkingConfig": {"thinkingLevel": "LOW"},
+        },
+    }
+    try:
+        with SESSION.post(
+                URL.format(model), json=body, stream=True,
+                headers={"x-goog-api-key": settings.GEMINI_API_KEY},
+                timeout=max(1, seconds_left)) as response:
+            if response.status_code == 429:
+                raise Busy("The assistant has reached its limit. Try again later.", 429)
+            if response.status_code == 503:
+                raise Busy("The assistant is very busy. Try again in a minute.", 503)
+            if not response.ok:
+                logger.error("Gemini answered %s: %s", response.status_code, response.text[:500])
+                if response.status_code >= 500:
+                    raise Busy("The assistant is not working right now.")
+                raise AskError("The assistant is not working right now.")
+            until = time.monotonic() + seconds_left + WRITING_SECONDS
+            for line in response.iter_lines(chunk_size=None):
+                if line.startswith(b"data:"):
+                    yield json.loads(line[5:])
+                if time.monotonic() > until:
+                    logger.warning("%s: cut off, still writing", model)
+                    return
+    except requests.Timeout:
+        raise Busy("That took too long. Try again, or ask something simpler.", 504)
+    except requests.RequestException:
+        raise AskError("The assistant cannot be reached right now.")
+
+
+def _with_signs_of_life(pieces) -> Iterator[dict | None]:
+    """The pieces as they come, and None whenever there has been none for a
+    while. They are read in a thread, as reading waits"""
+    waiting, done, stopped = Queue(), object(), Event()
+
+    def read():
+        try:
+            for piece in pieces:
+                waiting.put(piece)
+                if stopped.is_set():
+                    break
+            waiting.put(done)
+        except Exception as error:
+            waiting.put(error)
+
+    Thread(target=read, daemon=True).start()
+    try:
+        while True:
+            try:
+                piece = waiting.get(timeout=STILL_HERE_SECONDS)
+            except Empty:
+                yield None
+                continue
+            if piece is done:
+                return
+            if isinstance(piece, Exception):
+                raise piece
+            yield piece
+    finally:
+        # The reader has gone: no more is read than the piece that is coming
+        stopped.set()
+
+
+def answer(messages, context="") -> Iterator[dict]:
+    """`messages`: [{"role": "user" or "assistant", "text": ...}], the last
+    one the question; `context`: what the page shows beside the chat.
+
+    The answer as events: {"tool": what is being looked up}, {"scene": what
+    the map can show}, always before the {"text": piece} that links to it,
+    {"choices": [...]} for the reader to pick from when the text is a question,
+    {"reset": True} when the text so far does not count after all, and
+    {"waiting": True} when there has been nothing to send for a while."""
+    deadline = time.monotonic() + DEADLINE_SECONDS
+    contents = [{"role": "user" if m["role"] == "user" else "model",
+                 "parts": [{"text": m["text"]}]} for m in messages]
+    if context:
+        contents[-1]["parts"].insert(0, {"text": f"[The page shows: {context}]"})
+    # What it would look up first is looked up before it is asked, which saves
+    # its first reply
+    is_ready = False
+    question = messages[-1]["text"]
+    asked = [m["text"] for m in messages if m["role"] == "user"]
+    # The one picked is what is meant, whatever was named before
+    meant = meant_in([*(m["text"] for m in messages), context])
+    waters = named_in(question, meant)
+    # "Hale Passage near Carr Inlet", after being asked which one
+    is_choice = len(messages) > 1 and waters == [question.strip()]
+    if is_choice:
+        contents[-1]["parts"].append({"text": "[That is the reader's choice. Now answer the "
+                                              "question before it, about this water.]"})
+    for name in {name.lower() for text in asked for name in named_in(text, meant)}:
+        if name in namesakes():
+            contents[-1]["parts"].append({"text": (
+                f"[Several waters are called {name.title()}: {'; '.join(namesakes()[name])}. "
+                "If the reader's words tell which, such as by a town or water beside it, "
+                "use that one. If not, call ask_reader first.]")})
+    if (len(waters) == 1 and not is_choice and waters[0].lower() not in namesakes()
+            and not OTHER_SUBJECTS.search(question)):
+        water = {"water": waters[0]}
+        calls = [("water_report", water)]
+        if EVERYTHING.search(question):
+            calls += [("samples_against_model", {**water, "variable": "all"}),
+                      *(("forecast_conditions", {**water, "variable": v}) for v in FIELDS)]
+        for name, arguments in calls:
+            yield {"tool": {"name": name, "arguments": arguments}}
+        found = [(name, arguments, result) for (name, arguments), result
+                 in zip(calls, tools.run_all(calls)) if "error" not in result]
+        is_ready = bool(found)
+        contents[-1]["parts"] += [
+            {"text": f"[Already looked up: {name} {json.dumps(arguments)}: {json.dumps(result)}]"}
+            for name, arguments, result in found]
+    if EVERYTHING.search(question):
+        contents[-1]["parts"].append({"text": LEAVE_NOTHING_OUT})
+    level = level_asked(question)
+    about = waters or named_in(context, meant)
+    *others, last = settings.GEMINI_MODELS
+    for model in others:
+        try:
+            yield from _converse(model, contents, meant, about, level, deadline, PATIENCE_SECONDS, is_ready)
+            return
+        except Busy as busy:
+            logger.warning("%s: %s", model, busy)
+            yield {"reset": True}
+    try:
+        yield from _converse(last, contents, meant, about, level, deadline, DEADLINE_SECONDS, is_ready)
+    except ThinkingAloud:
+        logger.warning("%s: thinking aloud", last)
+        yield {"reset": True}
+        yield from _converse(last, contents, meant, about, level, deadline, DEADLINE_SECONDS, is_ready)
+
+
+def _question_back(arguments) -> Iterator[dict]:
+    """What the model wants to know from the reader"""
+    choices = arguments.get("choices")
+    choices = [str(c)[:100] for c in choices if c] if isinstance(choices, list) else []
+    yield {"text": str(arguments.get("question") or "Which one do you mean?")}
+    if len(choices) > 1:
+        yield {"choices": list(dict.fromkeys(choices))[:MAX_CHOICES]}
+
+
+def _converse(model, contents, meant, about, level, deadline, patience, is_ready) -> Iterator[dict]:
+    # Its own copy: a model starts afresh, without another's thought signatures
+    contents = list(contents)
+    lead = None
+    for round_number in range(MAX_ROUNDS):
+        marks = Marks(meant, level)
+        unmarked = Unmarked(marks.scenes, meant, about, level)
+        seconds_left = deadline - time.monotonic()
+        if seconds_left <= 0:
+            raise AskError("That took too long. Try a simpler question.", 504)
+        parts, calls, wrote, reason = [], [], "", None
+        # It has to look something up before it says anything: left to choose,
+        # it sometimes makes the numbers up
+        mode = ("ANY" if round_number == 0 and not is_ready else
+                "AUTO" if round_number < MAX_ROUNDS - 1 else "NONE")
+        for piece in _with_signs_of_life(
+                _generate(model, contents, min(seconds_left, patience), mode)):
+            if piece is None:
+                yield {"waiting": True}
+                continue
+            candidate = (piece.get("candidates") or [{}])[0]
+            reason = candidate.get("finishReason") or piece.get("promptFeedback") or reason
+            for part in (candidate.get("content") or {}).get("parts") or []:
+                parts.append(part)
+                if "functionCall" in part:
+                    calls.append(part["functionCall"])
+                elif part.get("text") and not part.get("thought") and not calls:
+                    text, scenes = marks.feed(part["text"])
+                    # A speed has no map of its own: the drifters show it,
+                    # whatever the model marks
+                    if lead and (scene := scene_of(lead)):
+                        yield {"scene": {"id": 0, **scene}}
+                    lead = None
+                    yield from ({"scene": scene} for scene in scenes)
+                    if text:
+                        wrote += text
+                        if THINKING_ALOUD.search(wrote):
+                            raise ThinkingAloud("The assistant lost its thread. Try again.")
+                        yield from unmarked.feed(text)
+        if not calls:
+            if rest := marks.finish():
+                wrote += rest
+                yield from unmarked.feed(rest)
+            yield from unmarked.finish()
+            if not wrote.strip():
+                logger.warning("Gemini gave no answer: %s", reason)
+                raise AskError("The assistant had no answer to that. Try asking differently.")
+            return
+
+        # What it said before it looked something up
+        if wrote:
+            yield {"reset": True}
+        # Sent back exactly as it came: it carries the model's thought signatures
+        contents.append({"role": "model", "parts": parts})
+        results = []
+        for call in calls:
+            if call["name"] == tools.ASK_READER:
+                yield from _question_back(call.get("args") or {})
+                return
+        asked = [(call["name"], {key: which(value, meant) for key, value
+                                 in (call.get("args") or {}).items()}) for call in calls]
+        for name, arguments in asked:
+            yield {"tool": {"name": name, "arguments": arguments}}
+        found = tools.run_all(asked)
+        for call, result in zip(calls, found):
+            lead = result.get(tools.MARK, lead)
+            results.append({"functionResponse": {
+                "name": call["name"], "response": result,
+                **({"id": call["id"]} if "id" in call else {})}})
+        contents.append({"role": "user", "parts": results})
+    raise AskError("The assistant could not work that out. Try a simpler question.")

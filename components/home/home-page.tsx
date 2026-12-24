@@ -5,7 +5,11 @@ import {
   MOVIE_SECTIONS,
   TOOLS,
 } from "@/settings/home"
-import { LuArrowRight, LuFilm } from "react-icons/lu"
+import {
+  LuArrowRight,
+  LuFilm,
+  LuMessageCircleQuestion,
+} from "react-icons/lu"
 
 import { Button } from "@/components/ui/button"
 
@@ -18,10 +22,11 @@ import { ToolSections } from "./tools"
 const HEADLINE = "LiveOcean model output"
 /** What this site is: a view of the model's output, not the model */
 const INTRO =
-  "This site shows the output of LiveOcean, a computer model of ocean water properties run by the UW Coastal Modeling Group: its 3-day forecasts and past runs, as maps, movies and interactive tools."
+  "This site shows the output of LiveOcean, a computer model of ocean water properties run by the UW Coastal Modeling Group: its 3-day forecasts and past runs, as maps, movies and interactive tools. Ask a question about the data, and an assistant looks it up."
 const FORECAST = TOOLS.find(
   ({ href }) => href === "/interactive/ocean/forecast"
 )!
+const ASK = TOOLS.find(({ href }) => href === "/interactive/ask")!
 const DRIFTERS = TOOLS.find(
   ({ href }) => href === "/interactive/drifters/pugetsound"
 )!
@@ -53,6 +58,12 @@ export function HomePage() {
               <Link href={FORECAST.href}>
                 {FORECAST.title}
                 <LuArrowRight aria-hidden />
+              </Link>
+            </Button>
+            <Button asChild size="lg" variant="map">
+              <Link href={ASK.href}>
+                <LuMessageCircleQuestion aria-hidden />
+                {ASK.title}
               </Link>
             </Button>
             <Button asChild size="lg" variant="map">
