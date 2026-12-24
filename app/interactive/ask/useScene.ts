@@ -455,13 +455,16 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   // ── where to look ─────────────────────────────────────────────────────────
   const error = (manifest.error ??
     grid.error ??
+    (isDepth ? seaFloor.error : undefined) ??
+    (field && ((manifest.data && !series) || frames.isGone)
+      ? "no data"
+      : undefined) ??
     (scene?.paths
       ? single.error
       : isDrift
         ? drifters.error
         : undefined)) as unknown
   const area = useMemo((): Circle | null => {
-    if ((isTide || isDepth) && !waterBounds) return WHOLE_REGION
     // Single paths are looked at by themselves, not in all of the water they
     // start in
     if (scene?.paths) {
@@ -473,6 +476,13 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
       }
       for (const [lng, lat] of scene.paths.flat()) grow(all, lng, lat)
       return circleRound(all)
+    }
+    if (scene && !scene.waters.length) {
+      // A sample can be in a water without a name
+      const [at] = (scene.layer === "sample" && scene.points) || []
+      if (!at) return WHOLE_REGION
+      const [lat, lng] = at
+      return circleRound({ west: lng, south: lat, east: lng, north: lat })
     }
     if (!waterBounds) return null
     // The drifters' whole way, once it is known
@@ -495,13 +505,13 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     grow(all, west, south)
     grow(all, east, north)
     return circleRound(all)
-  }, [waterBounds, isTide, isDepth, isDrift, drifts, error, scene])
+  }, [waterBounds, isDrift, drifts, error, scene])
 
   const pair = field ? frames.at(offset + clock.hour) : null
   const heldWithin = hold(within)
   const encoding = field && manifest.data?.variables[field.variable].encoding
   return {
-    /** Null until it is known, and for a scene of the whole map */
+    /** Null until it is known */
     area,
     isWaiting: Boolean(
       scene &&
@@ -588,12 +598,10 @@ function useFrames(
     const worker = async () => {
       while (!cancelled && next < steps.length) {
         const step = steps[next++]
-        await loadFrame(manifest, {
-          region: "full",
-          variable,
-          level,
-          step,
-        }).catch(() => undefined)
+        const key = { region: "full", variable, level, step }
+        await loadFrame(manifest, key)
+          .catch(() => loadFrame(manifest, key))
+          .catch(() => undefined)
         if (!cancelled) setArrived((count) => count + 1)
       }
     }
@@ -606,28 +614,31 @@ function useFrames(
   return useMemo(() => {
     // Read again whenever one arrives
     void arrived
+    const look = (step: number) =>
+      manifest && variable && level
+        ? peekFrame(manifest, { region: "full", variable, level, step })
+        : null
     const peek = (step: number) => {
-      if (!manifest || !variable || !level) return null
-      const frame = peekFrame(manifest, {
-        region: "full",
-        variable,
-        level,
-        step,
-      })
+      const frame = look(step)
       return frame instanceof Uint8Array ? frame : null
     }
-    const bytes = steps
+    // Over an hour that cannot be had it goes from the one before to the next
+    const kept = steps.filter((step) => look(step) !== "error")
+    const keptHours = hours ? kept.map((step) => hours[step]) : []
+    const bytes = kept
       .map(peek)
       .filter((frame): frame is Uint8Array => frame !== null)
     const at = (hour: number) => {
-      if (!hours) return null
-      const { step, next, blend } = bracket(hours, hour)
-      const [now, then] = [peek(step), peek(next)]
+      if (!kept.length) return null
+      const { step, next, blend } = bracket(keptHours, hour)
+      const [now, then] = [peek(kept[step]), peek(kept[next])]
       return now && then ? { now, next: then, blend } : null
     }
     return {
       bytes,
-      isWhole: steps.length > 0 && bytes.length === steps.length,
+      isWhole: kept.length > 0 && bytes.length === kept.length,
+      /** None of them can be had */
+      isGone: steps.length > 0 && !kept.length,
       at,
       has: (hour: number) => at(hour) !== null,
     }

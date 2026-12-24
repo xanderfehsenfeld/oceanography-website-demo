@@ -931,10 +931,14 @@ def _sampled(water, first_year, last_year, calendar_month):
 def real_samples(water, variable=None, first_year=None, last_year=None, calendar_month=None):
     if variable:
         _one_of(variable, "variable", samples.VARIABLES)
+    def with_it(casts):
+        return [cast for cast in casts if not variable or variable in cast.profiles]
+
     name, chosen = _sampled(water, first_year, last_year, calendar_month)
+    chosen = with_it(chosen)
     if not chosen:
-        _, ever = _sampled(water, None, None, None)
-        raise ToolError(f"nobody took samples in {name} " + (
+        ever = with_it(_sampled(water, None, None, None)[1])
+        raise ToolError(f"nobody took samples {f'of {variable} ' if variable else ''}in {name} " + (
             f"then; there are {len(ever)} casts in other years or months" if ever else
             "in this record: ask about the larger water around it"))
     result = {"water": name, **samples.summary(chosen),

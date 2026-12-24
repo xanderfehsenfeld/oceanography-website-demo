@@ -6,6 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from functools import cache, lru_cache
+from threading import Lock
 
 import numpy as np
 from django.utils import timezone
@@ -66,17 +67,21 @@ def deepest(inside) -> tuple[float, float, float] | None:
 # How long a forecast is the latest without looking again
 LATEST_SECONDS = 300
 _newest: dict = {}
+# Tools look things up side by side
+_looking = Lock()
 
 
 def latest() -> dict:
     """The manifest of the newest forecast. For an hour after there is a new
     one, storage still gives the old one now and then: never go back to it, or
     one answer would be about both."""
-    if not _newest or time.monotonic() > _newest["until"]:
-        path = fetch_json("forecast/latest.json")["manifest"]
-        _newest["path"] = max(path, _newest.get("path", ""))
-        _newest["until"] = time.monotonic() + LATEST_SECONDS
-    return read_json("forecast/" + _newest["path"])
+    with _looking:
+        if not _newest or time.monotonic() > _newest["until"]:
+            path = fetch_json("forecast/latest.json")["manifest"]
+            _newest.update(path=max(path, _newest.get("path", "")),
+                           until=time.monotonic() + LATEST_SECONDS)
+        path = _newest["path"]
+    return read_json("forecast/" + path)
 
 
 @lru_cache(maxsize=24)

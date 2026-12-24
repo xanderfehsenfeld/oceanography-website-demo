@@ -3,6 +3,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
+import requests
 import responses
 from django.test import SimpleTestCase, TestCase, override_settings
 
@@ -358,6 +359,30 @@ class AskViewTests(TestCase):
         self.reply({"text": "Yes."})
         self.assertEqual(self.ask().json()["answer"], "Yes.")
 
+    @responses.activate
+    @override_settings(GEMINI_MODELS=["silent-model", "test-model"])
+    def test_asks_the_next_model_when_one_falls_silent(self):
+        # How requests reports a read timeout in a streamed body
+        responses.post(URL.format("silent-model"), body=requests.ConnectionError("timed out"))
+        self.reply({"text": "Yes."})
+        self.assertEqual(self.ask().json()["answer"], "Yes.")
+
+    @responses.activate
+    def test_a_long_look_has_signs_of_life(self):
+        self.reply({"functionCall": {"name": "find_drifters", "args": {}}})
+        self.reply({"text": "85 km."})
+
+        def slowly(*_):
+            time.sleep(0.2)
+            return {"km": 85}
+
+        with patch.object(gemini, "STILL_HERE_SECONDS", 0.05), \
+                patch("world.ask.tools.run", slowly):
+            events = self.stream()
+        self.assertEqual(events[0]["tool"]["name"], "find_drifters")
+        self.assertIn({"waiting": True}, events[1:-2])
+        self.assertEqual(events[-2:], [{"text": "85 km."}, {"done": True}])
+
     def test_refuses_what_is_not_a_question(self):
         self.assertEqual(self.ask("x" * 1001).status_code, 400)
         self.assertEqual(self.client.post(
@@ -405,8 +430,8 @@ class SceneTests(SimpleTestCase):
             self.assertEqual(scenes.scene_of(f"{name}; Elliott Bay")["layer"], "tide")
         self.assertNotIn("tide", scenes.scene_of("place; Elliott Bay"))
 
-    def marked(self, text, waters=("Elliott Bay",)):
-        unmarked = Unmarked([], {}, list(waters))
+    def marked(self, text, waters=("Elliott Bay",), level="surface"):
+        unmarked = Unmarked([], {}, list(waters), level)
         events = [e for letter in text for e in unmarked.feed(letter)] + list(unmarked.finish())
         return ("".join(e.get("text", "") for e in events),
                 [(e["scene"]["layer"], e["scene"].get("level"), e["scene"]["water"])
@@ -453,6 +478,53 @@ class SceneTests(SimpleTestCase):
                  for e in (lambda u: [*u.feed(text), *u.finish()])(
                      Unmarked([], {}, ["Elliott Bay"], "100")) if "scene" in e]
         self.assertEqual(found, ["100", "surface"])
+
+    def test_a_mark_said_to_be_about_the_surface_is(self, *_):
+        for text, level in (
+            ("[the surface is much fresher](show: salt; Elliott Bay)", "surface"),
+            ("At the surface it is [28 psu](show: salt; Elliott Bay)", "surface"),
+            ("[saltier than at the surface](show: salt; Elliott Bay)", "bottom"),
+            ("The surface is fresh. It is [31 psu](show: salt; Elliott Bay)", "bottom"),
+            ("The surface is fresh and the bottom [31 psu](show: salt; Elliott Bay)", "bottom"),
+        ):
+            marks, found = scenes.Marks(level="bottom"), []
+            for letter in text:
+                found += marks.feed(letter)[1]
+            self.assertEqual([scene["level"] for scene in found], [level], text)
+
+        found = self.marked("While the surface salinity is 25 psu, the bottom water has 31 psu.",
+                            ["Elliott Bay"], "bottom")[1]
+        self.assertEqual([level for _, level, _ in found], ["surface"])
+
+    def test_a_mark_round_no_words_is_shown_when_there_is_no_other(self, *_):
+        for mark in ("[place; Elliott Bay]", "(show: place; Elliott Bay)", "[(show: place; Elliott Bay)]"):
+            marks = scenes.Marks()
+            text, found = marks.feed(f"It ends there {mark}.")
+            self.assertEqual((text, [s["water"] for s in found]), ("It ends there .", ["Elliott Bay"]))
+            self.assertEqual(marks.feed(f"{mark} [now](show: place; Hood Canal)")[1][0]["id"], 2)
+
+    def test_a_depth_below_the_sea_floor_is_the_bottom(self, *_):
+        with patch("world.ask.scenes.fields.deepest", return_value=(47.1, -122.9, 30.0)):
+            self.assertEqual(scenes.scene_of("temp@100; Budd Inlet")["level"], "bottom")
+            self.assertEqual(scenes.scene_of("temp@30; Budd Inlet")["level"], "30")
+
+    def test_a_water_with_brackets_in_its_name(self, *_):
+        text = "It is [cold today](show: temp; Johnstone Strait (East)), and calm (they say)."
+        for pieces in (text, [text]):
+            marks, ready, found = scenes.Marks(), "", []
+            for piece in pieces:
+                more, new = marks.feed(piece)
+                ready, found = ready + more, found + new
+            self.assertEqual(ready + marks.finish(),
+                             "It is [cold today](#1), and calm (they say).")
+            self.assertEqual([scene["water"] for scene in found], ["Johnstone Strait (East)"])
+
+    def test_nothing_is_marked_inside_a_mark(self, *_):
+        for text in ("The [salinity is 28.3 psu. It falls](#1) later.",
+                     "The [tide peaks at 9.1 ft at 6 p.m. tonight](#1)."):
+            unmarked = Unmarked([], {}, ["Elliott Bay"])
+            events = [*unmarked.feed(text), *unmarked.finish()]
+            self.assertEqual("".join(event.get("text", "") for event in events), text)
 
     def test_samples_are_points(self, *_):
         scene = scenes.scene_of("samples; Hood Canal")
@@ -518,6 +590,13 @@ class SampleTests(SimpleTestCase):
             off = [o for c in samples.casts() if (o := samples.off_by(c, variable)) is not None]
             for limit, share in zip(limits, (0.5, 0.75)):
                 self.assertAlmostEqual(sum(o <= limit for o in off) / len(off), share, delta=0.03)
+
+    def test_counts_only_the_samples_with_the_variable(self):
+        found = tools.run("real_samples", {"water": "Hood Canal", "variable": "DIC"})
+        having = [c for c in samples.casts_in(tools._water("Hood Canal")[1]) if "DIC" in c.profiles]
+        self.assertEqual((found["casts"], found["last"]), (len(having), having[-1].day))
+        self.assertIn("nobody took samples of DIC", tools.run("real_samples", {
+            "water": "Johnstone Strait (East)", "variable": "DIC"})["error"])
 
     def test_says_when_there_are_none(self):
         result = tools.run("real_samples", {"water": "Elliott Bay", "first_year": 2013,

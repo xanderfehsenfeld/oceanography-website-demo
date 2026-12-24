@@ -1,5 +1,7 @@
 import gzip
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
+from time import sleep
 from unittest.mock import patch
 
 import numpy as np
@@ -108,6 +110,17 @@ class FieldTests(SimpleTestCase):
         result = tools.run("rank_waters_now", {"variable": "salt", "within": "Puget Sound"})
         self.assertEqual([row.split(":")[0] for row in result["highest"]],
                          ["Central Puget Sound", "Elliott Bay"])
+
+    def test_tools_side_by_side_look_once_for_the_latest(self):
+        def slowly(_):
+            sleep(0.05)
+            return {"manifest": "d/manifest.json"}
+
+        with patch("world.ask.fields.fetch_json", side_effect=slowly) as look, \
+                ThreadPoolExecutor(8) as pool:
+            found = [later.result() for later in [pool.submit(fields.latest) for _ in range(8)]]
+        self.assertEqual({manifest["date"] for manifest in found}, {"d"})
+        look.assert_called_once()
 
     def test_the_depth_of_a_water(self):
         depth = np.full((SIZE, SIZE), 10)

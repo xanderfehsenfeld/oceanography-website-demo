@@ -12,6 +12,7 @@ from threading import Event, Thread
 
 import requests
 from django.conf import settings
+from django.db import connections
 from django.utils import timezone
 
 from . import tools
@@ -154,7 +155,8 @@ Show it on the map
   from samples_against_model, with the variable: (show: sample@salt; 1234); place is only where it is. The first seven can
   have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom). Bottom values are
   drawn on the sea floor and those of a depth as a level sheet above it. Always give the depth
-  when the sentence is about water below the surface.
+  when the sentence is about water below the surface, and @surface when the question was about
+  deeper water but the sentence is about the surface.
 - There is no map of the water's speed or currents: for those mark drifters.
 - The water is a name that the tools know, or two or more with + between them.
 - Write the paragraph first, then put the brackets round words that are already in it.
@@ -241,7 +243,8 @@ def _generate(model, contents, seconds_left, mode) -> Iterator[dict]:
     except requests.Timeout:
         raise Busy("That took too long. Try again, or ask something simpler.", 504)
     except requests.RequestException:
-        raise AskError("The assistant cannot be reached right now.")
+        # Also when it falls silent halfway, which is no Timeout to requests
+        raise Busy("The assistant cannot be reached right now.")
 
 
 def _with_signs_of_life(pieces) -> Iterator[dict | None]:
@@ -275,6 +278,23 @@ def _with_signs_of_life(pieces) -> Iterator[dict | None]:
     finally:
         # The reader has gone: no more is read than the piece that is coming
         stopped.set()
+
+
+def _look_up(calls) -> Iterator[dict]:
+    """What tools.run_all finds, with signs of life while it looks"""
+    def looking():
+        try:
+            yield tools.run_all(calls)
+        finally:
+            # Those of this thread, which ends here
+            connections.close_all()
+
+    for found in _with_signs_of_life(looking()):
+        if found is None:
+            yield {"waiting": True}
+        else:
+            results = found
+    return results
 
 
 def answer(messages, context="") -> Iterator[dict]:
@@ -319,8 +339,9 @@ def answer(messages, context="") -> Iterator[dict]:
                       *(("forecast_conditions", {**water, "variable": v}) for v in FIELDS)]
         for name, arguments in calls:
             yield {"tool": {"name": name, "arguments": arguments}}
+        results = yield from _look_up(calls)
         found = [(name, arguments, result) for (name, arguments), result
-                 in zip(calls, tools.run_all(calls)) if "error" not in result]
+                 in zip(calls, results) if "error" not in result]
         is_ready = bool(found)
         contents[-1]["parts"] += [
             {"text": f"[Already looked up: {name} {json.dumps(arguments)}: {json.dumps(result)}]"}
@@ -417,7 +438,7 @@ def _converse(model, contents, meant, about, level, deadline, patience, is_ready
                                  in (call.get("args") or {}).items()}) for call in calls]
         for name, arguments in asked:
             yield {"tool": {"name": name, "arguments": arguments}}
-        found = tools.run_all(asked)
+        found = yield from _look_up(asked)
         for call, result in zip(calls, found):
             lead = result.get(tools.MARK, lead)
             results.append({"functionResponse": {
