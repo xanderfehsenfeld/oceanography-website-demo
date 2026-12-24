@@ -235,6 +235,35 @@ describe("AskChat", () => {
     expect(visit).toHaveBeenCalledWith("Puget Sound", place)
   })
 
+  test("a question back is answered with one of its choices", async () => {
+    answers((n) =>
+      n === 1
+        ? stream(
+            { text: "Which Mud Bay do you mean?" },
+            {
+              choices: [
+                "Mud Bay near Lopez Sound",
+                "Mud Bay near Port Orchard",
+              ],
+            },
+            { done: true }
+          )
+        : stream({ text: "It is muddy." }, { done: true })
+    )
+    render(chat())
+    await ask("How is Mud Bay?")
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mud Bay near Port Orchard" })
+    )
+    await screen.findByText(typed("It is muddy."), {}, TYPING)
+    expect(screen.queryByRole("button", { name: /Mud Bay near/ })).toBeNull()
+    expect(sent[1].messages.map(({ text }) => text)).toEqual([
+      "How is Mud Bay?",
+      "Which Mud Bay do you mean?",
+      "Mud Bay near Port Orchard",
+    ])
+  })
+
   test("an answer that breaks off is an error, not a short answer", async () => {
     answers(() => stream({ text: "The water is" }))
     render(chat())

@@ -1,6 +1,6 @@
 import { regionAt } from "@/lib/places/regions"
 
-import { namesOf, type River, type Scene } from "./scenes"
+import { meantBy, namesOf, type River, type Scene } from "./scenes"
 import type { OceanWaters } from "./waters"
 
 /** A place that an answer names: waters, or a river by its mouth */
@@ -24,10 +24,15 @@ const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 export const plainName = (river: string) => river.replace(/ \(.*\)/, "")
 
 /** Finds the waters and rivers that a text names, with a capital */
-export function placeFinder(waters: OceanWaters, rivers: readonly River[]) {
+export function placeFinder(
+  waters: OceanWaters,
+  rivers: readonly River[],
+  /** The id of the water picked on the map */
+  picked?: string
+) {
   const places = new Map<string, Place>()
   for (const [name, ids] of namesOf(waters))
-    places.set(name, { waters: ids, rivers: [] })
+    places.set(name, { waters: meantBy(name, ids, waters, picked), rivers: [] })
   for (const river of rivers) {
     const [name] = river
     // "Duwamish River (Green River)": by either name

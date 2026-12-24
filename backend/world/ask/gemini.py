@@ -16,7 +16,8 @@ from django.utils import timezone
 
 from . import tools
 from .scenes import FIELDS, OTHERS, Marks, scene_of
-from .waters import named_in
+from .unmarked import Unmarked
+from .waters import meant_in, named_in, namesakes, which
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,13 @@ PATIENCE_SECONDS = 25
 # something is sent this often while the model thinks
 STILL_HERE_SECONDS = 10
 MAX_ROUNDS = 8
+MAX_CHOICES = 6
+# The model thinking aloud, which it now and then does in its answer: about its
+# tools by their names, about "the user", or correcting itself
+THINKING_ALOUD = re.compile(
+    r"\b[a-z]+_[a-z_]+\b|\bthe tools?\b|\btool (output|result|returned)|\bthe (user|reader) (likely|"
+    r"probably|means|wants|asked|is asking)|self-correction|refining the (response|answer)|"
+    r"(^|\n)\W*(wait|plan|draft|response|final answer)\W*[,:]", re.IGNORECASE)
 SESSION = requests.Session()
 # A question with these is not answered by the report on a water
 OTHER_SUBJECTS = re.compile(
@@ -99,6 +107,12 @@ What to say
   only where it matters, such as when the tide turns or when something peaks, in
   Pacific time and in plain words ("this afternoon", "Friday morning"). Do say which
   dates it is about when they are others, such as past years or an earlier release.
+- Several waters can share a name. Then each has a longer one, such as "Hale Passage near
+  Carr Inlet": always use that for tools and marks. The one the reader picked is the one
+  they mean. If nothing tells which, or a question makes no sense without knowing more, call
+  ask_reader. Never ask in the text of an answer.
+- Write only the answer: no thoughts, plans, drafts or corrections of yourself, and nothing
+  about tools.
 - Say which area an answer is for only when it is not the one asked about.
 - A question about the longest, furthest or any one drifter gets that very drifter, from
   find_drifters, not averages. Begin with it: "The longest path I found is 85 km". Say
@@ -173,6 +187,10 @@ class AskError(Exception):
 
 class Busy(AskError):
     """This model cannot answer now; another may"""
+
+
+class ThinkingAloud(Busy):
+    """What it writes is not an answer"""
 
 
 def _generate(model, contents, seconds_left, mode) -> Iterator[dict]:
@@ -259,6 +277,7 @@ def answer(messages, context="") -> Iterator[dict]:
 
     The answer as events: {"tool": what is being looked up}, {"scene": what
     the map can show}, always before the {"text": piece} that links to it,
+    {"choices": [...]} for the reader to pick from when the text is a question,
     {"reset": True} when the text so far does not count after all, and
     {"waiting": True} when there has been nothing to send for a while."""
     deadline = time.monotonic() + DEADLINE_SECONDS
@@ -270,8 +289,23 @@ def answer(messages, context="") -> Iterator[dict]:
     # its first reply
     is_ready = False
     question = messages[-1]["text"]
-    waters = named_in(question)
-    if len(waters) == 1 and not OTHER_SUBJECTS.search(question):
+    asked = [m["text"] for m in messages if m["role"] == "user"]
+    # The one picked is what is meant, whatever was named before
+    meant = meant_in([*(m["text"] for m in messages), context])
+    waters = named_in(question, meant)
+    # "Hale Passage near Carr Inlet", after being asked which one
+    is_choice = len(messages) > 1 and waters == [question.strip()]
+    if is_choice:
+        contents[-1]["parts"].append({"text": "[That is the reader's choice. Now answer the "
+                                              "question before it, about this water.]"})
+    for name in {name.lower() for text in asked for name in named_in(text, meant)}:
+        if name in namesakes():
+            contents[-1]["parts"].append({"text": (
+                f"[Several waters are called {name.title()}: {'; '.join(namesakes()[name])}. "
+                "If the reader's words tell which, such as by a town or water beside it, "
+                "use that one. If not, call ask_reader first.]")})
+    if (len(waters) == 1 and not is_choice and waters[0].lower() not in namesakes()
+            and not OTHER_SUBJECTS.search(question)):
         water = {"water": waters[0]}
         calls = [("water_report", water)]
         if EVERYTHING.search(question):
@@ -287,26 +321,43 @@ def answer(messages, context="") -> Iterator[dict]:
             for name, arguments, result in found]
     if EVERYTHING.search(question):
         contents[-1]["parts"].append({"text": LEAVE_NOTHING_OUT})
+    about = waters or named_in(context, meant)
     *others, last = settings.GEMINI_MODELS
     for model in others:
         try:
-            yield from _converse(model, contents, deadline, PATIENCE_SECONDS, is_ready)
+            yield from _converse(model, contents, meant, about, deadline, PATIENCE_SECONDS, is_ready)
             return
         except Busy as busy:
             logger.warning("%s: %s", model, busy)
             yield {"reset": True}
-    yield from _converse(last, contents, deadline, DEADLINE_SECONDS, is_ready)
+    try:
+        yield from _converse(last, contents, meant, about, deadline, DEADLINE_SECONDS, is_ready)
+    except ThinkingAloud:
+        logger.warning("%s: thinking aloud", last)
+        yield {"reset": True}
+        yield from _converse(last, contents, meant, about, deadline, DEADLINE_SECONDS, is_ready)
 
 
-def _converse(model, contents, deadline, patience, is_ready) -> Iterator[dict]:
+def _question_back(arguments) -> Iterator[dict]:
+    """What the model wants to know from the reader"""
+    choices = arguments.get("choices")
+    choices = [str(c)[:100] for c in choices if c] if isinstance(choices, list) else []
+    yield {"text": str(arguments.get("question") or "Which one do you mean?")}
+    if len(choices) > 1:
+        yield {"choices": list(dict.fromkeys(choices))[:MAX_CHOICES]}
+
+
+def _converse(model, contents, meant, about, deadline, patience, is_ready) -> Iterator[dict]:
     # Its own copy: a model starts afresh, without another's thought signatures
     contents = list(contents)
     lead = None
     for round_number in range(MAX_ROUNDS):
+        marks = Marks(meant)
+        unmarked = Unmarked(marks.scenes, meant, about)
         seconds_left = deadline - time.monotonic()
         if seconds_left <= 0:
             raise AskError("That took too long. Try a simpler question.", 504)
-        parts, calls, marks, wrote, reason = [], [], Marks(), False, None
+        parts, calls, wrote, reason = [], [], "", None
         # It has to look something up before it says anything: left to choose,
         # it sometimes makes the numbers up
         mode = ("ANY" if round_number == 0 and not is_ready else
@@ -331,13 +382,16 @@ def _converse(model, contents, deadline, patience, is_ready) -> Iterator[dict]:
                     lead = None
                     yield from ({"scene": scene} for scene in scenes)
                     if text:
-                        wrote = wrote or bool(text.strip())
-                        yield {"text": text}
+                        wrote += text
+                        if THINKING_ALOUD.search(wrote):
+                            raise ThinkingAloud("The assistant lost its thread. Try again.")
+                        yield from unmarked.feed(text)
         if not calls:
             if rest := marks.finish():
-                wrote = True
-                yield {"text": rest}
-            if not wrote:
+                wrote += rest
+                yield from unmarked.feed(rest)
+            yield from unmarked.finish()
+            if not wrote.strip():
                 logger.warning("Gemini gave no answer: %s", reason)
                 raise AskError("The assistant had no answer to that. Try asking differently.")
             return
@@ -349,8 +403,14 @@ def _converse(model, contents, deadline, patience, is_ready) -> Iterator[dict]:
         contents.append({"role": "model", "parts": parts})
         results = []
         for call in calls:
-            yield {"tool": {"name": call["name"], "arguments": call.get("args") or {}}}
-        found = tools.run_all([(call["name"], call.get("args")) for call in calls])
+            if call["name"] == tools.ASK_READER:
+                yield from _question_back(call.get("args") or {})
+                return
+        asked = [(call["name"], {key: which(value, meant) for key, value
+                                 in (call.get("args") or {}).items()}) for call in calls]
+        for name, arguments in asked:
+            yield {"tool": {"name": name, "arguments": arguments}}
+        found = tools.run_all(asked)
         for call, result in zip(calls, found):
             lead = result.get(tools.MARK, lead)
             results.append({"functionResponse": {

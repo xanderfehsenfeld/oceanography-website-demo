@@ -32,8 +32,8 @@ const named = [
   water("hood", "Hood Canal Water"),
   water("madison", "Port Madison"),
   water("madison-bay", "Port Madison Bay"),
-  water("mud-small", "Mud Bay", 1),
-  water("mud-large", "Mud Bay", 9),
+  water("mud-small", "Mud Bay near Port Orchard", 1),
+  water("mud-large", "Mud Bay near Boundary Bay", 9),
   water("shelf", "Washington shelf"),
 ]
 const waters = {
@@ -100,10 +100,23 @@ describe("the waters a question names", () => {
       "hood",
     ])
     expect(watersNamedIn("And Hood Canal?", waters)).toEqual(["hood"])
-    expect(watersNamedIn("Mud Bay", waters)).toEqual(["mud-large"])
     expect(watersNamedIn("How is the Washington coast?", waters)).toEqual([
       "shelf",
     ])
+  })
+
+  test("a name that waters share means the one picked, or else all", () => {
+    expect(watersNamedIn("How is mud bay?", waters)).toEqual([
+      "mud-small",
+      "mud-large",
+    ])
+    expect(watersNamedIn("How is mud bay?", waters, "mud-small")).toEqual([
+      "mud-small",
+    ])
+    expect(watersNamedIn("Hood Canal", waters, "mud-small")).toEqual(["hood"])
+    expect(
+      watersNamedIn("Mud Bay near Boundary Bay", waters, "mud-small")
+    ).toEqual(["mud-large"])
   })
 })
 

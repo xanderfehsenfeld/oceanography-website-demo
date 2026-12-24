@@ -12,7 +12,8 @@ from world.ask.gemini import URL
 from world.ask.ocean import BASE
 from world.ask.places import places
 from world.ask.regions import water_name
-from world.ask.waters import named_in
+from world.ask.unmarked import Unmarked
+from world.ask.waters import meant_in, named_in, which
 
 GEMINI = URL.format("test-model")
 START = datetime(2026, 12, 21, 16)
@@ -141,6 +142,19 @@ class ToolTests(SimpleTestCase):
         self.assertEqual(named_in("Is hood canal like Elliott Bay?"), ["Hood Canal", "Elliott Bay"])
         self.assertEqual(named_in("How deep is the sea?"), [])
 
+    def test_a_name_that_waters_share_is_no_water(self):
+        one, other = "Hale Passage near Carr Inlet", "Hale Passage near Rosario Strait"
+        result = tools.run("drifters_released_in", {"water": "Hale Passage", "area": "puget_sound"})
+        self.assertIn(one, result["error"])
+        self.assertIn(other, result["error"])
+        self.assertEqual(named_in("Drifters in hale passage"), ["hale passage"])
+        # The one named last is meant. Not after both, as when asked which
+        meant = meant_in(["Hale Passage?", f"The reader picked {one}."])
+        self.assertEqual(which("Hale Passage + Elliott Bay", meant), f"{one}+ Elliott Bay")
+        self.assertEqual(which(["hale passage", 3], meant), [one, 3])
+        self.assertEqual(named_in("Drifters in hale passage", meant), [one])
+        self.assertEqual(meant_in([one, f"{one} or {other}?"]), {})
+
     def test_suggests_waters_with_a_similar_name(self):
         result = tools.run("drifters_released_in", {"water": "dabob", "area": "puget_sound"})
         self.assertIn("Dabob Bay", result["error"])
@@ -223,13 +237,13 @@ class AskViewTests(TestCase):
         self.reply({"text": "It is [in the we"}, {"text": "st](show: place; Hood Canal)"},
                    {"text": " of [Seattle](show: gold; Hood Canal)."})
         events = self.stream()
-        self.assertEqual(events[:3], [
-            {"text": "Let me look."}, {"reset": True},
+        self.assertEqual(events[:2], [
+            {"reset": True},
             {"tool": {"name": "find_place", "arguments": {"name": "Hood Canal"}}}])
         [scene] = [event["scene"] for event in events if "scene" in event]
         self.assertEqual((scene["id"], scene["layer"], scene["water"]),
                          (1, "place", "Hood Canal"))
-        self.assertEqual("".join(event.get("text", "") for event in events[3:]),
+        self.assertEqual("".join(event.get("text", "") for event in events[2:]),
                          "It is [in the west](#1) of Seattle.")
         self.assertEqual(events[-1], {"done": True})
 
@@ -273,6 +287,50 @@ class AskViewTests(TestCase):
         sent = json.loads(responses.calls[0].request.body)
         self.assertIn("Already looked up", sent["contents"][-1]["parts"][1]["text"])
         self.assertEqual(sent["toolConfig"]["functionCallingConfig"]["mode"], "AUTO")
+
+    @responses.activate
+    @patch("world.ask.scenes._rivers", return_value={})
+    def test_the_water_picked_is_the_one_meant(self, _):
+        self.reply({"functionCall": {"name": "tide_forecast", "args": {"water": "Hale Passage"}}})
+        self.reply({"text": "It is [here](show: place; Hale Passage)."})
+        with patch("world.ask.tools.run", return_value={"tide": "high"}):
+            response = self.client.post("/api/ask", json.dumps({
+                "messages": [{"role": "user", "text": "Where is Hale Passage?"}],
+                "context": "The reader picked Hale Passage near Carr Inlet on the map."}),
+                content_type="application/json", headers={"Accept": "application/x-ndjson"})
+            events = [json.loads(line) for line in response.streaming_content]
+        picked = "Hale Passage near Carr Inlet"
+        self.assertEqual(events[0]["tool"]["arguments"], {"water": picked})
+        [scene] = [event["scene"] for event in events if "scene" in event]
+        self.assertEqual((scene["water"], len(scene["waters"])), (picked, 1))
+
+    @responses.activate
+    def test_asks_the_reader_and_takes_the_choice(self):
+        choices = ["Hale Passage near Carr Inlet", "Hale Passage near Rosario Strait"]
+        self.reply({"functionCall": {"name": "ask_reader", "args": {
+            "question": "Which one?", "choices": choices}}})
+        self.assertEqual(self.stream("Drifters in Hale Passage"), [
+            {"text": "Which one?"}, {"choices": choices}, {"done": True}])
+        sent = json.loads(responses.calls[0].request.body)["contents"]
+        self.assertIn(choices[1], sent[0]["parts"][1]["text"])
+
+        self.reply({"text": "They go north."})
+        self.client.post("/api/ask", json.dumps({"messages": [
+            {"role": "user", "text": "Drifters in Hale Passage"},
+            {"role": "assistant", "text": "Which one?"},
+            {"role": "user", "text": choices[0]}]}), content_type="application/json")
+        sent = json.loads(responses.calls[1].request.body)["contents"]
+        self.assertIn("the reader's choice", sent[-1]["parts"][1]["text"])
+        self.assertNotIn("Several waters", json.dumps(sent))
+
+    @responses.activate
+    def test_thinking_aloud_is_no_answer(self):
+        self.reply({"text": "It goes north. "}, {"text": "*Wait:* the tool returned another."})
+        self.reply({"text": "It goes south."})
+        events = self.stream()
+        self.assertEqual(events, [
+            {"text": "It goes north."}, {"reset": True}, {"text": "It goes south."},
+            {"done": True}])
 
     @responses.activate
     def test_stops_at_the_daily_limit(self):
@@ -338,6 +396,40 @@ class SceneTests(SimpleTestCase):
         for name in ("zeta", "Water height", "sea level@surface"):
             self.assertEqual(scenes.scene_of(f"{name}; Elliott Bay")["layer"], "tide")
         self.assertNotIn("tide", scenes.scene_of("place; Elliott Bay"))
+
+    def marked(self, text, waters=("Elliott Bay",)):
+        unmarked = Unmarked([], {}, list(waters))
+        events = [e for letter in text for e in unmarked.feed(letter)] + list(unmarked.finish())
+        return ("".join(e.get("text", "") for e in events),
+                [(e["scene"]["layer"], e["scene"].get("level"), e["scene"]["water"])
+                 for e in events if "scene" in e])
+
+    def test_a_forecast_value_is_marked_if_the_model_forgot(self, *_):
+        text, found = self.marked(
+            "The model shows surface phytoplankton concentrations in the Central Puget Sound are "
+            "currently low, between 0.1 and 0.15 mmol N/m³. Phytoplankton stays at 0.1.",
+            ["Central Puget Sound"])
+        self.assertIn("[phytoplankton concentrations in the Central Puget Sound](#1)", text)
+        self.assertIn("[Phytoplankton stays at 0.1](#1)", text)
+        self.assertEqual(found, [("phytoplankton", "surface", "Central Puget Sound")])
+        # In a list, under a bold name; and what is not named is where it was asked about
+        text, found = self.marked("- **Oxygen:** At the bottom it is 220 mmol/m³.\n")
+        self.assertEqual(text, "- **Oxygen:** [At the bottom it is 220 mmol/m³](#1).\n")
+        self.assertEqual(found, [("oxygen", "bottom", "Elliott Bay")])
+
+    def test_a_mark_is_about_the_water_asked_about(self, *_):
+        _, found = self.marked("Hood Canal has 9 °C, a low temperature. The tide is at 3 feet. "
+                               "Drifters reach Port Madison after 24 hours.")
+        self.assertEqual([water for *_, water in found],
+                         ["Hood Canal", "Elliott Bay", "Elliott Bay"])
+
+    def test_other_sentences_are_left_as_they_are(self, *_):
+        for text in ("Plankton is scarce.", "It is [9 °C warm](#1) today.", "It has 3 rivers.",
+                     "A sample had 30 psu, salty for 2022.",
+                     "General knowledge, not from our data: plankton needs 5 things.",
+                     "Hale Passage is 9 °C cold."):
+            waters = () if "Hale" in text else ("Elliott Bay",)
+            self.assertEqual(self.marked(text, waters), (text, []))
 
     def test_samples_are_points(self, *_):
         scene = scenes.scene_of("samples; Hood Canal")

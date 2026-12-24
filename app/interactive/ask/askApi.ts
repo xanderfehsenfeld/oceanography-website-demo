@@ -31,12 +31,15 @@ export interface AnswerSoFar {
   /** What was looked up for it, the newest last */
   tools: AskTool[]
   scenes: Scene[]
+  /** When it is a question back: what the reader can answer */
+  choices?: string[]
 }
 
 interface AskEvent {
   text?: string
   tool?: AskTool
   scene?: Omit<Scene, "key">
+  choices?: string[]
   /** What came so far does not count */
   reset?: boolean
   error?: string
@@ -105,12 +108,13 @@ export async function* streamAnswer(
     const event = JSON.parse(line) as AskEvent
     if (event.error) throw new Error(event.error)
     if (event.done) isWhole = true
-    if (event.reset) soFar = { ...soFar, text: "", scenes: [] }
+    if (event.reset) soFar = { tools: soFar.tools, text: "", scenes: [] }
     if (event.tool) soFar = { ...soFar, tools: [...soFar.tools, event.tool] }
     if (event.scene) {
       const scene = { ...event.scene, key: `${answer}-${event.scene.id}` }
       soFar = { ...soFar, scenes: [...soFar.scenes, scene] }
     }
+    if (event.choices) soFar = { ...soFar, choices: event.choices }
     if (event.text) soFar = { ...soFar, text: soFar.text + event.text }
     yield soFar
   }

@@ -1,6 +1,6 @@
 import type { MapBounds } from "@/components/map/map-scale"
 
-import type { OceanWaters, Water } from "./waters"
+import type { OceanWaters } from "./waters"
 
 /** A river, by its mouth */
 export type River = [name: string, lat: number, lng: number]
@@ -239,6 +239,12 @@ const ALSO_CALLED: Record<string, string[]> = {
   "oregon coast": ["Oregon shelf"],
 }
 
+/**
+ * Waters that share a name are told apart in theirs: "Hale Passage near Carr
+ * Inlet" (scripts/places/own-names.ts)
+ */
+const APART = " near "
+
 /** Every name a question can use, longest first, and the waters it means */
 export function namesOf({ grid, byId }: OceanWaters): [string, string[]][] {
   const names = new Map<string, string[]>()
@@ -253,14 +259,12 @@ export function namesOf({ grid, byId }: OceanWaters): [string, string[]][] {
       add("Puget Sound", id)
     }
   const basins = new Set(names.keys())
-  // Names repeat (there are two Mud Bays): the largest of them
-  const largest = new Map<string, Water>()
-  for (const water of byId.values()) {
-    const other = largest.get(water.name)
-    if (!other || water.cells > other.cells) largest.set(water.name, water)
-  }
-  for (const { name, id } of largest.values())
+  for (const { name, id } of byId.values()) {
     if (!basins.has(name.toLowerCase())) add(name, id)
+    // Without what tells them apart: all that share it
+    const [shared, apart] = name.split(APART)
+    if (apart) add(shared, id)
+  }
   for (const [name, others] of Object.entries(ALSO_CALLED)) {
     const ids = others.flatMap((other) => names.get(other.toLowerCase()) ?? [])
     if (ids.length && !names.has(name)) names.set(name, ids)
@@ -274,6 +278,17 @@ export const meansThePick = (question: string) =>
     question
   )
 
+/** Which of the waters a name can mean: the one picked, if several share it */
+export const meantBy = (
+  name: string,
+  ids: string[],
+  { byId }: OceanWaters,
+  picked?: string
+) => {
+  const own = picked && byId.get(picked)?.name.toLowerCase()
+  return own?.startsWith(name.toLowerCase() + APART) ? [picked!] : ids
+}
+
 const LETTER = /[\p{L}\d]/u
 
 /**
@@ -281,7 +296,12 @@ const LETTER = /[\p{L}\d]/u
  * longest names, and none inside another ("Port Madison Bay", not "Port
  * Madison" too).
  */
-export function watersNamedIn(question: string, waters: OceanWaters): string[] {
+export function watersNamedIn(
+  question: string,
+  waters: OceanWaters,
+  /** The id of the one picked on the map */
+  picked?: string
+): string[] {
   let rest = question.toLowerCase()
   const found: string[] = []
   for (const [name, ids] of namesOf(waters)) {
@@ -291,7 +311,7 @@ export function watersNamedIn(question: string, waters: OceanWaters): string[] {
       !LETTER.test(rest[at - 1] ?? " ") &&
       !LETTER.test(rest[at + name.length] ?? " ")
     if (!isWord) continue
-    found.push(...ids)
+    found.push(...meantBy(name, ids, waters, picked))
     rest = rest.replaceAll(name, " ".repeat(name.length))
   }
   return found

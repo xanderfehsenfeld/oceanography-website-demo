@@ -1354,7 +1354,18 @@ _TOOLS = [
            "threshold_mg_l": {"type": "INTEGER", "description": "2, 3 or 5"},
            "year": _YEAR}, ["region"]),
 ]
-DECLARATIONS = [declaration for _, declaration in _TOOLS]
+# Not looked up but asked back: the conversation ends its turn with it
+ASK_READER = "ask_reader"
+DECLARATIONS = [*(declaration for _, declaration in _TOOLS), {
+    "name": ASK_READER,
+    "description": "Ask the reader which of a few things they mean, instead of answering. Only "
+                   "when the question, the conversation and what they picked do not tell, such "
+                   "as for a name that several waters share. They pick one of the choices.",
+    "parameters": {"type": "OBJECT", "required": ["question", "choices"], "properties": {
+        "question": {"type": "STRING", "description": "One short question"},
+        "choices": {"type": "ARRAY", "items": {"type": "STRING"}, "description":
+                    "2 to 6 of them. For waters exactly their names, as the tools give them"}}},
+}]
 _FUNCTIONS = {declaration["name"]: function for function, declaration in _TOOLS}
 
 

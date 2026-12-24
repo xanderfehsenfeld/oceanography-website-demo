@@ -46,6 +46,7 @@ import {
 } from "../../lib/places/regions"
 import { closedRings, loadOutlines, scan } from "./osm-waters"
 import { patches, traceOutlines, type Point } from "./outlines"
+import { withOwnNames } from "./own-names"
 import type { LngLat } from "./water"
 
 const NAMED = "public/data/water-regions.bin"
@@ -275,14 +276,20 @@ async function main() {
   }
   const counts = listed()
   const place = new Uint16Array(waters.length + 1)
-  const kept = waters.filter((_, i) => counts[i + 1] > 0)
+  let kept = waters.filter((_, i) => counts[i + 1] > 0)
   kept.forEach((water, i) => (place[waters.indexOf(water) + 1] = i + 1))
   for (let at = 0; at < size; at++) cells[at] = place[cells[at]]
 
-  const bytes = encodeRegions(
-    { col0, row0, cols, rows, attribution: named.attribution, regions: kept },
-    cells
-  )
+  const header = {
+    col0,
+    row0,
+    cols,
+    rows,
+    attribution: named.attribution,
+  }
+  const encoded = () => encodeRegions({ ...header, regions: kept }, cells)
+  kept = withOwnNames(decodeRegions(encoded().buffer as ArrayBuffer))
+  const bytes = encoded()
   await fs.writeFile(OUT, bytes)
   await fs.writeFile(BACKEND_OUT, bytes)
 

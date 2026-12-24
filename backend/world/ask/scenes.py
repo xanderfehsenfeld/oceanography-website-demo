@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from . import fields, plumes, samples, tools
 from .regions import regions
-from .waters import UnknownWater, find_water, numbers_of
+from .waters import UnknownWater, find_water, numbers_of, which
 
 FIELDS = ["temp", "salt", "oxygen", "phytoplankton", "NO3", "PH", "ARAG"]
 LEVELS = ["surface", "10", "30", "100", "bottom"]
@@ -204,7 +204,8 @@ def scene_of(text) -> dict | None:
 class Marks:
     """Turns marks into scenes in a text that comes in pieces"""
 
-    def __init__(self):
+    def __init__(self, meant=None):
+        self.meant = meant or {}
         self.held = ""
         self.scenes: list[dict] = []
 
@@ -221,7 +222,7 @@ class Marks:
             ready, self.held = ready + self.held[:start], self.held[start:]
             if (mark := MARK.match(self.held)) and not IS_LINK.match(mark[2]):
                 phrase, asked = mark.groups()
-                scene = scene_of(asked)
+                scene = scene_of(";".join(which(part, self.meant) for part in asked.split(";")))
                 if scene:
                     scene = {"id": len(self.scenes) + 1, **scene}
                     self.scenes.append(scene)

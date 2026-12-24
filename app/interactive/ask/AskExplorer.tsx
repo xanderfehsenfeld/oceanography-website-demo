@@ -19,7 +19,13 @@ import { useWideWindow } from "@/components/map/deck/land/map-frame"
 import { MapPanel } from "@/components/map/map-panel"
 import ExplorerLayout from "@/app/interactive/ocean/_shared/ExplorerLayout"
 
-import { AskAnswers, AskDock, AskProvider, useHasConversation } from "./AskChat"
+import {
+  AskAnswers,
+  AskDock,
+  AskProvider,
+  useChoices,
+  useHasConversation,
+} from "./AskChat"
 import { placeFinder, sceneOfPlace, type Place } from "./places"
 import { SceneContext } from "./SceneContext"
 import { meansThePick, watersNamedIn, type Scene } from "./scenes"
@@ -42,8 +48,8 @@ const NO_PLUMES: Plume[] = []
 
 interface Pick {
   water: Water
-  lng: number
-  lat: number
+  /** Where it was clicked. Not known for one picked by its name */
+  at?: { lng: number; lat: number }
 }
 
 /** Ask anything about the data; a water picked on the map is "here" */
@@ -56,20 +62,26 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
   const [scene, setScene] = useState<Scene | null>(null)
   const [pointed, setPointed] = useState<Place | null>(null)
   const rivers = plumes.data?.rivers
+  const pickedId = pick?.water.id
   const find = useMemo(
-    () => (waters.data ? placeFinder(waters.data, rivers ?? []) : null),
-    [waters.data, rivers]
+    () =>
+      waters.data ? placeFinder(waters.data, rivers ?? [], pickedId) : null,
+    [waters.data, rivers, pickedId]
   )
 
   const namedIn = (question: string) =>
-    waters.data ? watersNamedIn(question, waters.data) : []
+    waters.data ? watersNamedIn(question, waters.data, pickedId) : []
 
   // Not told when the question is about another water, or the answer may be
-  // about the one picked. Names repeat, so it is told where that is too
+  // about the one picked
   const contextFor = (question: string) => {
     const named = namedIn(question)
     return pick && (!named.length || named.includes(pick.water.id))
-      ? `The reader picked ${pick.water.name} on the map, at latitude ${pick.lat.toFixed(3)}, longitude ${pick.lng.toFixed(3)}.`
+      ? `The reader picked ${pick.water.name} on the map${
+          pick.at
+            ? `, at latitude ${pick.at.lat.toFixed(3)}, longitude ${pick.at.lng.toFixed(3)}`
+            : ""
+        }.`
       : ""
   }
 
@@ -83,6 +95,8 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
     const water = waters.data?.byId.get(ids[0])
     if (pick && named.length && !named.includes(pick.water.id)) setPick(null)
     if (!water) return
+    // The answer to which one is meant: from now on it is that one
+    if (question.trim() === water.name) setPick({ water })
     setScene({
       key: `question-${question}`,
       id: 0,
@@ -115,7 +129,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
           scene={scene}
           onScene={setScene}
           water={pick?.water ?? null}
-          onPick={(water, at) => setPick({ water, ...at })}
+          onPick={(water, at) => setPick({ water, at })}
           onClear={() => setPick(null)}
         >
           {children}
@@ -149,6 +163,7 @@ function AskMap({
 }) {
   const [showPlumes, setShowPlumes] = useState(true)
   const hasConversation = useHasConversation()
+  const choices = useChoices()
   const aui = useAui()
   const isWide = useWideWindow()
   const answer = useScene(scene, waters.data ?? null)
@@ -194,7 +209,7 @@ function AskMap({
         {water && isWide && (
           <Button
             variant="outline"
-            className="h-auto max-w-64 text-base"
+            className="h-auto max-w-80 text-base"
             aria-label={`${water.name}: let go`}
             onClick={onClear}
           >
@@ -266,6 +281,9 @@ function AskMap({
                 if (!isWide && picked.id === water?.id && !text.trim())
                   return onClear()
                 onPick(picked, at)
+                // Pointing at one of them answers which one is meant
+                if (!text.trim() && choices?.includes(picked.name))
+                  return aui.thread().append(picked.name)
                 // Into the question that is being written, if there is one
                 if (
                   text.trim() &&

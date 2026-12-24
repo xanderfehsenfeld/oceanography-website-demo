@@ -29,6 +29,7 @@ import {
   type AskTool,
 } from "./askApi"
 import QuestionInput from "./QuestionInput"
+import { useShownScene } from "./SceneContext"
 import type { Scene } from "./scenes"
 
 const EXAMPLES = [
@@ -92,7 +93,7 @@ export function AskProvider({
       const question = conversation.at(-1)?.text ?? ""
       onQuestion?.(question)
       let lead: string | null = null
-      for await (const { text, tools, scenes } of streamAnswer(
+      for await (const { text, tools, scenes, choices } of streamAnswer(
         conversation,
         contextFor(question),
         abortSignal
@@ -103,7 +104,7 @@ export function AskProvider({
         }
         yield {
           content: [{ type: "text", text }],
-          metadata: { custom: { tools, scenes } },
+          metadata: { custom: { tools, scenes, choices } },
         }
       }
     },
@@ -274,6 +275,15 @@ function UserMessage() {
   )
 }
 
+/** What the last answer asks the reader to pick from, if it is a question */
+export const useChoices = () =>
+  useAuiState(({ thread }) =>
+    thread.isRunning
+      ? undefined
+      : (thread.messages.at(-1)?.metadata.custom.choices as
+          string[] | undefined)
+  )
+
 const NO_SCENES: Scene[] = []
 
 function AssistantMessage() {
@@ -291,6 +301,10 @@ function AssistantMessage() {
   const isRunning = useAuiState(
     ({ message }) => message.status?.type === "running"
   )
+  const isLast = useAuiState(({ message }) => message.isLast)
+  const choices = useChoices()
+  // A choice that is a water is outlined on the map while it is pointed at
+  const { find, point } = useShownScene()
   const latest = tools?.at(-1)
   return (
     <MessagePrimitive.Root aria-live="polite" aria-busy={isRunning}>
@@ -299,6 +313,28 @@ function AssistantMessage() {
         <p className="animate-pulse text-muted-foreground motion-reduce:animate-none">
           {latest ? `Looking up: ${describeTool(latest)}…` : "Thinking…"}
         </p>
+      )}
+      {isLast && choices && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {choices.map((choice) => (
+            <ThreadPrimitive.Suggestion
+              key={choice}
+              prompt={choice}
+              send
+              asChild
+            >
+              <Button
+                variant="outline"
+                className="h-auto text-left text-base whitespace-normal"
+                onPointerEnter={() => point(find?.(choice)[0]?.place ?? null)}
+                onPointerLeave={() => point(null)}
+                onClick={() => point(null)}
+              >
+                {choice}
+              </Button>
+            </ThreadPrimitive.Suggestion>
+          ))}
+        </div>
       )}
       <MessagePrimitive.Error>
         <ErrorPrimitive.Root className="mt-2 flex items-center gap-3 text-destructive">
