@@ -16,7 +16,12 @@ description: See a map or page of this site in a real browser. Use after changin
 
 2. Open the page. Routes are the `page.tsx` files under `app/interactive/`.
    `playwright-cli` is not installed globally; use the project's Playwright.
-   `.playwright/cli.config.json` selects headless Chrome at 1440 x 900.
+   `.playwright/cli.config.json` selects Playwright's own headless Chromium
+   at 1440 x 900, on the GPU: without it the maps fall back to software
+   rendering, which is slow enough to make screenshots time out. If one does,
+   check the renderer with `eval` on
+   `WEBGL_debug_renderer_info`; "SwiftShader" means no GPU. If Chromium is
+   missing, run `npx playwright install chromium`.
 
    ```bash
    npx --no-install playwright cli -s=map open http://localhost:3000/interactive/ocean/surface
@@ -39,5 +44,11 @@ description: See a map or page of this site in a real browser. Use after changin
 5. Close it: `npx --no-install playwright cli -s=map close`
 
 For build or runtime errors, also ask the `next-devtools` MCP server, which
-reads them from the running dev server. For other browser commands, see the
+reads them from the running dev server. For what is slow (a freeze, a long
+task, frames dropped while playing), record a performance trace with the
+`chrome-devtools` MCP server (`scripts/mcp/chrome-devtools.sh`): it has its
+own headless Chromium on the GPU, or a browser already open with
+`--remote-debugging-port` if `CHROME_DEVTOOLS_URL` names it. For a library's
+current documentation (deck.gl, luma.gl, Next.js, Django), ask the
+`context7` MCP server rather than going from memory. For other browser commands, see the
 `playwright-cli` skill.
