@@ -16,7 +16,12 @@ description: See a map or page of this site in a real browser. Use after changin
 
 2. Open the page. Routes are the `page.tsx` files under `app/interactive/`.
    `playwright-cli` is not installed globally; use the project's Playwright.
-   `.playwright/cli.config.json` selects headless Chrome at 1440 x 900.
+   `.playwright/cli.config.json` selects Playwright's own headless Chromium
+   at 1440 x 900, on the GPU: without it the maps fall back to software
+   rendering, which is slow enough to make screenshots time out. If one does,
+   check the renderer with `eval` on
+   `WEBGL_debug_renderer_info`; "SwiftShader" means no GPU. If Chromium is
+   missing, run `npx playwright install chromium`.
 
    ```bash
    npx --no-install playwright cli -s=map open http://localhost:3000/interactive/ocean/surface
