@@ -1,0 +1,171 @@
+"""What the map shows for a phrase of an answer.
+
+The model marks a phrase with what to show for it:
+
+    [drifting out past West Point](show: drifters; Elliott Bay; 2026-12-23T12:00 to 2026-12-23T18:00)
+
+Each mark is checked here and becomes a scene for the page, and the phrase a
+link to it: [drifting out past West Point](#1). A mark that makes no sense is
+dropped and its phrase stays, so the model cannot put anything on the map but
+these."""
+
+import re
+from datetime import UTC, datetime, timedelta
+
+import requests
+from django.utils import timezone
+
+from . import fields, plumes, samples
+from .regions import regions
+from .waters import UnknownWater, find_water, numbers_of
+
+FIELDS = ["temp", "salt", "oxygen", "phytoplankton", "NO3", "PH", "ARAG"]
+LEVELS = ["surface", "10", "30", "100", "bottom"]
+# What else can be shown: the sea level, drifters that are in a water or that
+# come into it, fresh plumes, where samples were taken, or only where it is
+OTHERS = ["tide", "drifters", "arriving", "plumes", "samples", "place"]
+MAX_WATERS = 4
+MAX_POINTS = 400
+DEFAULT_HOURS = 24
+MIN_HOURS = 3
+
+MARK = re.compile(r"\[([^\[\]\n]{1,300})\]\(\s*show:([^()\n]{1,200})\)")
+# The longest a mark can be: text is held back no longer for one
+LONGEST = 540
+
+
+def _moment(text) -> datetime | None:
+    try:
+        moment = datetime.fromisoformat(text.strip())
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        from .tools import PACIFIC
+        moment = moment.replace(tzinfo=PACIFIC)
+    return moment.astimezone(UTC)
+
+
+def _window(text) -> tuple[datetime, datetime]:
+    """The hours to play, within the forecast's three days. From now on when
+    they are not given, or are not in it."""
+    start = datetime.fromisoformat(fields.latest()["start"]).astimezone(UTC)
+    end = start + timedelta(hours=72)
+    first, _, last = text.partition(" to ")
+    begin, until = _moment(first), _moment(last)
+    if begin is None or begin >= end or (until or begin) < start:
+        begin, until = timezone.now().astimezone(UTC), None
+    begin = max(start, min(begin, end - timedelta(hours=MIN_HOURS)))
+    if until is None or until <= begin:
+        until = begin + timedelta(hours=DEFAULT_HOURS)
+    return begin, min(end, max(until, begin + timedelta(hours=MIN_HOURS)))
+
+
+def _plume_edge(numbers) -> dict:
+    """The river whose plume covers most of the waters now, and the salinity
+    at the plume's edge"""
+    _, found = plumes.plumes_now()
+    g = fields.grid()
+    inside = fields.cells_in(numbers)
+
+    def covered(plume):
+        cells = plume["cells"]
+        return float(g["area"][cells[inside[cells]]].sum())
+
+    plume = max(found, key=covered, default=None)
+    if plume is None or not covered(plume):
+        return {}
+    return {"river": plume["river"],
+            "edge": round(plume["surroundings"] - plumes.FRESHER, 2)}
+
+
+def scene_of(text) -> dict | None:
+    """The scene a mark asks for: "layer; water + water; from to until". None
+    if there is no such thing"""
+    layer, waters, when, *_ = [*(part.strip() for part in text.split(";")), "", "", ""]
+    layer, _, level = layer.partition("@")
+    layer = next((known for known in FIELDS + OTHERS if known.lower() == layer.lower()), None)
+    # "30", "30 m" or "30m"
+    level = re.sub(r"(?<=\d)\s*m$", "", level.strip().lower()) or "surface"
+    if layer is None or level not in LEVELS:
+        return None
+    names, numbers = [], frozenset()
+    try:
+        for water in waters.split("+")[:MAX_WATERS]:
+            name, found = numbers_of(water)
+            names.append(name)
+            numbers |= found
+    except UnknownWater:
+        return None
+    is_whole = "Everywhere" in names
+    scene = {"layer": layer, "water": " and ".join(names),
+             # None in particular is the whole map
+             "waters": [] if is_whole else [regions()[i - 1]["id"] for i in sorted(numbers)]}
+    if layer in FIELDS:
+        scene["level"] = level
+    if layer == "samples":
+        checks = [find_water(name)[1] for name in names]
+        points = [[cast.lat, cast.lon] for cast in samples.casts_in(
+            lambda region: any(is_in(region) for is_in in checks))]
+        if not points:
+            return None
+        return scene | {"points": points[::-(-len(points) // MAX_POINTS)], "casts": len(points)}
+    if layer == "place":
+        return scene
+    try:
+        begin, until = _window(when)
+        scene |= {"from": begin.isoformat(), "to": until.isoformat()}
+        if layer == "plumes":
+            scene |= _plume_edge(numbers)
+    except requests.RequestException:
+        return None
+    return scene
+
+
+class Marks:
+    """Turns marks into scenes in a text that comes in pieces"""
+
+    def __init__(self):
+        self.held = ""
+        self.scenes: list[dict] = []
+
+    def feed(self, piece) -> tuple[str, list[dict]]:
+        """The text that is ready, and the scenes it links to"""
+        self.held += piece
+        ready, new = "", []
+        while True:
+            start = self.held.find("[")
+            if start < 0:
+                ready, self.held = ready + self.held, ""
+                break
+            ready, self.held = ready + self.held[:start], self.held[start:]
+            if mark := MARK.match(self.held):
+                phrase, asked = mark.groups()
+                scene = scene_of(asked)
+                if scene:
+                    scene = {"id": len(self.scenes) + 1, **scene}
+                    self.scenes.append(scene)
+                    new.append(scene)
+                    phrase = f"[{phrase}](#{scene['id']})"
+                ready, self.held = ready + phrase, self.held[mark.end():]
+            elif self._may_become_a_mark():
+                break
+            else:
+                # A bracket like any other. A broken mark leaves its phrase
+                broken = re.match(r"\[([^\[\]\n]*)\]\(\s*show:[^)\n]*\)?", self.held)
+                ready += broken[1] if broken else "["
+                self.held = self.held[broken.end() if broken else 1:]
+        return ready, new
+
+    def _may_become_a_mark(self):
+        return len(self.held) < LONGEST and re.fullmatch(
+            r"\[[^\[\]\n]*(\](\([^()\n]*)?)?", self.held) is not None
+
+    def finish(self) -> str:
+        """What was held back, when nothing more comes"""
+        broken = re.match(r"\[([^\[\]\n]*)", self.held)
+        rest, self.held = (broken[1] if broken else self.held), ""
+        return rest
+
+
+def without_marks(text) -> str:
+    return re.sub(r"\[([^\[\]\n]+)\]\(#\d+\)", r"\1", text)

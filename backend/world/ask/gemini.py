@@ -1,21 +1,27 @@
-"""The conversation with Gemini: it picks tools, we run them, it answers.
+"""The conversation with Gemini: it picks tools, we run them, it answers, and
+the answer is passed on as it is written.
 https://aistudio.google.com/api-reference/generate-content"""
 
+import json
 import logging
-import re
 import time
+from collections.abc import Iterator
 
 import requests
 from django.conf import settings
 from django.utils import timezone
 
 from . import tools
+from .scenes import FIELDS, OTHERS, Marks
 
 logger = logging.getLogger(__name__)
 
-URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
-# The website's proxy gives up at about 30 s
-DEADLINE_SECONDS = 25
+URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?alt=sse"
+# By when the answer has to begin. The website's proxy gives up after about
+# 30 s in which nothing comes
+DEADLINE_SECONDS = 27
+# How long it may then take to be written
+WRITING_SECONDS = 30
 # How long to wait for a model while there is another to try
 PATIENCE_SECONDS = 9
 MAX_ROUNDS = 6
@@ -25,27 +31,53 @@ You answer questions about the ocean data on the LiveOcean website: Puget Sound,
 the Salish Sea and the coast from Oregon to Vancouver Island. LiveOcean is a computer model
 run by the University of Washington. It is now {now} Pacific time.
 
+What to say
 - Use the tools for anything about this data or the forecast. Every number about it
   must come from a tool result, or from what the page shows, in this conversation.
   If no tool answers exactly, give the nearest thing one does, and say what it is.
+- For how a water is or what is going on in it, call water_report first, and other
+  tools only for what it lacks. Ask for all the tools you need at once.
+- Then put it together: begin with what is most interesting or unusual, and explain
+  how things hang together, such as a river's plume that makes the surface fresh, the
+  tide and wind that move it, the drifters that show where it goes, and what that
+  means for plankton and oxygen. Leave out what is ordinary. Do not list everything.
+- Keep what was measured (real_samples, bottles from 2013-2023) apart from what is
+  modelled (all the rest), and say which it is. Compare them where that tells something.
 - For background the tools do not cover (rivers, geography, how the ocean works,
   marine life), answer from general knowledge and begin that part with "General
   knowledge, not from our data:". Leave out what you are not sure of.
-- Say which dates and area an answer is for.
-- These are model results, not measurements. Drifters are simulated particles
-  that follow the surface water. A drifter's track length is how far it travels.
+- Say which dates and area an answer is for. Give times in Pacific time.
+- Drifters are simulated particles that follow the surface water. A drifter's track
+  length is how far it travels. There are only drifters in Puget Sound and in Willapa
+  Bay with Grays Harbor.
 - What the page shows is a hint for words such as "here" and "this water", and
   no more. A question that names another place, compares places or is general is
   not about it: use the tools, and never answer that the page does not show it.
 - For anything about safety, spills or rescue, add that this is not an official
   forecast.
-- The data covers the sea from Oregon to northern Vancouver Island, not only Puget
-  Sound. Drifters are only in Puget Sound and in Willapa Bay with Grays Harbor.
 - Which river a plume comes from is an estimate: say "probably".
-- Give times in Pacific time. Be brief: a few sentences, in plain text without
-  Markdown.
 - Politely decline only what has nothing to do with the sea, water, weather or
-  this region."""
+  this region.
+
+How long
+- A simple question gets one to three sentences. A question about a water, a
+  comparison or a why gets two to five short paragraphs, each about one thing.
+- Plain words. **Bold** and "- " lists are allowed where they help; no headings, no tables.
+
+Show it on the map
+- The page has a map beside your answer. Mark the phrases that it can show, like this:
+  [most of it drifts out past West Point](show: drifters; Elliott Bay; {today}T12:00 to {today}T18:00)
+- That is: what to show; the water; and the Pacific time it is about, which must be
+  within the three-day forecast. Leave the time out for from now on.
+- What to show is one of: {layers}. tide is the sea level; drifters are those in the
+  water, arriving those that come into it; plumes is salinity with the plume's edge;
+  samples is where bottles were taken; place is only where it is. The first seven can
+  have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom).
+- The water is a name that the tools know, or two or more with + between them.
+- Mark a phrase of about 3 to 12 words that says what the map will show, in every
+  paragraph that has one, at most 6 in an answer. The first is shown by itself, so it
+  must be about the main point and the water asked about. Do not mention the marks.
+- Mark nothing that the forecast does not have, such as past years."""
 
 
 class AskError(Exception):
@@ -60,42 +92,54 @@ class Busy(AskError):
     """This model cannot answer now; another may"""
 
 
-def _generate(model, contents, seconds_left, may_use_tools):
+def _generate(model, contents, seconds_left, may_use_tools) -> Iterator[dict]:
+    """The model's reply in the pieces it comes in"""
+    now = timezone.now().astimezone(tools.PACIFIC)
     body = {
         "systemInstruction": {"parts": [{"text": INSTRUCTIONS.format(
-            now=f"{timezone.now().astimezone(tools.PACIFIC):%A %Y-%m-%d %H:%M}")}]},
+            now=f"{now:%A %Y-%m-%d %H:%M}", today=f"{now:%Y-%m-%d}",
+            layers=", ".join(FIELDS + OTHERS))}]},
         "contents": contents,
         "tools": [{"functionDeclarations": tools.DECLARATIONS}],
         "toolConfig": {"functionCallingConfig": {
             "mode": "AUTO" if may_use_tools else "NONE"}},
         "generationConfig": {
-            "maxOutputTokens": 4096,
+            "maxOutputTokens": 8192,
             "thinkingConfig": {"thinkingLevel": "LOW"},
         },
     }
     try:
-        response = requests.post(
-            URL.format(model), json=body,
-            headers={"x-goog-api-key": settings.GEMINI_API_KEY},
-            timeout=max(1, seconds_left))
+        with requests.post(
+                URL.format(model), json=body, stream=True,
+                headers={"x-goog-api-key": settings.GEMINI_API_KEY},
+                timeout=max(1, seconds_left)) as response:
+            if response.status_code == 429:
+                raise Busy("The assistant has reached its limit. Try again later.", 429)
+            if response.status_code == 503:
+                raise Busy("The assistant is very busy. Try again in a minute.", 503)
+            if not response.ok:
+                logger.error("Gemini answered %s: %s", response.status_code, response.text[:500])
+                raise AskError("The assistant is not working right now.")
+            until = time.monotonic() + seconds_left + WRITING_SECONDS
+            for line in response.iter_lines(chunk_size=None):
+                if line.startswith(b"data:"):
+                    yield json.loads(line[5:])
+                if time.monotonic() > until:
+                    logger.warning("%s: cut off, still writing", model)
+                    return
     except requests.Timeout:
         raise Busy("That took too long. Try again, or ask something simpler.", 504)
     except requests.RequestException:
         raise AskError("The assistant cannot be reached right now.")
-    if response.status_code == 429:
-        raise Busy("The assistant has reached its limit. Try again later.", 429)
-    if response.status_code == 503:
-        raise Busy("The assistant is very busy. Try again in a minute.", 503)
-    if not response.ok:
-        logger.error("Gemini answered %s: %s", response.status_code, response.text[:500])
-        raise AskError("The assistant is not working right now.")
-    return response.json()
 
 
-def answer(messages, context="") -> dict:
+def answer(messages, context="") -> Iterator[dict]:
     """`messages`: [{"role": "user" or "assistant", "text": ...}], the last
-    one the question; `context`: what the page shows beside the chat. Returns
-    the answer and the tools it rests on."""
+    one the question; `context`: what the page shows beside the chat.
+
+    The answer as events: {"tool": what is being looked up}, {"scene": what
+    the map can show}, always before the {"text": piece} that links to it,
+    and {"reset": True} when the text so far does not count after all."""
     deadline = time.monotonic() + DEADLINE_SECONDS
     contents = [{"role": "user" if m["role"] == "user" else "model",
                  "parts": [{"text": m["text"]}]} for m in messages]
@@ -104,53 +148,57 @@ def answer(messages, context="") -> dict:
     *others, last = settings.GEMINI_MODELS
     for model in others:
         try:
-            return _converse(model, contents, deadline, PATIENCE_SECONDS)
+            yield from _converse(model, contents, deadline, PATIENCE_SECONDS)
+            return
         except Busy as busy:
             logger.warning("%s: %s", model, busy)
-    return _converse(last, contents, deadline, DEADLINE_SECONDS)
+            yield {"reset": True}
+    yield from _converse(last, contents, deadline, DEADLINE_SECONDS)
 
 
-def _plain(text):
-    """Without the Markdown it is asked not to use, and sometimes does: the
-    page shows the text as it is"""
-    text = re.sub(r"^[ \t]*[*-][ \t]+", "• ", text, flags=re.MULTILINE)
-    text = re.sub(r"^#+[ \t]+", "", text, flags=re.MULTILINE)
-    return re.sub(r"\*\*(.+?)\*\*", r"\1", text)
-
-
-def _converse(model, contents, deadline, patience) -> dict:
+def _converse(model, contents, deadline, patience) -> Iterator[dict]:
     # Its own copy: a model starts afresh, without another's thought signatures
     contents = list(contents)
-    used = []
     for round_number in range(MAX_ROUNDS):
         seconds_left = deadline - time.monotonic()
         if seconds_left <= 0:
             raise AskError("That took too long. Try a simpler question.", 504)
-        reply = _generate(model, contents, min(seconds_left, patience),
-                          round_number < MAX_ROUNDS - 1)
-        candidate = (reply.get("candidates") or [{}])[0]
-        content = candidate.get("content") or {}
-        parts = content.get("parts") or []
-        calls = [part["functionCall"] for part in parts if "functionCall" in part]
-
+        parts, calls, marks, wrote, reason = [], [], Marks(), False, None
+        for piece in _generate(model, contents, min(seconds_left, patience),
+                               round_number < MAX_ROUNDS - 1):
+            candidate = (piece.get("candidates") or [{}])[0]
+            reason = candidate.get("finishReason") or piece.get("promptFeedback") or reason
+            for part in (candidate.get("content") or {}).get("parts") or []:
+                parts.append(part)
+                if "functionCall" in part:
+                    calls.append(part["functionCall"])
+                elif part.get("text") and not part.get("thought") and not calls:
+                    text, scenes = marks.feed(part["text"])
+                    yield from ({"scene": scene} for scene in scenes)
+                    if text:
+                        wrote = wrote or bool(text.strip())
+                        yield {"text": text}
         if not calls:
-            text = "".join(part.get("text", "") for part in parts
-                           if not part.get("thought")).strip()
-            if not text:
-                logger.warning("Gemini gave no answer: %s %s",
-                               candidate.get("finishReason"), reply.get("promptFeedback"))
+            if rest := marks.finish():
+                wrote = True
+                yield {"text": rest}
+            if not wrote:
+                logger.warning("Gemini gave no answer: %s", reason)
                 raise AskError("The assistant had no answer to that. Try asking differently.")
-            return {"answer": _plain(text), "tools": used}
+            return
 
+        # What it said before it looked something up
+        if wrote:
+            yield {"reset": True}
         # Sent back exactly as it came: it carries the model's thought signatures
-        contents.append(content)
+        contents.append({"role": "model", "parts": parts})
         results = []
         for call in calls:
+            yield {"tool": {"name": call["name"], "arguments": call.get("args") or {}}}
             try:
                 result = tools.run(call["name"], call.get("args"))
             except requests.RequestException:
                 result = {"error": "the data could not be read right now"}
-            used.append({"name": call["name"], "arguments": call.get("args") or {}})
             results.append({"functionResponse": {
                 "name": call["name"], "response": result,
                 **({"id": call["id"]} if "id" in call else {})}})

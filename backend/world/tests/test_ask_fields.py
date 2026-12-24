@@ -6,7 +6,7 @@ import numpy as np
 import responses
 from django.test import SimpleTestCase
 
-from world.ask import fields, ocean, plumes, tools
+from world.ask import digest, fields, ocean, plumes, tools
 from world.ask.ocean import BASE, NO_DATA
 from world.ask.regions import model_cells, regions
 
@@ -146,6 +146,35 @@ class FieldTests(SimpleTestCase):
         first, values = fields.daily("salt", frozenset([number("Elliott Bay")]))
         self.assertEqual(first, date(2013, 1, 1))
         np.testing.assert_allclose(values, [20, 21, 20.5])
+
+    def report(self):
+        with patch("world.ask.tools.timezone.now", return_value=NOW), patch(
+                "world.ask.tools.DriftForecast.objects.filter", return_value=[]):
+            return tools.run("water_report", {"water": "Elliott Bay"})
+
+    def test_report_from_the_digest(self):
+        levels = [0, 1, 2, 1, 0, -1, 0, 1, 0]
+        digest._of.cache_clear()
+        self.addCleanup(digest._of.cache_clear)
+        self.get(f"{BASE}/forecast/d/digest.json", json={"notable": [], "waters": {
+            "Elliott Bay": {"days": {"salt": {"surface": [25, 26, 27]}},
+                            "plumes": {"Test River": {"percent": [11, 5, 0], "salinity": 15}},
+                            "sea_level_m": levels}}})
+        report = self.report()
+        self.assertEqual(
+            report["forecast"]["daily_means_by_level"]["salt"]["surface"], [25, 26, 27])
+        self.assertEqual([t["tide"] for t in report["tide"]["coming"]], ["high"])
+        self.assertEqual(report["real_samples_2013_2023"]["measured_by"],
+                         ["WA Department of Ecology"])
+        self.assertIn("no archived forecast", report["drifters_next_24_hours"]["error"])
+
+    def test_report_without_a_digest(self):
+        digest._of.cache_clear()
+        self.salt(1, np.full((SIZE, SIZE), 200))
+        with patch("world.ask.tools.LIVE", [("salt", "surface")]):
+            report = self.report()
+        self.assertEqual(report["forecast"], {"only_now": {"salt at the surface, psu": 20}})
+        self.assertIn("no tides", report["tide"]["error"])
 
 
 class DataTests(SimpleTestCase):

@@ -5,6 +5,7 @@ and never writes a query."""
 import json
 import math
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from functools import cache, lru_cache
 from inspect import signature
@@ -23,10 +24,11 @@ from django.utils import timezone
 
 from world.models import DriftForecast
 
-from . import fields, ocean
+from . import digest, fields, ocean, samples
 from .places import find, km_between
-from .plumes import plumes_now
+from .plumes import COMPASS, plumes_now
 from .regions import DATA, UNNAMED, region_at, regions, water_name
+from .waters import UnknownWater, find_water
 
 AREAS = {
     "puget_sound": "PS_tracks.json",
@@ -35,23 +37,10 @@ AREAS = {
 MAX_FORECASTS = 31
 MAX_ROWS = 100
 PACIFIC = ZoneInfo("America/Los_Angeles")
-PUGET_SOUND = "Puget Sound"
-# Waters made of others, by the names or the starts of the names of their parts
-GROUPS = {
-    "everywhere": ("",),
-    "washington and oregon shelf": ("Washington shelf", "Oregon shelf"),
-    "open ocean": ("Open ocean off ",),
-    "salish sea": ("Strait of Georgia", "Strait of Juan de Fuca", "Haro Strait",
-                   "Rosario Strait", "San Juan Channel"),
-}
-# The large areas' ids, as waters; the Columbia's is a box in the open sea
-AS_WATER = {
-    "all": "everywhere", "offshore": "open ocean", "shelf": "washington and oregon shelf",
-    "juandefuca": "strait of juan de fuca", "georgia": "strait of georgia",
-    "pugetsound": "puget sound", "hoodcanal": "hood canal",
-}
 # A water with fewer drifters says more about them than about the water
 MIN_DRIFTERS = 5
+# The wind of a mooring further off says little about a water
+MAX_WIND_KM = 60
 
 UNITS = {
     "temp": "°C",
@@ -116,24 +105,10 @@ def _speed(km_per_hour):
 def _water(name):
     """The name as the map has it, and whether a region (or None) is in that
     water: a named one, one of Puget Sound's basins, or a group of them"""
-    named = {r["name"].lower(): r["name"] for r in regions()}
-    basins = {r["basin"].lower(): r["basin"] for r in regions() if "basin" in r}
-    asked = str(name).strip().lower()
-    asked = AS_WATER.get(asked, asked)
-    # "All of the Salish Sea" is Puget Sound too
-    if asked in GROUPS:
-        with_sound = asked == "salish sea"
-        return asked.title(), lambda region: bool(region) and (
-            region["name"].startswith(GROUPS[asked]) or (with_sound and "basin" in region))
-    if asked in basins:
-        return basins[asked], lambda region: (
-            bool(region) and region.get("basin") == basins[asked])
-    if asked in named:
-        return named[asked], lambda region: bool(region) and region["name"] == named[asked]
-    if asked == PUGET_SOUND.lower():
-        return PUGET_SOUND, lambda region: bool(region) and "basin" in region
-    close = sorted(n for low, n in {**named, **basins}.items() if asked and asked in low)[:10]
-    raise ToolError(f"no water is called that; similar: {', '.join(close) or 'none'}")
+    try:
+        return find_water(name)
+    except UnknownWater as error:
+        raise ToolError(str(error))
 
 
 def _cells(water):
@@ -672,17 +647,13 @@ def model_accuracy(variable, depth="surface"):
         "note": "The model's hindcast against bottles lowered from ships."}
 
 
-def tide_forecast(station="seattle"):
-    # Not cached: there is a new one every day
-    latest = ocean.fetch_json("forecast/latest.json")
-    manifest = ocean.read_json("forecast/" + latest["manifest"])
-    stations = {tide["id"]: tide for tide in manifest.get("tides", [])}
-    tide = stations[_one_of(station, "station", stations)]
-    start = datetime.fromisoformat(manifest["start"])
-    levels = tide["values"]
+def _turns(start, levels):
+    """High and low waters of an hourly sea level: those passed, those to come"""
     passed, coming = [], []
     for hour in range(1, len(levels) - 1):
         before, level, after = levels[hour - 1:hour + 2]
+        if None in (before, level, after):
+            continue
         kind = ("high" if before < level >= after else
                 "low" if before > level <= after else None)
         if kind:
@@ -690,9 +661,191 @@ def tide_forecast(station="seattle"):
             turns = passed if when < timezone.now() else coming
             turns.append({"tide": kind, "at": _pacific(when),
                           "metres": round(level, 2), "feet": round(level * 3.28084, 1)})
-    return {"station": tide["label"], "already_passed": passed, "coming": coming,
+    return passed, coming
+
+
+# The model's two tide stations, and the names they are asked for by
+STATIONS = {"seattle": "seattle", "toke point": "tokepoint", "tokepoint": "tokepoint"}
+
+
+def tide_forecast(water="seattle"):
+    manifest = fields.latest()
+    start = datetime.fromisoformat(manifest["start"])
+    stations = {tide["id"]: tide for tide in manifest.get("tides", [])}
+    asked = str(water).strip().lower()
+    result = {}
+    if asked in STATIONS:
+        station = stations.get(STATIONS[asked])
+        if station is None:
+            raise ToolError("this forecast has no tide there")
+        name, levels = station["label"], station["values"]
+    else:
+        name, _, inside = _cells(water)
+        found = digest.of_water(manifest, name)
+        levels = found and found.get("sea_level_m")
+        if not levels:
+            if not stations:
+                raise ToolError("this forecast has no tides")
+            g = fields.grid()
+            lat, lon = float(g["lat"][inside].mean()), float(g["lon"][inside].mean())
+            km, station = min(((km_between(lat, lon, t["lat"], t["lon"]), t)
+                               for t in stations.values()), key=lambda pair: pair[0])
+            name, levels = station["label"], station["values"]
+            result["instead_of"] = (f"{water}: the nearest station, {round(km)} km away. "
+                                    "High and low water are at other times there")
+    passed, coming = _turns(start, levels)
+    return {"water": name, **result, "already_passed": passed, "coming": coming,
             "note": "The model's hourly sea level, so times are to the nearest hour. Heights "
                     "are from about mean sea level, not the chart datum of tide tables."}
+
+
+# ----------------------------------------------------------- measured samples
+
+def _sampled(water, first_year, last_year, calendar_month):
+    name, is_in = _water(water)
+    first = int(_number(first_year, "first_year", 2013, 2023)) if first_year else None
+    last = int(_number(last_year, "last_year", 2013, 2023)) if last_year else None
+    month = int(_number(calendar_month, "calendar_month", 1, 12)) if calendar_month else None
+    return name, samples.casts_in(is_in, first, last, month)
+
+
+def real_samples(water, variable=None, first_year=None, last_year=None, calendar_month=None):
+    if variable:
+        _one_of(variable, "variable", samples.VARIABLES)
+    name, chosen = _sampled(water, first_year, last_year, calendar_month)
+    if not chosen:
+        _, ever = _sampled(water, None, None, None)
+        raise ToolError(f"nobody took samples in {name} " + (
+            f"then; there are {len(ever)} casts in other years or months" if ever else
+            "in this record: ask about the larger water around it"))
+    result = {"water": name, **samples.summary(chosen),
+              "by_depth": {v: {"units": samples.UNITS[v], **found}
+                           for v in ([variable] if variable else samples.VARIABLES)
+                           if (found := samples.by_depth(chosen, v))},
+              "note": "Measured in bottles lowered from ships and boats, not modelled. "
+                      "model_minus_measured is how far the hindcast is from the same bottles."}
+    if variable:
+        result["newest_cast"] = samples.newest(chosen, variable)
+        years: dict[str, list] = {}
+        for cast in chosen:
+            depths, measured, _ = cast.profiles.get(variable, ((), (), ()))
+            top = [v for z, v in zip(depths, measured) if z < 5]
+            if top:
+                years.setdefault(cast.day[:4], []).append(sum(top) / len(top))
+        result["surface_mean_by_year"] = {
+            year: round(sum(v) / len(v), 2) for year, v in years.items()}
+    return result
+
+
+# -------------------------------------------------------- all about one water
+
+def _wind(manifest, inside):
+    """The wind forecast at the mooring nearest to a water, now and later"""
+    try:
+        found = ocean.read_json(f"forecast/{manifest['date']}/moorings.json")
+    except requests.RequestException:
+        return None
+    g = fields.grid()
+    lat, lon = float(g["lat"][inside].mean()), float(g["lon"][inside].mean())
+    near = [(km_between(lat, lon, m["lat"], m["lon"]), m)
+            for m in found["moorings"].values() if m.get("wind")]
+    if not near:
+        return None
+    km, mooring = min(near, key=lambda pair: pair[0])
+    if km > MAX_WIND_KM:
+        return None
+    start, wind = datetime.fromisoformat(found["start"]), mooring["wind"]
+    now = max(0, int((timezone.now() - start).total_seconds() // 3600))
+    rows = {}
+    for hour in range(now, len(wind["u"]), 6):
+        u, v = wind["u"][hour], wind["v"][hour]
+        if u is not None and v is not None:
+            degrees = math.degrees(math.atan2(-u, -v)) % 360
+            rows[_pacific(start + timedelta(hours=hour))] = (
+                f"{round(math.hypot(u, v) * 1.944)} knots from the {COMPASS[round(degrees / 45) % 8]}")
+    return rows and {"where": f"{mooring['label']}, {round(km)} km away",
+                     "from": "the National Weather Service", "wind": rows}
+
+
+LIVE = [("temp", "surface"), ("salt", "surface"), ("phytoplankton", "surface"),
+        ("oxygen", "bottom")]
+
+
+def _live_report(manifest, inside):
+    """The most telling values as they are now, for a forecast without a
+    digest: one map of each, as each takes a second or so to fetch"""
+    def now(choice):
+        variable, level = choice
+        step = fields.step_now(fields.forecast_steps(manifest, variable, level))
+        return fields.mean(fields.forecast_field(manifest, variable, level, step), inside)
+
+    with ThreadPoolExecutor(len(LIVE)) as pool:
+        means = list(pool.map(now, LIVE))
+    return {"only_now": {f"{variable} at the {level}, {FORECAST_UNITS[variable]}": round(value, 2)
+                         for (variable, level), value in zip(LIVE, means) if value is not None}}
+
+
+def _forecast_report(manifest, name, inside):
+    found = digest.of_water(manifest, name)
+    if not found:
+        return _live_report(manifest, inside)
+    first = datetime.fromisoformat(manifest["start"])
+    return {
+        "days": [f"24 hours from {_pacific(first + timedelta(days=d))}" for d in range(3)],
+        "daily_means_by_level": {
+            v: {"units": FORECAST_UNITS[v], **levels} for v, levels in found["days"].items()
+            if v in FORECAST_UNITS},
+        "first_day_surface_extremes_as_value_lat_lon": found.get("today", {}),
+        "percent_of_the_sea_floor_hypoxic_each_day": found.get("hypoxic_percent"),
+        "percent_of_the_surface_corrosive_to_shells_each_day": found.get("corrosive_percent"),
+        "surface_against_the_same_season_2013_2024": found.get("usual") or "cannot be compared",
+        "river_plumes_percent_of_it_covered_each_day": found.get("plumes") or "none",
+    }
+
+
+def _drifter_area(inside):
+    """The drifter forecast that covers a water"""
+    g = fields.grid()
+    lat, lon = float(g["lat"][inside].mean()), float(g["lon"][inside].mean())
+    return "willapa_grays_harbor" if lat < 47.2 and lon < -123.5 else "puget_sound"
+
+
+def water_report(water):
+    name, _, inside = _cells(water)
+    manifest = fields.latest()
+    month = timezone.now().astimezone(PACIFIC).month
+    _, taken = _sampled(name, None, None, None)
+    this_season = [c for c in taken if (int(c.day[5:7]) - month + 1) % 12 <= 2]
+    area = _drifter_area(inside)
+    report = {
+        "water": name, "km2": round(float(fields.grid()["area"][inside].sum()), 1),
+        "forecast": _forecast_report(manifest, name, inside),
+        "tide": {k: v for k, v in run("tide_forecast", {"water": name}).items()
+                 if k != "already_passed"},
+        "wind": _wind(manifest, inside) or "none near",
+        "drifters_next_24_hours": run("drift_from_now", {
+            "water": name, "area": area, "hours": 24}),
+        "real_samples_2013_2023": {
+            **samples.summary(taken),
+            "at_this_time_of_year": {
+                v: samples.by_depth(this_season, v) for v in ("temp", "salt", "oxygen", "NO3")}
+            if this_season else "none",
+        } if taken else "none were taken in it",
+        "note": "The forecast and drifters are modelled; the samples were measured. The tide's "
+                "heights are from about mean sea level. Say what connects these, not all of them.",
+    }
+    return report
+
+
+def notable_now():
+    manifest = fields.latest()
+    found = digest.read(manifest)
+    if not found:
+        raise ToolError("not worked out for this forecast: use rank_waters_now")
+    return {"forecast_from": manifest["start"], "notable": found["notable"],
+            "note": "Percentiles are of the daily surface means at this time of year in "
+                    "2013-2024: 50 is usual, 0 or 100 beyond anything in that record. "
+                    "`forecast` has one value for each day."}
 
 
 # ------------------------------------------------------------------- general
@@ -718,7 +871,7 @@ def list_data():
         } if latest else {})}
     return {
         "drifter_forecast_archive": archive,
-        "tide_forecast": "the next three days at Seattle and Toke Point (Willapa Bay)",
+        "tide_forecast": "the next three days in any water",
         "forecast_conditions": "three days from " + fields.latest()["start"] + ", from Oregon to "
                                "northern Vancouver Island, at " + ", ".join(LEVELS) + " (m)",
         "ocean_history": "daily surface averages of any water, 2013-01-01 to 2024-12-31",
@@ -726,7 +879,8 @@ def list_data():
         "low_oxygen_area": "monthly, 2014 to 2024",
         "bloom_start": "every spring, 2013 to 2024",
         "depth_profile": "monthly along three lines, 2014 to 2024",
-        "model_accuracy": "against bottle samples, 2013 to 2023",
+        "real_samples": "measured in bottles, 2013 to 2023: " + ", ".join(samples.VARIABLES),
+        "model_accuracy": "against those samples",
     }
 
 
@@ -766,6 +920,13 @@ def _tool(function, description, properties=None, required=()):
 
 
 _TOOLS = [
+    _tool(water_report,
+          "Everything about one water at once: its forecast at every depth and whether that is "
+          "usual for the season, tide, wind, river plumes, where its water drifts, and the real "
+          "samples taken there. Start here for a question about how a water is, or what is "
+          "going on in it.", {"water": _WATER["water"]}, ["water"]),
+    _tool(notable_now, "What stands out in the forecast over all waters: the most unusual for "
+          "the season, and low oxygen. For questions such as what is interesting now."),
     _tool(list_data, "What data there is and which dates it covers."),
     _tool(find_place, "Coordinates of a named bay, inlet, strait or city.",
           {"name": {"type": "STRING"}}, ["name"]),
@@ -800,8 +961,19 @@ _TOOLS = [
           "Where the surface water reaching a place comes from: the drifters released "
           "elsewhere that come within a radius of a point, from where and how soon.",
           _CIRCLE, ["lat", "lon", "area"]),
-    _tool(tide_forecast, "High and low tides over the latest forecast.",
-          {"station": {"type": "STRING", "enum": ["seattle", "tokepoint"]}}, ["station"]),
+    _tool(tide_forecast, "High and low tides in a named water over the latest forecast.",
+          {"water": {**_WATER["water"], "description": _WATER["water"]["description"] +
+                     "; or seattle or tokepoint for the tide there"}}, ["water"]),
+    _tool(real_samples,
+          "What was really measured in a water, 2013-2023: how many samples, when, by whom, the "
+          "values at each depth, and how far the model is from them. With a variable also the "
+          "newest cast and the means of each year.",
+          {"water": _WATER["water"],
+           "variable": {"type": "STRING", "enum": samples.VARIABLES, "description":
+                        "leave out for all; DIC is dissolved inorganic carbon"},
+           "first_year": {"type": "INTEGER", "description": "2013 to 2023"},
+           "last_year": {"type": "INTEGER", "description": "2013 to 2023"},
+           "calendar_month": {"type": "INTEGER", "description": "1 to 12"}}, ["water"]),
     _tool(forecast_conditions,
           "Temperature, salinity, oxygen, plankton, nitrate or acidity of a named water in the "
           "latest forecast: now and over the next days, and where it is highest and lowest.",

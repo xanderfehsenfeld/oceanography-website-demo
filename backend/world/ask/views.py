@@ -1,9 +1,11 @@
 import json
+import logging
+from itertools import chain
 
 import requests
 from django.conf import settings
 from django.db.models import F
-from django.http import JsonResponse
+from django.http import JsonResponse, StreamingHttpResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
@@ -12,10 +14,14 @@ from world.models import AskUsage
 
 from .gemini import AskError, answer
 from .plumes import plumes_json
+from .scenes import without_marks
+
+logger = logging.getLogger(__name__)
 
 MAX_MESSAGES = 11
-MAX_CHARACTERS = {"user": 1000, "assistant": 6000}
+MAX_CHARACTERS = {"user": 1000, "assistant": 12000}
 MAX_CONTEXT = 3000
+STREAM = "application/x-ndjson"
 
 
 def _conversation(body):
@@ -43,6 +49,32 @@ def _count_question() -> bool:
     ).update(questions=F("questions") + 1))
 
 
+def _lines(events):
+    """The events, one JSON object a line. The status has been sent by now,
+    so what goes wrong is the last line."""
+    try:
+        for event in events:
+            yield json.dumps(event) + "\n"
+        yield json.dumps({"done": True}) + "\n"
+    except AskError as error:
+        yield json.dumps({"error": str(error)}) + "\n"
+    except Exception:
+        logger.exception("An answer broke off")
+        yield json.dumps({"error": "The assistant is not working right now."}) + "\n"
+
+
+def _whole(events) -> dict:
+    """The answer in one piece, for a page that does not read it as it comes"""
+    text, used = "", []
+    for event in events:
+        if "tool" in event:
+            used.append(event["tool"])
+        if "reset" in event:
+            text = ""
+        text += event.get("text", "")
+    return {"answer": without_marks(text).strip(), "tools": used}
+
+
 # No cookies or accounts are involved, so there is no session to protect
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
@@ -61,9 +93,19 @@ def ask(request):
             {"error": "The assistant has answered all it can today. Try again tomorrow."},
             status=429)
     try:
-        return JsonResponse(answer(*conversation))
+        events = answer(*conversation)
+        if STREAM not in request.headers.get("Accept", ""):
+            return JsonResponse(_whole(events))
+        # What goes wrong before there is anything to send has its own status
+        first = next(events)
     except AskError as error:
         return JsonResponse({"error": str(error)}, status=error.status)
+    response = StreamingHttpResponse(_lines(chain([first], events)), content_type=STREAM)
+    # Neither our own middleware nor a proxy is to collect or compress it
+    response["Content-Encoding"] = "identity"
+    response["Cache-Control"] = "no-store, no-transform"
+    response["X-Accel-Buffering"] = "no"
+    return response
 
 
 @require_http_methods(["GET"])
