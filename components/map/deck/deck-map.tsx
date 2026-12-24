@@ -290,6 +290,11 @@ export interface DeckMapProps {
    */
   zoomable?: boolean
   /**
+   * With `zoomable`: the part of `fixedBounds` the map opens on. Zooming out
+   * shows the rest.
+   */
+  openingBounds?: MapBounds | null
+  /**
    * Draw the latitude/longitude scales over the map in fullscreen. Turn off
    * for maps with their own overlays along the edges (e.g. a colour bar).
    */
@@ -433,6 +438,7 @@ function DeckMap({
   floorField: heldFloorField,
   placeLabels = true,
   fixedBounds,
+  openingBounds,
   zoomable = false,
   compactAttribution = false,
   coastline,
@@ -546,17 +552,31 @@ function DeckMap({
     const view = viewOfBounds(fixedBounds, size, bottomHeight)
     return zoomable ? keepWestOf(view, size.width, TILES_EAST) : view
   }, [fixedBounds, zoomable, size, bottomHeight])
-  const [zoomedIn, setZoomedIn] = useState(false)
+  // Where it opens, until the reader moves it
+  const opening = useMemo(
+    () =>
+      home && zoomable && openingBounds
+        ? holdView(viewOfBounds(openingBounds, size, bottomHeight), home, size)
+        : home,
+    [home, zoomable, openingBounds, size, bottomHeight]
+  )
+  // The reader's own view, the whole one, or still the one it opened on
+  const [look, setLook] = useState<"opening" | "whole" | "own">("opening")
+  const lookOf = (view: { zoom: number }) =>
+    home && view.zoom > home.zoom + AT_HOME ? "own" : "whole"
+  const pointerType = useRef("")
   const viewState = useMemo<MapViewState>(() => {
     if (!home) return camera
     if (!zoomable) return { ...camera, ...home }
     return {
       ...camera,
       ...home,
-      ...(zoomedIn && holdView(camera, home, size)),
+      ...(look === "opening" && opening),
+      ...(look === "own" && holdView(camera, home, size)),
       ...heldZooms(home),
     }
-  }, [camera, home, zoomable, zoomedIn, size])
+  }, [camera, home, opening, zoomable, look, size])
+  const zoomedIn = !!home && lookOf(viewState) === "own"
 
   const zoomBy = (step: number) => {
     if (!home) return
@@ -565,7 +585,7 @@ function DeckMap({
       home,
       size
     )
-    setZoomedIn(view.zoom > home.zoom + AT_HOME)
+    setLook(lookOf(view))
     setViewState({
       ...viewState,
       ...view,
@@ -919,7 +939,7 @@ function DeckMap({
       className={
         fillsWindow
           ? "relative h-full w-full"
-          : `md:h-inherit relative flex-1 md:pl-5 ${heightClassName}`
+          : `md:h-inherit relative flex-1 ${showScale ? "md:pl-5" : ""} ${heightClassName}`
       }
     >
       {/* Scales sit outside the map normally and are drawn inside it, between
@@ -939,8 +959,13 @@ function DeckMap({
           pointer.current = null
           onPointerLeave?.()
         }}
+        onPointerDownCapture={(e) => {
+          pointerType.current = e.pointerType
+        }}
         // Zoomed in, a finger moves the map; until then it scrolls the page
-        style={zoomedIn ? { touchAction: "none" } : undefined}
+        style={
+          zoomedIn && look === "own" ? { touchAction: "none" } : undefined
+        }
         className={`not-prose relative z-10 h-full w-full overflow-hidden ${fillsWindow ? "" : heightClassName} ${
           isDark
             ? "bg-gradient-to-b from-[#0b0f17] to-[#1b1f27]"
@@ -951,11 +976,21 @@ function DeckMap({
           ref={deckRef}
           views={MAP_VIEW}
           viewState={viewState}
-          onViewStateChange={({ viewState: next }) => {
+          onViewStateChange={({ viewState: next, interactionState }) => {
             if (home) {
+              // deck.gl also calls this by itself when the map's size
+              // changes: that is not the reader moving it
+              if (!Object.values(interactionState).some(Boolean)) return
               const view = next as MapViewState
               const held = holdView(view, home, size)
-              setZoomedIn(held.zoom > home.zoom + AT_HOME)
+              // One finger on a map not yet zoomed scrolls the page, not it
+              if (
+                look === "opening" &&
+                pointerType.current === "touch" &&
+                Math.abs(held.zoom - viewState.zoom) < AT_HOME
+              )
+                return
+              setLook(lookOf(held))
               setViewState({ ...view, ...held, pitch: 0, bearing: 0 })
               return
             }
