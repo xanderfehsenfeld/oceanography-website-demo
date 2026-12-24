@@ -198,9 +198,13 @@ const TERRAIN_MATERIAL = {
 }
 
 /** A field as it is passed between components: its arrays held (held.ts) */
-export type HeldFieldSpec = Omit<FieldSpec, "values" | "valuesNext"> & {
+export type HeldFieldSpec = Omit<
+  FieldSpec,
+  "values" | "valuesNext" | "within"
+> & {
   values: Held<Float32Array> | null
   valuesNext?: Held<Float32Array> | null
+  within?: Held<Float32Array> | null
   /**
    * A field of one depth, m, and not of the floor: a level sheet at that
    * depth, with the bare floor rising through it where it is shallower
@@ -876,6 +880,7 @@ function DeckMap({
   const floorBlend = heldFloorField?.blend
   const floorContour = heldFloorField?.contour
   const floorNoValue = heldFloorField?.noValue
+  const floorWithin = heldFloorField?.within
   const floorDepth = heldFloorField?.depth ?? 0
   const floorField = useMemo(
     (): FieldSpec | null =>
@@ -888,6 +893,7 @@ function DeckMap({
             blend: floorBlend,
             contour: floorContour,
             noValue: floorNoValue,
+            within: floorWithin?.array,
           }
         : null,
     [
@@ -898,6 +904,7 @@ function DeckMap({
       floorBlend,
       floorContour,
       floorNoValue,
+      floorWithin,
     ]
   )
   // On the floor's relief, unless it is a sheet above it

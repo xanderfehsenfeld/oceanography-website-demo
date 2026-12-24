@@ -36,6 +36,7 @@ const EXAMPLES = [
   "What is interesting in the water right now?",
   "Which river plumes are out there now?",
   "Where is the water most acidic?",
+  "Where is the deepest point, and how deep is it?",
   "Which waters have the longest drifter tracks?",
   "What is the fastest water in Admiralty Inlet, and when?",
   "Which rivers feed Budd Inlet?",

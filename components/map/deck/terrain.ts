@@ -513,12 +513,13 @@ if (!bool(picking.isActive)) {
 
   vec4 data;
   bool inside = vFieldUv.x >= 0.0 && vFieldUv.x <= 1.0 && vFieldUv.y >= 0.0 && vFieldUv.y <= 1.0;
-  if (inside && fieldColor(vFieldUv, data)) {
+  float shown = inside ? shownAt(vFieldUv) : 0.0;
+  if (shown > 0.0 && fieldColor(vFieldUv, data)) {
     // Brightness of this slope relative to level ground
     float lit = lighting_getLightColor(vec3(1.0), cameraPosition, position_commonspace.xyz, steep).g;
     float level = lighting_getLightColor(vec3(1.0), cameraPosition, position_commonspace.xyz, vec3(0.0, 0.0, 1.0)).g;
     float shade = mix(1.0, lit / max(level, 1e-3), ${FIELD_RELIEF_SHADE.toFixed(2)});
-    fragColor.rgb = mix(fragColor.rgb, clamp(data.rgb * shade, 0.0, 1.0), data.a);
+    fragColor.rgb = mix(fragColor.rgb, clamp(data.rgb * shade, 0.0, 1.0), data.a * shown);
   }
 }
 `,

@@ -42,6 +42,25 @@ def cells_in(values) -> np.ndarray:
     return np.isin(grid()["water"], list(values))
 
 
+@cache
+def depths() -> np.ndarray:
+    """How deep the model's sea is in each of grid()'s cells, m. Stored in one
+    byte each, so to about 3%"""
+    found = read_json("hypoxia/manifest.json")["depth"]
+    data = np.frombuffer(fetch_bytes(f"hypoxia/{found['file']}"), np.uint8)
+    return decode_table(found["encoding"])[data[grid()["cells"]]]
+
+
+def deepest(inside) -> tuple[float, float, float] | None:
+    """Latitude, longitude and depth of a water's deepest cell"""
+    g, depth = grid(), depths()
+    at = np.flatnonzero(inside & np.isfinite(depth))
+    if not at.size:
+        return None
+    cell = at[np.argmax(depth[at])]
+    return round(float(g["lat"][cell]), 4), round(float(g["lon"][cell]), 4), float(depth[cell])
+
+
 # ------------------------------------------------------------------ forecast
 
 # How long a forecast is the latest without looking again

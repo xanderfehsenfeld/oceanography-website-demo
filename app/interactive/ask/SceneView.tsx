@@ -55,6 +55,7 @@ const SAMPLE: [number, number, number] = [245, 158, 11]
 /** What a scene shows, for its legend: "Salinity, river plume" */
 export function titleOf(scene: Scene): string {
   if (scene.layer === "tide") return "Water height"
+  if (scene.layer === "depth") return "Depth of the sea floor"
   if (scene.layer === "plumes") return "River plume: surface salinity"
   if (scene.layer === "drifters") return "Where the water goes"
   if (scene.layer === "arriving") return "Where the water comes from"
@@ -93,6 +94,8 @@ export function sceneLayers(
         ...stage.heights,
       }),
     ]
+  // Below the surface it is the map's own floor that wears it (WaterMap)
+  if (stage.map && stage.depth !== null) return []
   if (stage.map)
     return [
       fieldLayer({
@@ -170,6 +173,13 @@ export function levelNow({ tide }: Scene, { time }: Stage): string | null {
   return Number.isNaN(level)
     ? null
     : signedFeet(level * FEET) + tideTrend(metres, hour)
+}
+
+/** "about 270 m (870 ft)", as the assistant is told it: no more is known */
+export const roughDepth = (metres: number) => {
+  const rough = (value: number) =>
+    Number(value.toPrecision(2)).toLocaleString("en-US")
+  return `about ${rough(metres)} m (${rough(metres * FEET)} ft)`
 }
 
 /** Rivers' mouths, named: over the land, where they come from */
@@ -261,6 +271,13 @@ export function SceneLegend({
           units={variableById(field.variable).units}
           format={(value) => value.toFixed(variableById(field.variable).digits)}
           marks={scene.edge === undefined ? undefined : [scene.edge]}
+        />
+      )}
+      {scene.layer === "depth" && stage.colours && (
+        <ColorLegend
+          scale={stage.colours}
+          units="m"
+          format={(value) => Math.round(value).toLocaleString("en-US")}
         />
       )}
       {scene.layer === "tide" && (

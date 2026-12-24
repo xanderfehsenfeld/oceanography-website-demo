@@ -4,7 +4,7 @@ value of the forecast can always be shown on the map."""
 import re
 from collections.abc import Iterator
 
-from .scenes import scene_of
+from .scenes import at_level, scene_of
 from .waters import named_in, namesakes
 
 SUBJECTS = [(re.compile(rf"\b(?:{words})\b", re.IGNORECASE), layer) for words, layer in (
@@ -17,6 +17,7 @@ SUBJECTS = [(re.compile(rf"\b(?:{words})\b", re.IGNORECASE), layer) for words, l
     (r"aragonite", "ARAG"),
     (r"tides?|sea level|water level", "tide"),
     (r"drifters?", "drifters"),
+    (r"deepest|bathymetry", "depth"),
 )]
 # Not about the forecast, though it has a number
 NOT_FORECAST = re.compile(
@@ -56,8 +57,8 @@ class Unmarked:
     """Passes on an answer a sentence at a time. `scenes` are those of the
     model's own marks, to which these are added"""
 
-    def __init__(self, scenes, meant, waters):
-        self.scenes, self.meant = scenes, meant
+    def __init__(self, scenes, meant, waters, level="surface"):
+        self.scenes, self.meant, self.level = scenes, meant, level
         self.waters = [w for w in waters if w.lower() not in namesakes()]
         self.held = ""
 
@@ -98,8 +99,10 @@ class Unmarked:
         waters = self.waters if layer == "drifters" else named or self.waters
         if not waters:
             return None, None
-        depth = "bottom" if BOTTOM.search(sentence) and layer not in ("tide", "drifters") else None
+        depth = "bottom" if BOTTOM.search(sentence) and layer not in ("tide", "drifters", "depth") else None
         asked = f"{layer}{'@' + depth if depth else ''}; {' + '.join(waters)}"
+        if not re.search(r"\bsurface\b", sentence, re.IGNORECASE):
+            asked = at_level(asked, self.level)
         scene = scene_of(asked)
         if not scene:
             return None, None

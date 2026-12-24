@@ -3,7 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import useSWR from "swr"
 
-import { makeColorScale, type ColorScale } from "@/lib/ocean/colormap"
+import {
+  makeColorScale,
+  sequential,
+  type ColorScale,
+} from "@/lib/ocean/colormap"
 import {
   bracket,
   decodeFrame,
@@ -37,6 +41,7 @@ import {
   type Circle,
   type Scene,
 } from "./scenes"
+import { fetchSeaFloor } from "./seaFloor"
 import {
   loadSmoothDrifters,
   smoothPaths,
@@ -49,6 +54,8 @@ const HOUR_MS = 3_600_000
 const PLAY_MS = 9000
 /** …but no more hours a second than this, or a tide is a flicker */
 const MAX_HOURS_PER_S = 5
+/** Deeper than any of the inland waters */
+const ABYSS_M = 800
 /** How long the end is held before it starts again */
 const HOLD_MS = 1500
 /** A long gap between animation frames (a hidden tab) must not skip hours */
@@ -84,9 +91,20 @@ export const fieldOf = ({ layer, level = "surface" }: Scene) =>
             "samples",
             "sample",
             "place",
+            "depth",
           ].includes(layer)
         ? null
         : { variable: layer, level }
+
+/**
+ * For what lies below the surface: the depth of the level sheet it is on, m,
+ * or Infinity on the sea floor itself. Null at the surface.
+ */
+export const depthOf = (scene: Scene): number | null => {
+  if (scene.layer === "depth") return Infinity
+  const level = fieldOf(scene)?.level ?? "surface"
+  return level === "surface" ? null : level === "bottom" ? Infinity : +level
+}
 
 /** Which of the two forecasts of drifters covers a place */
 export const drifterSetAt = ({ lat, lng }: Circle): DrifterSetId =>
@@ -179,6 +197,29 @@ export function placeAt({ path, hours }: Drift, hour: number) {
   ]
 }
 
+/** The sea's depth in colours, dark where it is deep, fitted to what is seen */
+function depthScale(
+  { lat, lon, rows, cols }: OceanGrid,
+  depths: Float32Array,
+  bounds: MapBounds | null
+) {
+  let most = 0
+  for (let r = 0; r < rows; r++) {
+    if (bounds && (lat[r] < bounds.south || lat[r] > bounds.north)) continue
+    for (let c = 0; c < cols; c++) {
+      if (bounds && (lon[c] < bounds.west || lon[c] > bounds.east)) continue
+      // Never of land, which is NaN
+      if (depths[r * cols + c] > most) most = depths[r * cols + c]
+    }
+  }
+  return makeColorScale(
+    sequential("tealblues"),
+    [0, most || 1],
+    // The shelf would be all one colour beside the deep ocean
+    most > ABYSS_M ? "log1p" : "linear"
+  )
+}
+
 /** The place in some waters that is nearest to their middle */
 function middleOf(
   ids: readonly string[],
@@ -255,7 +296,20 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   // The height of the sea says something only over all of it: how it is high
   // here while it is low there. So all of it is drawn, whatever the camera is at
   const isTide = scene?.layer === "tide"
+  const isDepth = scene?.layer === "depth"
+  /** Of the sheet or floor that the map is drawn on */
+  const depth = scene && depthOf(scene)
+  const seaFloor = useSWR(
+    depth !== null ? "ask-sea-floor" : null,
+    fetchSeaFloor,
+    ONCE
+  )
   const colours = useMemo((): ColorScale | null => {
+    if (isDepth) {
+      if (!seaFloor.data) return null
+      const { grid, depths } = seaFloor.data
+      return depthScale(grid, depths.array, circle && boundsRound(circle))
+    }
     if (!field || !manifest.data || !series) return null
     const encoding = manifest.data.variables[field.variable].encoding
     // Fitted to the water shown, so that differences within it can be seen
@@ -274,6 +328,8 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   }, [
     variable,
     isTide,
+    isDepth,
+    seaFloor.data,
     scene,
     manifest.data,
     series,
@@ -286,13 +342,17 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   // the eye away
   const [sample] = frames.bytes
   const within = useMemo(() => {
-    if (!variable || isTide) return null
-    if (!scene || !circle || !waters || !grid.data || !manifest.data || !sample)
-      return null
-    const { encoding } = manifest.data.variables[variable]
+    if (!scene || !circle || !waters) return null
+    let field: { grid: OceanGrid; values: Float32Array }
+    if (isDepth && seaFloor.data)
+      field = { grid: seaFloor.data.grid, values: seaFloor.data.depths.array }
+    else if (variable && !isTide && grid.data && manifest.data && sample) {
+      const { encoding } = manifest.data.variables[variable]
+      field = { grid: grid.data, values: decodeFrame(sample, encoding) }
+    } else return null
     return weightsRound(
-      grid.data,
-      decodeFrame(sample, encoding),
+      field.grid,
+      field.values,
       waters,
       scene.waters,
       circle,
@@ -301,6 +361,8 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   }, [
     variable,
     isTide,
+    isDepth,
+    seaFloor.data,
     scene,
     circle,
     waters,
@@ -399,7 +461,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
         ? drifters.error
         : undefined)) as unknown
   const area = useMemo((): Circle | null => {
-    if (isTide && !waterBounds) return WHOLE_REGION
+    if ((isTide || isDepth) && !waterBounds) return WHOLE_REGION
     // Single paths are looked at by themselves, not in all of the water they
     // start in
     if (scene?.paths) {
@@ -433,9 +495,10 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     grow(all, west, south)
     grow(all, east, north)
     return circleRound(all)
-  }, [waterBounds, isTide, isDrift, drifts, error, scene])
+  }, [waterBounds, isTide, isDepth, isDrift, drifts, error, scene])
 
   const pair = field ? frames.at(offset + clock.hour) : null
+  const heldWithin = hold(within)
   const encoding = field && manifest.data?.variables[field.variable].encoding
   return {
     /** Null until it is known, and for a scene of the whole map */
@@ -443,22 +506,33 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     isWaiting: Boolean(
       scene &&
       !error &&
-      ((field && !(pair && grid.data)) || (isDrift && !drifts))
+      ((field && !(pair && grid.data)) ||
+        (isDepth && !seaFloor.data) ||
+        (isDrift && !drifts))
     ),
     error,
     map:
-      pair && grid.data && encoding && colours
+      isDepth && seaFloor.data && colours
         ? {
-            grid: grid.data as OceanGrid,
+            grid: seaFloor.data.grid,
             scale: colours,
-            // Held: the arrays are large, and React's dev build looks through
-            // whatever a component is given (held.ts)
-            values: hold(decodeFrame(pair.now, encoding)),
-            valuesNext: hold(decodeFrame(pair.next, encoding)),
-            blend: pair.blend,
-            within: hold(within),
+            values: seaFloor.data.depths,
+            valuesNext: seaFloor.data.depths,
+            blend: 0,
+            within: heldWithin,
           }
-        : null,
+        : pair && grid.data && encoding && colours
+          ? {
+              grid: grid.data as OceanGrid,
+              scale: colours,
+              // Held: the arrays are large, and React's dev build looks through
+              // whatever a component is given (held.ts)
+              values: hold(decodeFrame(pair.now, encoding)),
+              valuesNext: hold(decodeFrame(pair.next, encoding)),
+              blend: pair.blend,
+              within: heldWithin,
+            }
+          : null,
     /** For the height of the sea: what is drawn at the map's own level */
     heights:
       isTide && colours
@@ -470,6 +544,8 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
           }
         : null,
     spot,
+    depth,
+    seaFloor: seaFloor.data ?? null,
     colours,
     drifts,
     driftHours,
