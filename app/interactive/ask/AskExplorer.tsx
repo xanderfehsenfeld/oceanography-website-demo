@@ -81,7 +81,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
       key: `question-${question}`,
       id: 0,
       layer: "place",
-      water: ids.length > 1 ? "The waters asked about" : water.name,
+      water: water.name,
       waters: ids,
     })
   }
@@ -181,6 +181,8 @@ function AskMap({
     </MapPanel>
   )
   const answers = hasConversation && <AskAnswers />
+  // A place alone needs no legend or time: the answer names it
+  const shownData = scene?.layer === "place" ? null : scene
   return (
     <ExplorerLayout
       about={{
@@ -237,22 +239,22 @@ function AskMap({
               hasConversation ? "max-h-[42dvh] min-h-[42dvh]" : undefined
             }
             landPanels={
-              scene && isWide
+              shownData && isWide
                 ? [
                     {
                       id: "scene",
                       title: "Legend",
                       priority: 1,
                       size: { width: 260, height: 110 },
-                      content: <SceneLegend scene={scene} stage={stage} />,
+                      content: <SceneLegend scene={shownData} stage={stage} />,
                     },
                   ]
                 : []
             }
             controls={
-              scene && (
+              shownData && (
                 <SceneDock
-                  scene={scene}
+                  scene={shownData}
                   stage={stage}
                   onClose={isWide ? () => onScene(null) : undefined}
                 />
@@ -264,11 +266,11 @@ function AskMap({
             once, and the question's box stays at the window's edge */}
           {!isWide && (
             <>
-              {scene && (
+              {shownData && (
                 // A small map has no room for its legend
                 <div className="mt-4 flex items-start gap-3 text-xs">
                   <div className="min-w-0 flex-1">
-                    <SceneLegend scene={scene} stage={stage} />
+                    <SceneLegend scene={shownData} stage={stage} />
                   </div>
                   <CloseScene onClose={() => onScene(null)} />
                 </div>
