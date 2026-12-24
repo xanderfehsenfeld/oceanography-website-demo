@@ -22,6 +22,7 @@ import type { LandPanel } from "@/components/map/deck/land/land-overlay";
 
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout";
 import MapLegend from "../_shared/MapLegend";
+import { checkSpec } from "../_shared/modelCheck"
 import PinList from "../_shared/PinList";
 import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins";
 import { placeRegions } from "../_shared/regionPlaces";
@@ -439,6 +440,10 @@ export default function SurfaceExplorer({
           }}
           regions={placeRegions(grid?.regions, regionValue)}
           legend={legend}
+          check={checkSpec({
+            variable: variable.id,
+            month: new Date(start + shownDay * DAY_MS).getUTCMonth() + 1,
+          })}
           landPanels={landPanels}
           readout={
             hover && hoverKnown

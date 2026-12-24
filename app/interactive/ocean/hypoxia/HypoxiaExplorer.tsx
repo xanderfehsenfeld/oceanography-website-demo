@@ -34,6 +34,7 @@ import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
 import { useStartCamera } from "../_shared/useStartCamera"
+import { checkSpec } from "../_shared/modelCheck"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins"
 import { placeRegions } from "../_shared/regionPlaces"
@@ -278,7 +279,6 @@ export default function HypoxiaExplorer({
         </ToggleGroup>
         mg/L
       </div>
-      <BiasNote short />
     </MapLegend>
   )
 
@@ -460,6 +460,11 @@ export default function HypoxiaExplorer({
               onCameraChange={(at) => record({ camera: camera.toLink(at) })}
               regions={mapRegions}
               legend={legend}
+              check={checkSpec({
+                variable: "oxygen",
+                level: "bottom",
+                month: (shownMonth % 12) + 1,
+              })}
               landPanels={landPanels}
               readout={readout}
               controls={controls}

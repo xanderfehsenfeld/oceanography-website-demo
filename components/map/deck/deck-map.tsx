@@ -42,10 +42,16 @@ import type { Held } from "@/lib/ocean/held"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ModeToggle } from "@/components/theme-toggle"
+import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
 import { Attribution } from "../attribution"
 import MapScale, { MapBounds } from "../map-scale"
-import { BASEMAP_TILES, basemapColors, basemapLayers } from "./basemap"
+import {
+  BASEMAP_TILES,
+  basemapColors,
+  basemapLayers,
+  type RGBA,
+} from "./basemap"
 import {
   BathymetryMode,
   DEEP_WATER_SHADE,
@@ -59,6 +65,7 @@ import { heldZooms, holdView, keepWestOf } from "./hold-view"
 import { MapFrameContext, useWideWindow } from "./land/map-frame"
 import { effectiveZoom, placeLabelLayers } from "./place-labels"
 import {
+  depthZ,
   ELEVATION_SOURCE,
   LOW_GROUND_Z,
   reliefForZoom,
@@ -104,6 +111,8 @@ export const SEA_LEVEL_OVERLAY = { depthWriteEnabled: false } as const
 
 /** Zooms closer together than this are the same */
 const AT_HOME = 1e-3
+/** How long the camera takes to tilt for a map of heights */
+const TILT_MS = 900
 const ZOOM_STEPS = new LinearInterpolator(["longitude", "latitude", "zoom"])
 
 /** Gap kept between a fullscreen scale and the controls at its ends, px */
@@ -193,10 +202,10 @@ export type HeldFieldSpec = Omit<FieldSpec, "values" | "valuesNext"> & {
   values: Held<Float32Array> | null
   valuesNext?: Held<Float32Array> | null
   /**
-   * A field of one depth, m: on the floor it shows only where the floor is
-   * deeper than that (see SeaFloorLook's `fieldMinDepth`)
+   * A field of one depth, m, and not of the floor: a level sheet at that
+   * depth, with the bare floor rising through it where it is shallower
    */
-  minDepth?: number
+  depth?: number
 }
 
 export interface DeckMapRenderContext {
@@ -209,8 +218,16 @@ export interface DeckMapProps {
   initialLong: number
   /** Initial zoom, in the site's (Leaflet) zoom scale */
   zoom: number
+  /** The latitude and longitude scales along the map's edges */
+  showScale?: boolean
   /** Initial camera pitch in degrees (0 = straight down). */
   initialPitch?: number
+  /**
+   * For a map that shows heights some of the time: when this turns on the
+   * camera tilts, and when it turns off it looks straight down again. In
+   * between, the reader can turn it as on any map.
+   */
+  tilted?: boolean
   /**
    * Data layers, drawn on top of the terrain and only over water: each is
    * clipped to the basemap's water, per pixel, so nothing is ever painted
@@ -283,12 +300,19 @@ export interface DeckMapProps {
    */
   zoomable?: boolean
   /**
+   * With `zoomable`: the part of `fixedBounds` the map opens on. Zooming out
+   * shows the rest.
+   */
+  openingBounds?: MapBounds | null
+  /**
    * Draw the latitude/longitude scales over the map in fullscreen. Turn off
    * for maps with their own overlays along the edges (e.g. a colour bar).
    */
   fullscreenScale?: boolean
   /** The map credits as one short line and a button for the rest (small maps) */
   compactAttribution?: boolean
+  /** The line along the sea's edge, when it is not to be the basemap's */
+  coastline?: { color: RGBA; width: number }
   /** Panel docked to the bottom of the map (time slider, etc). */
   controls?: ReactNode
   /**
@@ -309,6 +333,17 @@ export interface DeckMapProps {
    * (`priority`, then the order given).
    */
   landPanels?: LandPanel[]
+  /** The page's own switches, under the map's buttons at the top left */
+  switches?: MapSwitch[]
+}
+
+export interface MapSwitch {
+  label: string
+  /** What a click does now: "Hide the river plumes" */
+  title: string
+  icon: ReactNode
+  isOn: boolean
+  onToggle: () => void
 }
 
 /** A map narrower than this keeps its land panels at home, px */
@@ -396,7 +431,9 @@ function DeckMap({
   initialLat,
   initialLong,
   zoom,
+  showScale = true,
   initialPitch = DEFAULT_3D_PITCH,
+  tilted = false,
   layers,
   overlayLayers,
   onHover,
@@ -412,13 +449,16 @@ function DeckMap({
   floorField: heldFloorField,
   placeLabels = true,
   fixedBounds,
+  openingBounds,
   zoomable = false,
   compactAttribution = false,
+  coastline,
   fullscreenScale = true,
   controls,
   heightClassName = "max-h-[80vh] min-h-[80vh]",
   overlay,
   landPanels: givenPanels,
+  switches,
 }: DeckMapProps) {
   // On a page whose map fills the window, the map is as large as the frame
   // the page puts round it; on a phone it is a block like any other
@@ -463,6 +503,20 @@ function DeckMap({
         transitionDuration: 1200,
         transitionInterpolator: new FlyToInterpolator(),
       }))
+  }
+
+  // ── tilting for heights ───────────────────────────────────────────────────
+  const reducedMotion = useReducedMotion()
+  const [wasTilted, setWasTilted] = useState(tilted)
+  if (tilted !== wasTilted) {
+    setWasTilted(tilted)
+    setViewState((vs) => ({
+      ...vs,
+      pitch: tilted ? DEFAULT_3D_PITCH : 0,
+      bearing: 0,
+      transitionDuration: reducedMotion ? 0 : TILT_MS,
+      transitionInterpolator: new FlyToInterpolator(),
+    }))
   }
 
   // ── fullscreen ────────────────────────────────────────────────────────────
@@ -523,17 +577,31 @@ function DeckMap({
     const view = viewOfBounds(fixedBounds, size, bottomHeight)
     return zoomable ? keepWestOf(view, size.width, TILES_EAST) : view
   }, [fixedBounds, zoomable, size, bottomHeight])
-  const [zoomedIn, setZoomedIn] = useState(false)
+  // Where it opens, until the reader moves it
+  const opening = useMemo(
+    () =>
+      home && zoomable && openingBounds
+        ? holdView(viewOfBounds(openingBounds, size, bottomHeight), home, size)
+        : home,
+    [home, zoomable, openingBounds, size, bottomHeight]
+  )
+  // The reader's own view, the whole one, or still the one it opened on
+  const [look, setLook] = useState<"opening" | "whole" | "own">("opening")
+  const lookOf = (view: { zoom: number }) =>
+    home && view.zoom > home.zoom + AT_HOME ? "own" : "whole"
+  const pointerType = useRef("")
   const viewState = useMemo<MapViewState>(() => {
     if (!home) return camera
     if (!zoomable) return { ...camera, ...home }
     return {
       ...camera,
       ...home,
-      ...(zoomedIn && holdView(camera, home, size)),
+      ...(look === "opening" && opening),
+      ...(look === "own" && holdView(camera, home, size)),
       ...heldZooms(home),
     }
-  }, [camera, home, zoomable, zoomedIn, size])
+  }, [camera, home, opening, zoomable, look, size])
+  const zoomedIn = !!home && lookOf(viewState) === "own"
 
   const zoomBy = (step: number) => {
     if (!home) return
@@ -542,7 +610,7 @@ function DeckMap({
       home,
       size
     )
-    setZoomedIn(view.zoom > home.zoom + AT_HOME)
+    setLook(lookOf(view))
     setViewState({
       ...viewState,
       ...view,
@@ -646,7 +714,7 @@ function DeckMap({
   const floorBlend = heldFloorField?.blend
   const floorContour = heldFloorField?.contour
   const floorNoValue = heldFloorField?.noValue
-  const floorMinDepth = heldFloorField?.minDepth ?? 0
+  const floorDepth = heldFloorField?.depth ?? 0
   const floorField = useMemo(
     (): FieldSpec | null =>
       floorGrid && floorScale
@@ -670,6 +738,8 @@ function DeckMap({
       floorNoValue,
     ]
   )
+  // On the floor's relief, unless it is a sheet above it
+  const paintedField = floorDepth > 0 ? null : floorField
   // How tall the land and the sea floor are drawn at this zoom
   const relief = reliefForZoom(viewState.zoom)
   const terrain = useTerrainMode()
@@ -738,7 +808,7 @@ function DeckMap({
         // near the edges the view reaches past MAX_BOUNDS
         extent: BASEMAP_TILES.bounds,
         material: TERRAIN_MATERIAL,
-        floorField,
+        floorField: paintedField,
         relief,
         seaFloor: {
           floorColor: isDark ? SEA_FLOOR_COLOR.dark : SEA_FLOOR_COLOR.light,
@@ -746,15 +816,17 @@ function DeckMap({
             Math.round(c * DEEP_WATER_SHADE[isDark ? "dark" : "light"])
           ) as [number, number, number],
           tint: seaFloorTint,
-          fieldMinDepth: floorMinDepth,
         },
         pickable: false,
       }),
-    [seaFloorTint, terrainMode, isDark, waterColor, floorField, relief, floorMinDepth]
+    [seaFloorTint, terrainMode, isDark, waterColor, paintedField, relief]
   )
 
   // See needsSharperCover in terrain.ts
   const detailZoom = Math.ceil(viewState.zoom + 0.5)
+  // As text: a page may write the colour anew at every render
+  const coastColor = (coastline?.color ?? colors.coastline).join()
+  const coastWidth = coastline?.width
   const terrainLayer = useMemo(
     () =>
       new TerrainTilesLayer({
@@ -767,7 +839,8 @@ function DeckMap({
         // Draw the mesh in the land colour; the vector basemap is draped on it
         operation: "terrain+draw",
         color: colors.background.slice(0, 3) as [number, number, number],
-        coastColor: colors.coastline,
+        coastColor: coastColor.split(",").map(Number) as RGBA,
+        ...(coastWidth && { coastWidth }),
         material: TERRAIN_MATERIAL,
         seaMaskId: SEA_MASK_ID,
         detailZoom,
@@ -776,7 +849,7 @@ function DeckMap({
         // yields "Picked non-existent layer" errors on every hover.
         pickable: true,
       }),
-    [colors, terrainMode, detailZoom, relief]
+    [colors, coastColor, coastWidth, terrainMode, detailZoom, relief]
   )
 
   const zoomBucket = viewState.zoom >= 10
@@ -818,13 +891,17 @@ function DeckMap({
   // on. With a floor it goes under it, and shows only where a floor tile is
   // missing or still loading; nothing is written to the depth buffer, so
   // the floor and the land simply paint over it.
+  // A field of one depth instead lies over the floor, level at that depth:
+  // the depth buffer hides it where the floor, or the land, is higher.
+  const isSheet = floorDepth > 0 && !!seaFloorLayer
   const flatFloorField =
     floorField &&
     fieldLayer({
       ...floorField,
       id: "floor-field-flat",
       opacity: 0.92,
-      parameters: seaFloorLayer
+      z: isSheet ? depthZ(floorDepth, viewState.zoom) : 0,
+      parameters: seaFloorLayer && !isSheet
         ? { depthWriteEnabled: false, depthCompare: "always" }
         : SEA_LEVEL_OVERLAY,
     } as never)
@@ -832,8 +909,9 @@ function DeckMap({
     masks,
     base: [
       waterSurface,
-      ...(seaFloorLayer && flatFloorField ? [flatFloorField] : []),
+      ...(seaFloorLayer && flatFloorField && !isSheet ? [flatFloorField] : []),
       ...(seaFloorLayer ? [seaFloorLayer] : []),
+      ...(flatFloorField && isSheet ? [flatFloorField] : []),
       terrainLayer,
       ...basemap,
     ],
@@ -892,12 +970,12 @@ function DeckMap({
       className={
         fillsWindow
           ? "relative h-full w-full"
-          : `md:h-inherit relative flex-1 md:pl-5 ${heightClassName}`
+          : `md:h-inherit relative flex-1 ${showScale ? "md:pl-5" : ""} ${heightClassName}`
       }
     >
       {/* Scales sit outside the map normally and are drawn inside it, between
           the controls, in fullscreen */}
-      {!isFullscreen && !fillsWindow && (
+      {showScale && !isFullscreen && !fillsWindow && (
         <MapScale isHorizontal bounds={axisBounds} />
       )}
 
@@ -912,8 +990,13 @@ function DeckMap({
           pointer.current = null
           onPointerLeave?.()
         }}
+        onPointerDownCapture={(e) => {
+          pointerType.current = e.pointerType
+        }}
         // Zoomed in, a finger moves the map; until then it scrolls the page
-        style={zoomedIn ? { touchAction: "none" } : undefined}
+        style={
+          zoomedIn && look === "own" ? { touchAction: "none" } : undefined
+        }
         className={`not-prose relative z-10 h-full w-full overflow-hidden ${fillsWindow ? "" : heightClassName} ${
           isDark
             ? "bg-gradient-to-b from-[#0b0f17] to-[#1b1f27]"
@@ -924,11 +1007,21 @@ function DeckMap({
           ref={deckRef}
           views={MAP_VIEW}
           viewState={viewState}
-          onViewStateChange={({ viewState: next }) => {
+          onViewStateChange={({ viewState: next, interactionState }) => {
             if (home) {
+              // deck.gl also calls this by itself when the map's size
+              // changes: that is not the reader moving it
+              if (!Object.values(interactionState).some(Boolean)) return
               const view = next as MapViewState
               const held = holdView(view, home, size)
-              setZoomedIn(held.zoom > home.zoom + AT_HOME)
+              // One finger on a map not yet zoomed scrolls the page, not it
+              if (
+                look === "opening" &&
+                pointerType.current === "touch" &&
+                Math.abs(held.zoom - viewState.zoom) < AT_HOME
+              )
+                return
+              setLook(lookOf(held))
               setViewState({ ...view, ...held, pitch: 0, bearing: 0 })
               return
             }
@@ -1050,6 +1143,17 @@ function DeckMap({
               <LuPanelsTopLeft />
             </MapButton>
           )}
+          {switches?.map(({ label, title, icon, isOn, onToggle }) => (
+            <MapButton
+              key={label}
+              title={title}
+              aria-label={label}
+              aria-pressed={isOn}
+              onClick={onToggle}
+            >
+              {icon}
+            </MapButton>
+          ))}
         </div>
         )}
 
@@ -1114,7 +1218,7 @@ function DeckMap({
           <div>{controls}</div>
         </div>
 
-        {showFullscreenScale && scaleInsets && (
+        {showScale && showFullscreenScale && scaleInsets && (
           <>
             <MapScale
               isHorizontal
@@ -1130,7 +1234,7 @@ function DeckMap({
         )}
       </div>
 
-      {!isFullscreen && !fillsWindow && (
+      {showScale && !isFullscreen && !fillsWindow && (
         <MapScale isHorizontal={false} bounds={axisBounds} />
       )}
     </div>
