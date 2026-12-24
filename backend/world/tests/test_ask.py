@@ -335,6 +335,8 @@ class SceneTests(SimpleTestCase):
         for quiet in ("temp; Elliott Bay", "drifters; Elliott Bay", "salt; everywhere"):
             self.assertNotIn("rivers", scenes.scene_of(quiet), quiet)
         self.assertIn("tide", scenes.scene_of("temp; Elliott Bay"))
+        for name in ("zeta", "Water height", "sea level@surface"):
+            self.assertEqual(scenes.scene_of(f"{name}; Elliott Bay")["layer"], "tide")
         self.assertNotIn("tide", scenes.scene_of("place; Elliott Bay"))
 
     def test_samples_are_points(self, *_):

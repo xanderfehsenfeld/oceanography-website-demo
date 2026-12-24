@@ -20,6 +20,7 @@ import {
   withAlpha,
 } from "@/components/map/deck/drifter-style"
 import { fieldLayer } from "@/components/map/deck/field-layer"
+import { heightLayer } from "@/components/map/deck/height-layer"
 import { MapPanel } from "@/components/map/map-panel"
 import PanelButton from "@/app/interactive/ocean/_shared/PanelButton"
 import TimeDock from "@/app/interactive/ocean/_shared/TimeDock"
@@ -53,7 +54,7 @@ const SAMPLE: [number, number, number] = [245, 158, 11]
 
 /** What a scene shows, for its legend: "Salinity, river plume" */
 export function titleOf(scene: Scene): string {
-  if (scene.layer === "tide") return "Tide: sea level"
+  if (scene.layer === "tide") return "Water height"
   if (scene.layer === "plumes") return "River plume: surface salinity"
   if (scene.layer === "drifters") return "Where the water goes"
   if (scene.layer === "arriving") return "Where the water comes from"
@@ -82,6 +83,16 @@ export function sceneLayers(
   stage: Stage,
   isDark: boolean
 ): LayersList {
+  if (stage.map && stage.heights)
+    return [
+      heightLayer({
+        id: "scene-heights",
+        ...stage.map,
+        values: stage.map.values.array,
+        valuesNext: stage.map.valuesNext.array,
+        ...stage.heights,
+      }),
+    ]
   if (stage.map)
     return [
       fieldLayer({
@@ -148,6 +159,17 @@ export function sceneLayers(
       }),
     ]
   return []
+}
+
+/** The sea level at a scene's water now, "+6.3 ft, rising", if it is known */
+export function levelNow({ tide }: Scene, { time }: Stage): string | null {
+  if (!tide || time === null) return null
+  const metres = tide.metres.map((level) => level ?? NaN)
+  const hour = (time - Date.parse(tide.start)) / HOUR_MS
+  const level = tideAt(metres, hour)
+  return Number.isNaN(level)
+    ? null
+    : signedFeet(level * FEET) + tideTrend(metres, hour)
 }
 
 /** Rivers' mouths, named: over the land, where they come from */
@@ -230,26 +252,31 @@ export function SceneLegend({
       >
         {titleOf(scene)}
       </p>
-      {scene.layer !== "place" && !isSmall && (
+      {scene.layer !== "place" && scene.layer !== "tide" && !isSmall && (
         <p className="opacity-80">{scene.water}</p>
       )}
-      {field && stage.colours && (
+      {field && stage.colours && !stage.heights && (
         <ColorLegend
           scale={stage.colours}
-          units={
-            field.variable === "zeta"
-              ? "ft"
-              : variableById(field.variable).units
-          }
-          format={(value) =>
-            field.variable === "zeta"
-              ? signedFeet(value * FEET).replace(/ ?ft$/, "")
-              : value.toFixed(variableById(field.variable).digits)
-          }
+          units={variableById(field.variable).units}
+          format={(value) => value.toFixed(variableById(field.variable).digits)}
           marks={scene.edge === undefined ? undefined : [scene.edge]}
         />
       )}
-      {scene.layer === "tide" && <p>From mean sea level</p>}
+      {scene.layer === "tide" && (
+        <p>
+          {isSmall
+            ? scene.waters.length > 0 && (
+                <>
+                  {scene.water}
+                  <span className="block tabular-nums">
+                    {levelNow(scene, stage)}
+                  </span>
+                </>
+              )
+            : "The sea stands as high as the tide, drawn much taller than life. Heights are from about mean sea level."}
+        </p>
+      )}
       {scene.edge !== undefined && (
         <p>
           {hasEdge(scene, stage) ? "Inside the line: fresher" : "Fresher"} than{" "}

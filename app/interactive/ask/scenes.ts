@@ -193,6 +193,14 @@ export function circleRound({ west, south, east, north }: MapBounds): Circle {
   }
 }
 
+/** From Oregon to the north of Vancouver Island, as the model has it */
+export const WHOLE_REGION: Circle = { lat: 47.7, lng: -124.6, km: 330 }
+/**
+ * Where a small map looks for all of it: it cannot zoom out as far, and would
+ * be mostly the open Pacific. From the outer coast to the end of the Sound.
+ */
+export const INLAND_REGION: Circle = { lat: 48, lng: -123.5, km: 330 }
+
 /** The rectangle round a circle */
 export function boundsRound({ lat, lng, km }: Circle): MapBounds {
   const dLat = km / KM_PER_DEGREE

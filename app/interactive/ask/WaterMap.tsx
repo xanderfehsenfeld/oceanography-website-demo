@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import type { PickingInfo } from "@deck.gl/core"
+import type { PickingInfo, Viewport } from "@deck.gl/core"
 import type { MaskExtensionProps } from "@deck.gl/extensions"
 import { GeoJsonLayer, PathLayer, SolidPolygonLayer } from "@deck.gl/layers"
 import { animate } from "motion"
@@ -9,18 +9,33 @@ import { useTheme } from "next-themes"
 
 import { regionAt } from "@/lib/places/regions"
 import DeckMap, {
+  DEFAULT_3D_PITCH,
   SEA_MASK_ID,
   type MapFocus,
   type MapSwitch,
 } from "@/components/map/deck/deck-map"
+import {
+  placeUnder,
+  raisedBy,
+  raisedViewport,
+} from "@/components/map/deck/height-layer"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
+import { useWideWindow } from "@/components/map/deck/land/map-frame"
 import { pathwaysOriginAt } from "@/components/map/deck/pathways-map"
 import { ShoreLineExtension } from "@/components/map/deck/smooth-mask"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
 import { plainName, type Place } from "./places"
-import { pitchFor, viewRound, type River, type Scene } from "./scenes"
-import { LIT, riverLayers, sceneLayers } from "./SceneView"
+import {
+  boundsRound,
+  INLAND_REGION,
+  pitchFor,
+  viewRound,
+  WHOLE_REGION,
+  type River,
+  type Scene,
+} from "./scenes"
+import { levelNow, LIT, riverLayers, sceneLayers } from "./SceneView"
 import type { Spot } from "./useExplore"
 import type { useScene } from "./useScene"
 import {
@@ -117,9 +132,28 @@ export default function WaterMap({
     return () => fade.stop()
   }, [picked, reducedMotion])
 
-  const under = ({ coordinate }: PickingInfo) => {
+  // The raised sea hides what is behind it: things are placed on it, and the
+  // pointer is on whatever of it is in front
+  const { map: field, heights } = stage
+  const raisedAt = (viewport: Viewport) =>
+    field && heights
+      ? raisedBy(
+          {
+            ...field,
+            ...heights,
+            values: field.values.array,
+            valuesNext: field.valuesNext.array,
+          },
+          viewport.zoom
+        )
+      : null
+
+  const under = ({ coordinate, viewport, x, y }: PickingInfo) => {
     if (!coordinate || !waters) return null
-    const [lng, lat] = coordinate
+    const raised = viewport && raisedAt(viewport)
+    const [lng, lat] = raised
+      ? placeUnder(viewport, [x, y], raised)
+      : coordinate
     const region = regionAt(waters.grid, lng, lat, NEAR_CELLS)
     const water = region && waters.byId.get(region.id)
     return water ? { water, lng, lat } : null
@@ -154,13 +188,15 @@ export default function WaterMap({
 
   // The camera goes where the scene is, once for each place: a phrase about
   // the same place only changes what is seen there
-  const { area } = stage
+  const isWide = useWideWindow()
+  const isWhole = stage.area === WHOLE_REGION
+  const area = isWhole && !isWide ? INLAND_REGION : stage.area
   const focus: MapFocus | null =
     scene && area
       ? {
           key: [area.lat, area.lng, area.km].map((x) => x.toFixed(3)).join(),
-          bounds: viewRound(area),
-          pitch: pitchFor(area),
+          bounds: isWhole ? boundsRound(area) : viewRound(area),
+          pitch: scene.layer === "tide" ? DEFAULT_3D_PITCH : pitchFor(area),
         }
       : null
   // Until it is known where that is, the camera stays where it is
@@ -265,6 +301,9 @@ export default function WaterMap({
       footer={footer}
       heightClassName={heightClassName}
       onFullscreenChange={onFullscreenChange}
+      // The raised sea covers it
+      bathymetry={scene?.layer === "tide" ? "off" : "on"}
+      placeLabels={scene?.layer !== "tide"}
       // Under data the basemap's own thin grey line, as on the other maps
       coastline={
         isPlace ? { color: [...WATER[theme], 255], width: 1.5 } : undefined
@@ -345,12 +384,12 @@ export default function WaterMap({
             updateTriggers: { getColor: [theme, zoom] },
             parameters: FLAT,
           }),
-          // Over the borders, which would hide theirs
-          ...(lit.shapes.length && !isChosenLit
+          // Over the borders, which would hide theirs. Not under the raised sea
+          ...(lit.shapes.length && !isChosenLit && !heights
             ? highlight("hover", lit, isPlace ? 70 : 0)
             : []),
           // It stays while there is data, as an outline that hides none of it
-          ...(picked
+          ...(picked && !heights
             ? highlight(
                 "picked",
                 chosen,
@@ -360,24 +399,64 @@ export default function WaterMap({
             : []),
         ]
       }}
-      overlay={
-        hover && (
-          <span
-            aria-hidden
-            className="map-surface pointer-events-none absolute top-0 left-0 z-[5] rounded border px-1.5 py-0.5 text-center text-xs font-medium whitespace-nowrap"
-            style={{
-              transform: `translate(${hover.x}px, ${hover.y}px) translate(-50%, calc(-100% - 12px))`,
-            }}
-          >
-            {hover.water.name}
-            {hover.plume && (
-              <span className="block font-normal">
-                Fresh patch, probably from the {hover.plume.river}
-              </span>
+      overlay={({ viewport }) => {
+        const raised = raisedAt(viewport)
+        const named =
+          raised &&
+          stage.spot &&
+          raisedViewport(viewport, raised).project([
+            stage.spot.lng,
+            stage.spot.lat,
+          ])
+        return (
+          <>
+            {/* On a phone the legend says it: there is no room for both */}
+            {named && scene && isWide && !hover && (
+              <Tag x={named[0]} y={named[1]}>
+                {scene.water}
+                <span className="block font-normal tabular-nums">
+                  {levelNow(scene, stage)}
+                </span>
+                <span
+                  aria-hidden
+                  className="absolute top-full left-1/2 h-3 border-l border-current"
+                />
+              </Tag>
             )}
-          </span>
+            {hover && (
+              <Tag x={hover.x} y={hover.y}>
+                {hover.water.name}
+                {hover.plume && (
+                  <span className="block font-normal">
+                    Fresh patch, probably from the {hover.plume.river}
+                  </span>
+                )}
+              </Tag>
+            )}
+          </>
         )
-      }
+      }}
     />
   )
 }
+
+/** A name just above a point of the map */
+const Tag = ({
+  x,
+  y,
+  children,
+}: {
+  x: number
+  y: number
+  children: ReactNode
+}) => (
+  <span
+    aria-hidden
+    className="map-surface pointer-events-none absolute top-0 left-0 z-[5] rounded border px-1.5 py-0.5 text-center text-xs font-medium whitespace-nowrap"
+    style={{
+      transform: `translate(${x}px, ${y}px) translate(-50%, calc(-100% - 12px))`,
+    }}
+  >
+    {children}
+  </span>
+)

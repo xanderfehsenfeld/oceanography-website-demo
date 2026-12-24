@@ -68,6 +68,8 @@ const answers = (reply: (count: number) => Response) =>
   )
 
 /** An answer is typed out: each word is an element of its own */
+/** An answer is typed out, which takes a second or more */
+const TYPING = { timeout: 4000 }
 const typed = (text: string) => (_: string, element: Element | null) =>
   element?.tagName === "P" && element.textContent === text
 
@@ -87,7 +89,7 @@ describe("AskChat", () => {
     )
     const { rerender } = render(chat())
     await ask("First?")
-    await screen.findByText(typed("Answer 1"))
+    await screen.findByText(typed("Answer 1"), {}, TYPING)
     screen.getByText("Place names (name Hood Canal)")
 
     rerender(chat("Dabob Bay", "About Dabob Bay"))
@@ -95,7 +97,7 @@ describe("AskChat", () => {
     fireEvent.change(input, { target: { value: "is there" } })
     fireEvent.keyDown(input, { key: "Tab" })
     fireEvent.click(screen.getByRole("button", { name: "Ask" }))
-    await screen.findByText(typed("Answer 2"))
+    await screen.findByText(typed("Answer 2"), {}, TYPING)
     fireEvent.click(screen.getByText("Clear"))
     expect(screen.queryByText(typed("Answer 2"))).toBeNull()
     expect(sent.map(({ context }) => context)).toEqual(["", "About Dabob Bay"])
@@ -156,7 +158,7 @@ describe("AskChat", () => {
     await ask("First?")
     await screen.findByText("Try again tomorrow.")
     await ask("Second?")
-    await screen.findByText(typed("Answer 2"))
+    await screen.findByText(typed("Answer 2"), {}, TYPING)
     expect(sent[1].messages).toEqual([{ role: "user", text: "Second?" }])
   })
 
@@ -214,7 +216,9 @@ describe("AskChat", () => {
     )
     await ask("How is it?")
     await screen.findByText(
-      typed("A plume is out, and the tide falls in Puget Sound.")
+      typed("A plume is out, and the tide falls in Puget Sound."),
+      {},
+      TYPING
     )
     expect(onQuestion).toHaveBeenCalledWith("How is it?")
     expect(onScene).toHaveBeenCalledOnce()

@@ -26,6 +26,8 @@ LEVELS = ["surface", "10", "30", "100", "bottom"]
 # were taken, one sample beside the model, or only where it is
 OTHERS = ["tide", "drifters", "arriving", "drifter", "plumes", "samples", "sample",
           "place"]
+# Other names for one, such as that of the forecast's own variable
+ALSO = {"zeta": "tide", "height": "tide", "water height": "tide", "sea level": "tide"}
 MAX_WATERS = 4
 MAX_POINTS = 400
 # The fresh water's own subject: elsewhere the rivers' names would be clutter
@@ -153,6 +155,7 @@ def scene_of(text) -> dict | None:
     if there is no such thing"""
     layer, waters, when, *_ = [*(part.strip() for part in text.split(";")), "", "", ""]
     layer, _, level = layer.partition("@")
+    layer = ALSO.get(layer.strip().lower(), layer)
     layer = next((known for known in FIELDS + OTHERS if known.lower() == layer.lower()), None)
     if layer == "sample":
         return _single_sample(waters, level.strip())

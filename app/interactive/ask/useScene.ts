@@ -3,11 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import useSWR from "swr"
 
-import {
-  divergingBlueRed,
-  makeColorScale,
-  type ColorScale,
-} from "@/lib/ocean/colormap"
+import { makeColorScale, type ColorScale } from "@/lib/ocean/colormap"
 import {
   bracket,
   decodeFrame,
@@ -22,6 +18,7 @@ import { hold } from "@/lib/ocean/held"
 import { regionAt } from "@/lib/places/regions"
 import type { DrifterSet } from "@/components/forecast-movie/drifters"
 import type { DrifterSetId } from "@/components/forecast-movie/movies"
+import type { MapBounds } from "@/components/map/map-scale"
 import { FRAMES_PER_STEP } from "@/app/interactive/interpolate"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 import { playRange } from "@/app/interactive/ocean/forecast/auto-range"
@@ -36,6 +33,7 @@ import {
   boundsRound,
   circleRound,
   grow,
+  WHOLE_REGION,
   type Circle,
   type Scene,
 } from "./scenes"
@@ -57,8 +55,11 @@ const HOLD_MS = 1500
 const MAX_FRAME_MS = 100
 /** Frames fetched side by side */
 const CONCURRENCY = 6
-/** The sea level is always coloured by at least this much either way, m */
-const LEAST_TIDE_M = 1
+/**
+ * The raised sea stands on this much of the forecast's range below zero, as on
+ * the forecast's page: the range leaves out its lowest hundredth
+ */
+const LOWEST_WATER = 1.3
 /** So many drifters may be anywhere: the camera leaves the furthest out */
 const LEFT_OUT = 0.05
 
@@ -178,6 +179,32 @@ export function placeAt({ path, hours }: Drift, hour: number) {
   ]
 }
 
+/** The place in some waters that is nearest to their middle */
+function middleOf(
+  ids: readonly string[],
+  { west, south, east, north }: MapBounds,
+  waters: OceanWaters,
+  { lat, lon }: Pick<OceanGrid, "lat" | "lon">
+) {
+  const wanted = new Set(ids)
+  const middle = { lat: (south + north) / 2, lng: (west + east) / 2 }
+  let best = middle
+  let least = Infinity
+  for (const y of lat) {
+    if (y < south || y > north) continue
+    for (const x of lon) {
+      if (x < west || x > east) continue
+      const far = Math.hypot(y - middle.lat, (x - middle.lng) * 0.67)
+      if (far >= least) continue
+      const region = regionAt(waters.grid, x, y)
+      if (!region || !wanted.has(region.id)) continue
+      least = far
+      best = { lat: y, lng: x }
+    }
+  }
+  return best
+}
+
 /** Everything a scene needs, and its clock */
 export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   const reducedMotion = useReducedMotion()
@@ -224,21 +251,19 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     () => (waterBounds ? circleRound(waterBounds) : null),
     [waterBounds]
   )
-  const variable = field && field.variable !== "zeta" ? field.variable : null
+  const variable = field?.variable ?? null
+  // The height of the sea says something only over all of it: how it is high
+  // here while it is low there. So all of it is drawn, whatever the camera is at
+  const isTide = scene?.layer === "tide"
   const colours = useMemo((): ColorScale | null => {
     if (!field || !manifest.data || !series) return null
     const encoding = manifest.data.variables[field.variable].encoding
     // Fitted to the water shown, so that differences within it can be seen
     const here =
-      frames.isWhole && grid.data && circle
+      frames.isWhole && grid.data && circle && !isTide
         ? playRange(frames.bytes, encoding, grid.data, boundsRound(circle))
         : null
-    if (!variable) {
-      const [low, high] = here ?? series.range ?? [-2, 2]
-      const most = Math.max(LEAST_TIDE_M, Math.abs(low), Math.abs(high))
-      return makeColorScale(divergingBlueRed(), [-most, most])
-    }
-    const v = variableById(variable)
+    const v = variableById(field.variable)
     return makeColorScale(
       v.ramp(),
       here ?? defaultRange(v, series.range),
@@ -246,16 +271,25 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     )
     // `field` is made anew at every render: `variable` stands for it
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variable, scene, manifest.data, series, frames, grid.data, circle])
+  }, [
+    variable,
+    isTide,
+    scene,
+    manifest.data,
+    series,
+    frames,
+    grid.data,
+    circle,
+  ])
 
   // Only the waters it is about and what is next to them: the rest would draw
   // the eye away
   const [sample] = frames.bytes
   const within = useMemo(() => {
-    if (!variable && scene?.layer !== "tide") return null
+    if (!variable || isTide) return null
     if (!scene || !circle || !waters || !grid.data || !manifest.data || !sample)
       return null
-    const { encoding } = manifest.data.variables[variable ?? "zeta"]
+    const { encoding } = manifest.data.variables[variable]
     return weightsRound(
       grid.data,
       decodeFrame(sample, encoding),
@@ -264,7 +298,25 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
       circle,
       reachKm(scene, circle)
     )
-  }, [variable, scene, circle, waters, grid.data, manifest.data, sample])
+  }, [
+    variable,
+    isTide,
+    scene,
+    circle,
+    waters,
+    grid.data,
+    manifest.data,
+    sample,
+  ])
+
+  /** Where on the raised sea to name the water that is asked about */
+  const spot = useMemo(
+    () =>
+      isTide && scene?.waters.length && waterBounds && waters && grid.data
+        ? middleOf(scene.waters, waterBounds, waters, grid.data)
+        : null,
+    [isTide, scene, waterBounds, waters, grid.data]
+  )
 
   // ── drifters ──────────────────────────────────────────────────────────────
   // Fetched for any scene, such as that of the water a question names: it
@@ -347,6 +399,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
         ? drifters.error
         : undefined)) as unknown
   const area = useMemo((): Circle | null => {
+    if (isTide && !waterBounds) return WHOLE_REGION
     // Single paths are looked at by themselves, not in all of the water they
     // start in
     if (scene?.paths) {
@@ -380,7 +433,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     grow(all, west, south)
     grow(all, east, north)
     return circleRound(all)
-  }, [waterBounds, isDrift, drifts, error, scene])
+  }, [waterBounds, isTide, isDrift, drifts, error, scene])
 
   const pair = field ? frames.at(offset + clock.hour) : null
   const encoding = field && manifest.data?.variables[field.variable].encoding
@@ -406,6 +459,17 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
             within: hold(within),
           }
         : null,
+    /** For the height of the sea: what is drawn at the map's own level */
+    heights:
+      isTide && colours
+        ? {
+            base:
+              defaultRange(variableById("zeta"), series?.range)[0] *
+              LOWEST_WATER,
+            color: variableById("zeta").raised!,
+          }
+        : null,
+    spot,
     colours,
     drifts,
     driftHours,

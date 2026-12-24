@@ -57,6 +57,7 @@ FORECAST_UNITS = {
     "NO3": "mmol N/m³ (nitrate)",
     "PH": "pH",
     "ARAG": "aragonite saturation (below 1, shells dissolve)",
+    "zeta": "m from about mean sea level",
 }
 LEVELS = ["surface", "10", "30", "100", "bottom"]
 # The large areas the pipeline averages every day
@@ -451,7 +452,7 @@ def _spot(field, inside, pick):
 
 def _forecast_choice(variable, level):
     _one_of(variable, "variable", FORECAST_UNITS)
-    level = _one_of(str(level), "level", LEVELS)
+    level = _one_of(str(level), "level", LEVELS) if variable != "zeta" else "surface"
     manifest = fields.latest()
     return level, manifest, fields.forecast_steps(manifest, variable, level)
 
@@ -1198,7 +1199,8 @@ _WATER = {
 }
 _FORECAST = {
     "variable": {"type": "STRING", "enum": list(FORECAST_UNITS), "description":
-                 "PH is acidity, ARAG aragonite saturation, NO3 nitrate"},
+                 "PH is acidity, ARAG aragonite saturation, NO3 nitrate, zeta the "
+                 "height of the water: the tide, which differs from place to place"},
     "level": {"type": "STRING", "enum": LEVELS, "description":
               "metres deep, surface (default) or bottom"},
 }
