@@ -272,8 +272,15 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   )
 
   // ── its hours ─────────────────────────────────────────────────────────────
-  const from = scene?.from ? Date.parse(scene.from) : null
-  const to = scene?.to ? Date.parse(scene.to) : null
+  // Those of the answer, until the reader makes them more or fewer
+  const [clip, setClip] = useState<{
+    of: string
+    from: number
+    to: number
+  } | null>(null)
+  const chosen = scene && clip?.of === scene.key ? clip : null
+  const from = chosen?.from ?? (scene?.from ? Date.parse(scene.from) : null)
+  const to = chosen?.to ?? (scene?.to ? Date.parse(scene.to) : null)
   const span = from !== null && to !== null ? (to - from) / HOUR_MS : 0
 
   // ── a map of the forecast ─────────────────────────────────────────────────
@@ -317,6 +324,20 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     fetchSeaFloor,
     ONCE
   )
+  // Fitted to the water shown, so that differences within it can be seen
+  const encoded = field && manifest.data?.variables[field.variable].encoding
+  const whole = useMemo(
+    () =>
+      frames.isWhole && encoded && grid.data && circle && !isTide
+        ? playRange(frames.bytes, encoded, grid.data, boundsRound(circle))
+        : null,
+    [frames, encoded, grid.data, circle, isTide]
+  )
+  // While more hours of the same scene are fetched the colours stay as they are
+  const [fitted, setFitted] = useState({ key: "", range: whole })
+  if (whole && scene && (fitted.key !== scene.key || fitted.range !== whole))
+    setFitted({ key: scene.key, range: whole })
+  const here = whole ?? (fitted.key === scene?.key ? fitted.range : null)
   const colours = useMemo((): ColorScale | null => {
     if (isDepth) {
       if (!seaFloor.data) return null
@@ -324,12 +345,6 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
       return depthScale(grid, depths.array, circle && boundsRound(circle))
     }
     if (!field || !manifest.data || !series) return null
-    const encoding = manifest.data.variables[field.variable].encoding
-    // Fitted to the water shown, so that differences within it can be seen
-    const here =
-      frames.isWhole && grid.data && circle && !isTide
-        ? playRange(frames.bytes, encoding, grid.data, boundsRound(circle))
-        : null
     const v = variableById(field.variable)
     return makeColorScale(
       v.ramp(),
@@ -338,18 +353,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     )
     // `field` is made anew at every render: `variable` stands for it
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    variable,
-    isTide,
-    isDepth,
-    seaFloor.data,
-    scene,
-    manifest.data,
-    series,
-    frames,
-    grid.data,
-    circle,
-  ])
+  }, [variable, isDepth, seaFloor.data, manifest.data, series, here, circle])
 
   // Only the waters it is about and what is next to them: the rest would draw
   // the eye away
@@ -529,7 +533,6 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
 
   const pair = field ? frames.at(offset + clock.hour) : null
   const heldWithin = hold(within)
-  const encoding = field && manifest.data?.variables[field.variable].encoding
   return {
     /** Null until it is known */
     area,
@@ -551,14 +554,14 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
             blend: 0,
             within: heldWithin,
           }
-        : pair && grid.data && encoding && colours
+        : pair && grid.data && encoded && colours
           ? {
               grid: grid.data as OceanGrid,
               scale: colours,
               // Held: the arrays are large, and React's dev build looks through
               // whatever a component is given (held.ts)
-              values: hold(decodeFrame(pair.now, encoding)),
-              valuesNext: hold(decodeFrame(pair.next, encoding)),
+              values: hold(decodeFrame(pair.now, encoded)),
+              valuesNext: hold(decodeFrame(pair.next, encoded)),
               blend: pair.blend,
               within: heldWithin,
             }
@@ -590,6 +593,19 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
       setClock((clock) => ({ ...clock, playing })),
     setHour: (hour: number) =>
       setClock((clock) => ({ ...clock, hour, playing: false })),
+    /** Play other hours of the forecast, UTC ms: on from the time shown, or
+     * from the nearest to it that is still played */
+    setHours: (first: number, last: number) => {
+      if (!scene || from === null) return
+      setClip({ of: scene.key, from: first, to: last })
+      setClock((clock) => ({
+        ...clock,
+        hour:
+          Math.min(last, Math.max(first, from + clock.hour * HOUR_MS)) /
+            HOUR_MS -
+          first / HOUR_MS,
+      }))
+    },
   }
 }
 
