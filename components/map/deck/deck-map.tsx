@@ -45,7 +45,12 @@ import { ModeToggle } from "@/components/theme-toggle"
 
 import { Attribution } from "../attribution"
 import MapScale, { MapBounds } from "../map-scale"
-import { BASEMAP_TILES, basemapColors, basemapLayers } from "./basemap"
+import {
+  BASEMAP_TILES,
+  basemapColors,
+  basemapLayers,
+  type RGBA,
+} from "./basemap"
 import {
   BathymetryMode,
   DEEP_WATER_SHADE,
@@ -209,6 +214,8 @@ export interface DeckMapProps {
   initialLong: number
   /** Initial zoom, in the site's (Leaflet) zoom scale */
   zoom: number
+  /** The latitude and longitude scales along the map's edges */
+  showScale?: boolean
   /** Initial camera pitch in degrees (0 = straight down). */
   initialPitch?: number
   /**
@@ -289,6 +296,8 @@ export interface DeckMapProps {
   fullscreenScale?: boolean
   /** The map credits as one short line and a button for the rest (small maps) */
   compactAttribution?: boolean
+  /** The line along the sea's edge, when it is not to be the basemap's */
+  coastline?: { color: RGBA; width: number }
   /** Panel docked to the bottom of the map (time slider, etc). */
   controls?: ReactNode
   /**
@@ -309,6 +318,17 @@ export interface DeckMapProps {
    * (`priority`, then the order given).
    */
   landPanels?: LandPanel[]
+  /** The page's own switches, under the map's buttons at the top left */
+  switches?: MapSwitch[]
+}
+
+export interface MapSwitch {
+  label: string
+  /** What a click does now: "Hide the river plumes" */
+  title: string
+  icon: ReactNode
+  isOn: boolean
+  onToggle: () => void
 }
 
 /** A map narrower than this keeps its land panels at home, px */
@@ -396,6 +416,7 @@ function DeckMap({
   initialLat,
   initialLong,
   zoom,
+  showScale = true,
   initialPitch = DEFAULT_3D_PITCH,
   layers,
   overlayLayers,
@@ -414,11 +435,13 @@ function DeckMap({
   fixedBounds,
   zoomable = false,
   compactAttribution = false,
+  coastline,
   fullscreenScale = true,
   controls,
   heightClassName = "max-h-[80vh] min-h-[80vh]",
   overlay,
   landPanels: givenPanels,
+  switches,
 }: DeckMapProps) {
   // On a page whose map fills the window, the map is as large as the frame
   // the page puts round it; on a phone it is a block like any other
@@ -755,6 +778,9 @@ function DeckMap({
 
   // See needsSharperCover in terrain.ts
   const detailZoom = Math.ceil(viewState.zoom + 0.5)
+  // As text: a page may write the colour anew at every render
+  const coastColor = (coastline?.color ?? colors.coastline).join()
+  const coastWidth = coastline?.width
   const terrainLayer = useMemo(
     () =>
       new TerrainTilesLayer({
@@ -767,7 +793,8 @@ function DeckMap({
         // Draw the mesh in the land colour; the vector basemap is draped on it
         operation: "terrain+draw",
         color: colors.background.slice(0, 3) as [number, number, number],
-        coastColor: colors.coastline,
+        coastColor: coastColor.split(",").map(Number) as RGBA,
+        ...(coastWidth && { coastWidth }),
         material: TERRAIN_MATERIAL,
         seaMaskId: SEA_MASK_ID,
         detailZoom,
@@ -776,7 +803,7 @@ function DeckMap({
         // yields "Picked non-existent layer" errors on every hover.
         pickable: true,
       }),
-    [colors, terrainMode, detailZoom, relief]
+    [colors, coastColor, coastWidth, terrainMode, detailZoom, relief]
   )
 
   const zoomBucket = viewState.zoom >= 10
@@ -897,7 +924,7 @@ function DeckMap({
     >
       {/* Scales sit outside the map normally and are drawn inside it, between
           the controls, in fullscreen */}
-      {!isFullscreen && !fillsWindow && (
+      {showScale && !isFullscreen && !fillsWindow && (
         <MapScale isHorizontal bounds={axisBounds} />
       )}
 
@@ -1050,6 +1077,17 @@ function DeckMap({
               <LuPanelsTopLeft />
             </MapButton>
           )}
+          {switches?.map(({ label, title, icon, isOn, onToggle }) => (
+            <MapButton
+              key={label}
+              title={title}
+              aria-label={label}
+              aria-pressed={isOn}
+              onClick={onToggle}
+            >
+              {icon}
+            </MapButton>
+          ))}
         </div>
         )}
 
@@ -1114,7 +1152,7 @@ function DeckMap({
           <div>{controls}</div>
         </div>
 
-        {showFullscreenScale && scaleInsets && (
+        {showScale && showFullscreenScale && scaleInsets && (
           <>
             <MapScale
               isHorizontal
@@ -1130,7 +1168,7 @@ function DeckMap({
         )}
       </div>
 
-      {!isFullscreen && !fillsWindow && (
+      {showScale && !isFullscreen && !fillsWindow && (
         <MapScale isHorizontal={false} bounds={axisBounds} />
       )}
     </div>

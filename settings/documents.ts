@@ -88,6 +88,10 @@ export const Documents: Paths[] = [
         noLink: true,
         items: [
           {
+            title: "Ask the Data",
+            href: "/ask",
+          },
+          {
             title: "Ocean Forecast: Next Three Days",
             href: "/ocean/forecast",
           },

@@ -27,6 +27,7 @@ import SectionPlot, {
 } from "@/components/charts/section-plot"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
+import { ModelCheckNote, useModelCheck } from "@/components/map/model-check"
 
 import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, { type PageAbout } from "../_shared/ExplorerLayout"
@@ -40,7 +41,6 @@ import {
 } from "../_shared/useOcean"
 import { useReducedMotion } from "../_shared/useReducedMotion"
 import { useStartCamera } from "../_shared/useStartCamera"
-import BiasNote from "../hypoxia/BiasNote"
 import { monthIndex, monthKey } from "../hypoxia/months"
 
 // deck.gl needs WebGL, so the map only renders in the browser
@@ -126,6 +126,9 @@ function frameCache(size: number, monthCount: number, hasClimatology: boolean) {
     return out
   }
 }
+
+/** Casts this close to a line are used to check it */
+const NEAR_LINE_KM = 10
 
 export default function SectionsExplorer({
   children,
@@ -502,6 +505,26 @@ export default function SectionsExplorer({
       </>
     ) : null
 
+  // The model against the casts made near the line
+  const measured = useModelCheck(true)
+  const lineCells = useMemo(
+    () =>
+      measured && section
+        ? measured.cells.filter((c) =>
+            section.lat.some(
+              (lat, i) =>
+                Math.hypot(
+                  c.lat - lat,
+                  (c.lng - section.lon[i]) * Math.cos((lat * Math.PI) / 180)
+                ) *
+                  111 <=
+                NEAR_LINE_KM
+            )
+          )
+        : null,
+    [measured, section]
+  )
+
   const plot = (
     <div className="not-prose relative mt-1">
       <SectionPlot
@@ -542,7 +565,18 @@ export default function SectionsExplorer({
           </span>
         </p>
       )}
-      {variable === "oxygen" && <BiasNote short />}
+      <ModelCheckNote
+        check={measured}
+        cells={lineCells}
+        spec={{
+          question: {
+            field: variable,
+            band: "column",
+            month: (shownMonth % 12) + 1,
+          },
+          note: "All depths together, within 10 km of this line.",
+        }}
+      />
     </div>
   )
 
