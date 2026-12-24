@@ -129,6 +129,7 @@ const TOOL_LABELS: Record<string, string> = {
   drift_from_now: "Where the water goes from now",
   water_speed: "How fast the water moves",
   compare_waters: "The waters compared",
+  find_drifters: "Single drifters",
   drifters_arriving_near: "Drifters arriving at a place",
   tide_forecast: "Tide forecast",
   forecast_conditions: "Ocean forecast",

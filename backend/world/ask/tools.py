@@ -306,20 +306,90 @@ COMPARISONS = {
 }
 
 
+MAX_FOUND = 3
+
+
+def _length(path):
+    return sum(km_between(a[1], a[0], b[1], b[0]) for a, b in zip(path, path[1:]))
+
+
+def _straight(path):
+    return km_between(path[0][1], path[0][0], path[-1][1], path[-1][0])
+
+
+def find_drifters(released_in=None, passes_through=None, ends_in=None, order="longest",
+                  first_date=None, last_date=None):
+    """Single drifters, by both measures of how far they go"""
+    longest = _one_of(order, "order", ["longest", "shortest"]) == "longest"
+    asked = {key: _water(water) for key, water in (
+        ("released_in", released_in), ("passes_through", passes_through),
+        ("ends_in", ends_in)) if water}
+    found = []
+    for area in AREAS:
+        try:
+            forecasts = _forecasts(area, first_date, last_date)
+        except ToolError:
+            continue  # the other area may have some
+        for forecast in forecasts:
+            for number, (path, where) in enumerate(_paths(forecast)):
+                parts = {"released_in": where[:1], "passes_through": where,
+                         "ends_in": where[-1:]}
+                if all(any(map(is_in, parts[key])) for key, (_, is_in) in asked.items()):
+                    found.append((_length(path), _straight(path), forecast, number, path, where))
+    if not found:
+        raise ToolError("no drifter does that: ask for less, or about a larger water")
+
+    def described(row):
+        length, straight, forecast, number, path, where = row
+        waters = list(dict.fromkeys(r["name"] if r else UNNAMED for r in where))
+        return {
+            "id": f"{forecast.id}-{number}",
+            "km_along_its_path": round(length, 1), "km_as_the_crow_flies": round(straight, 1),
+            "starts_in": waters[0], "starts_at": _pacific(forecast.times[0]),
+            "ends_in": where[-1]["name"] if where[-1] else UNNAMED,
+            "ends_at": _pacific(forecast.times[-1]),
+            "waters_on_the_way": waters[:8],
+        }
+
+    def first_by(measure):
+        return [described(row) for row in
+                sorted(found, key=lambda row: row[measure], reverse=longest)[:MAX_FOUND]]
+
+    return {**{key: name for key, (name, _) in asked.items()},
+            "drifters_that_match": len(found),
+            f"{order}_along_the_path": first_by(0),
+            f"{order}_as_the_crow_flies": first_by(1),
+            "note": "The path counts every turn with the tide; as the crow flies is from the "
+                    "start straight to the end. To show one on the map mark: drifter; its id"}
+
+
+def drifter_paths(ids) -> dict:
+    """The paths of drifters by the ids that find_drifters gives them"""
+    rows = []
+    for text in ids:
+        forecast_id, _, number = text.partition("-")
+        try:
+            forecast = DriftForecast.objects.get(id=int(forecast_id))
+            path, where = _paths(forecast)[int(number)]
+        except (ValueError, IndexError, DriftForecast.DoesNotExist):
+            raise ToolError(f"there is no drifter {text}")
+        rows.append((forecast, path, where[0]))
+    forecast = rows[0][0]
+    if any(other.id != forecast.id for other, _, _ in rows):
+        raise ToolError("drifters of different forecasts")
+    return {"times": forecast.times, "paths": [path for _, path, _ in rows],
+            "starts": [region for _, _, region in rows],
+            "km": [[round(_length(path), 1), round(_straight(path), 1)] for _, path, _ in rows]}
+
+
 def compare_waters(by, area="puget_sound"):
     key = COMPARISONS[_one_of(by, "by", COMPARISONS)]
     [forecast] = _forecasts(area, None, None)
     hours = (forecast.times[-1] - forecast.start).total_seconds() / 3600
-    groups, longest = {}, None
+    groups = {}
     for path, where in _paths(forecast):
-        travelled = sum(km_between(a[1], a[0], b[1], b[0]) for a, b in zip(path, path[1:]))
         start, end = ((r["name"] if r else UNNAMED) for r in (where[0], where[-1]))
-        from_start = km_between(path[0][1], path[0][0], path[-1][1], path[-1][0])
-        groups.setdefault(start, []).append((travelled, from_start, end == start))
-        if longest is None or travelled > longest["km_travelled"]:
-            longest = {"km_travelled": travelled, "km_from_start": round(from_start, 1),
-                       "released_in": start, "released_at": _pacific(forecast.times[0]),
-                       "ends_in": end, "ends_at": _pacific(forecast.times[len(path) - 1])}
+        groups.setdefault(start, []).append((_length(path), _straight(path), end == start))
     rows = [{
         "released_in": name, "drifters": len(group),
         "median_km_travelled": round(median(g[0] for g in group), 1),
@@ -327,9 +397,7 @@ def compare_waters(by, area="puget_sound"):
         "percent_ending_where_released": round(100 * sum(g[2] for g in group) / len(group)),
     } for name, group in groups.items() if len(group) >= MIN_DRIFTERS and name != UNNAMED]
     rows.sort(key=lambda row: -row[key])
-    longest["km_travelled"] = round(longest["km_travelled"], 1)
     return {"released": _pacific(forecast.start), "hours": hours,
-            "single_longest_track": longest,
             "sorted_by": key, "most": rows[:8], "least": rows[8:][-5:],
             "note": f"Only waters where at least {MIN_DRIFTERS} drifters are released."}
 
@@ -841,14 +909,6 @@ def _drifter_area(inside):
     return "willapa_grays_harbor" if lat < 47.2 and lon < -123.5 else "puget_sound"
 
 
-def drifter_hours(inside):
-    """When the latest drifters of a part of the sea begin and end"""
-    if not inside.any():
-        raise ToolError("no drifters there")
-    [forecast] = _forecasts(_drifter_area(inside), None, None)
-    return forecast.times[0], forecast.times[-1]
-
-
 def water_report(water):
     name, _, inside = _cells(water)
     manifest = fields.latest()
@@ -992,10 +1052,19 @@ _TOOLS = [
           "How fast the surface water moves in a named water in the latest forecast: the "
           "fastest, when and where, and the typical speed.",
           {"water": _WATER["water"], "area": _CIRCLE["area"]}, ["water", "area"]),
+    _tool(find_drifters,
+          "Finds single drifters: the longest or shortest paths of all, or of those released in, "
+          "passing through or ending in a water, with where and when each starts and ends. For "
+          "any question about one drifter, a path, or the longest or furthest. Combine the "
+          "waters for questions such as: does any go from the South Sound to Admiralty Inlet?",
+          {**{key: _WATER["water"] for key in ("released_in", "passes_through", "ends_in")},
+           "order": {"type": "STRING", "enum": ["longest", "shortest"],
+                     "description": "default longest"},
+           "first_date": _WATER["first_date"], "last_date": _WATER["last_date"]}),
     _tool(compare_waters,
-          "Compares the waters by the drifters released in them, over the latest forecast, and "
-          "gives the single longest track. For questions such as which water, region or drifter "
-          "goes furthest, or where water stays the longest.",
+          "Compares the waters by the drifters released in them, over the latest forecast: "
+          "gives medians for each. For questions such as from which water drifters go furthest, "
+          "or where water stays the longest. For single drifters use find_drifters.",
           {"by": {"type": "STRING", "enum": list(COMPARISONS)}, "area": _CIRCLE["area"]},
           ["by", "area"]),
     _tool(drifters_arriving_near,

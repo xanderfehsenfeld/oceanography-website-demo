@@ -71,7 +71,7 @@ export const fieldOf = ({ layer, level = "surface" }: Scene) =>
     ? { variable: "zeta", level: "surface" }
     : layer === "plumes"
       ? { variable: "salt", level: "surface" }
-      : ["drifters", "arriving", "longest", "samples", "place"].includes(layer)
+      : ["drifters", "arriving", "drifter", "samples", "place"].includes(layer)
         ? null
         : { variable: layer, level }
 
@@ -81,8 +81,7 @@ export const drifterSetAt = ({ lat, lng }: Circle): DrifterSetId =>
 
 /**
  * The drifters that are in some waters at a time or, `arriving`, that come
- * into them later, and their way from then on. For `longest` only the one of
- * those in them that goes furthest.
+ * into them later, and their way from then on.
  */
 export function driftsOf(
   set: DrifterSet,
@@ -121,17 +120,8 @@ export function driftsOf(
         : startsIn
     if (isWanted) drifts.push({ path, hours })
   })
-  if (layer !== "longest" || !drifts.length) return drifts
-  return [drifts.reduce((a, b) => (lengthOf(b) > lengthOf(a) ? b : a))]
+  return drifts
 }
-
-/** How far a drifter goes, in degrees of latitude */
-const lengthOf = ({ path }: Drift) =>
-  path.reduce((sum, [lng, lat], i) => {
-    const [before, from] = path[Math.max(0, i - 1)]
-    const across = (lng - before) * Math.cos((lat * Math.PI) / 180)
-    return sum + Math.hypot(across, lat - from)
-  }, 0)
 
 /** Where a drifter is at an hour of its scene */
 export function placeAt({ path, hours }: Drift, hour: number) {
@@ -147,7 +137,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   const reducedMotion = useReducedMotion()
   const field = scene && fieldOf(scene)
   const isDrift =
-    scene !== null && ["drifters", "arriving", "longest"].includes(scene.layer)
+    scene !== null && ["drifters", "arriving", "drifter"].includes(scene.layer)
 
   const waterBounds = useMemo(
     () => (scene && waters ? boundsOf(waters, scene.waters) : null),
@@ -213,7 +203,9 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   }, [variable, scene, manifest.data, series, frames, grid.data, circle])
 
   // ── drifters ──────────────────────────────────────────────────────────────
-  const setId = isDrift ? (circle ? drifterSetAt(circle) : "PS") : null
+  // Single drifters come with their paths
+  const setId =
+    isDrift && !scene?.paths ? (circle ? drifterSetAt(circle) : "PS") : null
   const drifters = useSWR(
     setId ? ["ask-drifters", setId] : null,
     () => loadDrifters(setId!),
@@ -221,9 +213,11 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   )
   const drifts = useMemo(
     () =>
-      isDrift && drifters.data && waters && from !== null && to !== null
-        ? driftsOf(drifters.data, scene, waters, from, to)
-        : null,
+      scene?.paths
+        ? scene.paths.map((path) => ({ path, hours: scene.hours ?? [] }))
+        : isDrift && drifters.data && waters && from !== null && to !== null
+          ? driftsOf(drifters.data, scene, waters, from, to)
+          : null,
     [isDrift, drifters.data, waters, scene, from, to]
   )
 
@@ -270,16 +264,23 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   // ── where to look ─────────────────────────────────────────────────────────
   const error = (manifest.error ?? grid.error ?? drifters.error) as unknown
   const area = useMemo((): Circle | null => {
+    // Single paths are looked at by themselves, not in all of the water they
+    // start in
+    if (scene?.paths) {
+      const all = {
+        west: Infinity,
+        south: Infinity,
+        east: -Infinity,
+        north: -Infinity,
+      }
+      for (const [lng, lat] of scene.paths.flat()) grow(all, lng, lat)
+      return circleRound(all)
+    }
     if (!waterBounds) return null
     // The drifters' whole way, once it is known
     if (isDrift && !drifts && !error) return null
     if (!drifts?.length) return circleRound(waterBounds)
-    // One path is looked at by itself, not in all of the water it starts in
-    const [[west0, south0]] = drifts[0].path
-    const all =
-      scene?.layer === "longest"
-        ? { west: west0, east: west0, south: south0, north: south0 }
-        : { ...waterBounds }
+    const all = { ...waterBounds }
     const points = drifts.flatMap(({ path }) => path)
     const inner = (values: number[]) => {
       values.sort((a, b) => a - b)

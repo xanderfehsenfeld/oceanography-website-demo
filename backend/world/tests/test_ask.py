@@ -83,10 +83,36 @@ class DrifterToolTests(TestCase):
         self.assertEqual(result["fastest_of_whole_forecast"]["cm_per_s"], 2)
         self.assertIn("2026-12-2", result["fastest_still_to_come"]["in_the_hour_from"])
 
-    def test_comparison_names_the_longest_track(self):
+    def test_comparison_leaves_out_waters_with_few_drifters(self):
         result = tools.run("compare_waters", {"by": "track_length", "area": "puget_sound"})
-        self.assertAlmostEqual(result["single_longest_track"]["km_travelled"], 5.4, delta=0.1)
-        self.assertEqual(result["most"], [])  # fewer than five drifters anywhere
+        self.assertEqual(result["most"], [])
+
+    def test_finds_single_drifters_and_shows_them(self):
+        archive_forecast("wgh0_tracks.json", [
+            drift(-124.0, 46.60, 0),
+            # There and back: a long path that ends where it began
+            {"x": [-124.0 + 0.01 * (i % 2) for i in range(len(LABELS))],
+             "y": [46.60] * len(LABELS)}], [{"t": LABELS}])
+        result = tools.run("find_drifters", {})
+        self.assertEqual(result["drifters_that_match"], 5)
+        path, line = (result[f"longest_{by}"][0]
+                      for by in ("along_the_path", "as_the_crow_flies"))
+        self.assertGreater(path["km_along_its_path"], 50)
+        self.assertLess(path["km_as_the_crow_flies"], 1)
+        self.assertAlmostEqual(line["km_as_the_crow_flies"], 5.4, delta=0.1)
+
+        with patch("world.ask.scenes._tide", return_value={}):
+            scene = scenes.scene_of(f"drifter; {line['id']}")
+        self.assertEqual(len(scene["paths"]), 1)
+        self.assertEqual(len(scene["paths"][0]), len(scene["hours"]))
+        for wrong in ("drifter; 0-0", "drifter; Elliott Bay", "drifter; " + line["id"] + "999"):
+            self.assertIsNone(scenes.scene_of(wrong), wrong)
+
+    def test_finds_drifters_by_where_they_go(self):
+        everywhere = tools.run("find_drifters", {"released_in": "Main Basin"})
+        self.assertEqual(everywhere["drifters_that_match"], 3)
+        self.assertIn("no drifter", tools.run(
+            "find_drifters", {"released_in": "Main Basin", "ends_in": "Dabob Bay"})["error"])
 
     def test_dates_without_a_forecast(self):
         result = tools.run("drifters_released_near", {
@@ -258,16 +284,6 @@ class SceneTests(SimpleTestCase):
         self.assertEqual(scenes.scene_of("temp; everywhere")["waters"], [])
         for wrong in ("gold; Elliott Bay", "temp; Atlantis", "temp@7; Elliott Bay", "temp"):
             self.assertIsNone(scenes.scene_of(wrong), wrong)
-
-    def test_the_longest_drifter_is_shown_over_its_whole_forecast(self, *_):
-        begin = datetime(2026, 12, 24, tzinfo=UTC)
-        with patch("world.ask.scenes.tools.drifter_hours",
-                   return_value=(begin, begin + timedelta(hours=72))):
-            scene = scenes.scene_of("longest; Elliott Bay; 2026-12-23T12:00 to 2026-12-23T18:00")
-        self.assertEqual(scene["from"], "2026-12-24T00:00:00+00:00")
-        self.assertEqual(scene["to"], "2026-12-27T00:00:00+00:00")
-        with patch("world.ask.scenes.tools.drifter_hours", side_effect=tools.ToolError("none")):
-            self.assertIsNone(scenes.scene_of("longest; Elliott Bay"))
 
     def test_rivers_are_named_only_where_fresh_water_is_the_subject(self, *_):
         self.assertIn("rivers", scenes.scene_of("salt; Elliott Bay"))

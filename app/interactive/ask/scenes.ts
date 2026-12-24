@@ -19,7 +19,7 @@ export interface Scene {
     | "tide"
     | "drifters"
     | "arriving"
-    | "longest"
+    | "drifter"
     | "plumes"
     | "samples"
     | "place"
@@ -38,6 +38,11 @@ export interface Scene {
   rivers?: [name: string, lat: number, lng: number][]
   /** The sea level there (or `where`) over the forecast, hourly from `start` */
   tide?: { where: string; start: string; metres: (number | null)[] }
+  /** For single drifters: where each is at `hours` from the start, and how far
+   * it goes, along its path and as the crow flies */
+  paths?: [lng: number, lat: number][][]
+  hours?: number[]
+  km?: [path: number, straight: number][]
   /** For samples: where they were taken, as latitude and longitude */
   points?: [number, number][]
   casts?: number

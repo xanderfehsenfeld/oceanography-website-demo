@@ -22,8 +22,8 @@ from .waters import UnknownWater, find_water, numbers_of
 FIELDS = ["temp", "salt", "oxygen", "phytoplankton", "NO3", "PH", "ARAG"]
 LEVELS = ["surface", "10", "30", "100", "bottom"]
 # What else can be shown: the sea level, drifters that are in a water or that
-# come into it, the one released in it that goes furthest, fresh plumes, where samples were taken, or only where it is
-OTHERS = ["tide", "drifters", "arriving", "longest", "plumes", "samples", "place"]
+# come into it, single drifters by their ids, fresh plumes, where samples were taken, or only where it is
+OTHERS = ["tide", "drifters", "arriving", "drifter", "plumes", "samples", "place"]
 MAX_WATERS = 4
 MAX_POINTS = 400
 # The fresh water's own subject: elsewhere the rivers' names would be clutter
@@ -101,6 +101,29 @@ def _plume_edge(numbers) -> dict:
             "edge": round(plume["surroundings"] - plumes.FRESHER, 2)}
 
 
+def _single_drifters(ids) -> dict | None:
+    """Drifters alone, over their own whole forecast, with their paths: it can
+    be another forecast than the one the page has"""
+    try:
+        found = tools.drifter_paths([part.strip() for part in ids.split("+")][:MAX_WATERS])
+        times, starts = found["times"], [region for region in found["starts"] if region]
+        scene = {
+            "layer": "drifter",
+            "water": " and ".join(dict.fromkeys(r["name"] for r in starts)) or "Unnamed water",
+            "waters": list(dict.fromkeys(r["id"] for r in starts)),
+            "from": times[0].isoformat(), "to": times[-1].isoformat(),
+            "hours": [(time - times[0]).total_seconds() / 3600 for time in times],
+            "paths": [[[round(x, 5), round(y, 5)] for x, y in path] for path in found["paths"]],
+            "km": found["km"],
+        }
+        if starts:
+            name = starts[0]["name"]
+            scene |= _tide(name, numbers_of(name)[1])
+    except (requests.RequestException, tools.ToolError):
+        return None
+    return scene
+
+
 def scene_of(text) -> dict | None:
     """The scene a mark asks for: "layer; water + water; from to until". None
     if there is no such thing"""
@@ -111,6 +134,8 @@ def scene_of(text) -> dict | None:
     level = re.sub(r"(?<=\d)\s*m$", "", level.strip().lower()) or "surface"
     if layer is None or level not in LEVELS:
         return None
+    if layer == "drifter":
+        return _single_drifters(waters)
     names, numbers = [], frozenset()
     try:
         for water in waters.split("+")[:MAX_WATERS]:
@@ -137,12 +162,7 @@ def scene_of(text) -> dict | None:
             scene |= _rivers(numbers)
         if layer == "place":
             return scene
-        if layer == "longest":
-            # It is the longest over the drifters' whole forecast, which can
-            # be newer than that of the ocean
-            begin, until = tools.drifter_hours(fields.cells_in(numbers))
-        else:
-            begin, until = _window(when)
+        begin, until = _window(when)
         scene |= {"from": begin.isoformat(), "to": until.isoformat()}
         scene |= _tide(names[0], numbers)
         if layer == "plumes":

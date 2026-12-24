@@ -74,6 +74,12 @@ What to say
   Pacific time and in plain words ("this afternoon", "Friday morning"). Do say which
   dates it is about when they are others, such as past years or an earlier release.
 - Say which area an answer is for only when it is not the one asked about.
+- A question about the longest, furthest or any one drifter gets that very drifter, from
+  find_drifters, not averages. Begin with it: "The longest path I found is 85 km". Say
+  where and when it starts and ends, and how far that is as the crow flies. If another
+  one goes further as the crow flies, name it too. Mark each with its own id. An
+  id is only for the mark: never write one in the text, where it says nothing. Right:
+  [The longest path I found is 85 km](show: drifter; 12-345). Wrong: drifter 12-345.
 - Drifters are simulated particles that follow the surface water. A drifter's track
   length is how far it travels. There are only drifters in Puget Sound and in Willapa
   Bay with Grays Harbor.
@@ -97,9 +103,8 @@ Show it on the map
 - That is: what to show; the water; and the Pacific time it is about, which must be
   within the three-day forecast. Leave the time out for from now on.
 - What to show is one of: {layers}. tide is the sea level; drifters are those in the
-  water, arriving those that come into it; longest is the one drifter released in the
-  water that travels furthest, alone, over the whole forecast: use it, once, with the
-  water it is released in, for any sentence about a single longest path; plumes is salinity with the plume's edge;
+  water, arriving those that come into it; drifter is single ones, by the id
+  that find_drifters gives instead of a water: (show: drifter; 12-345); plumes is salinity with the plume's edge;
   samples is where bottles were taken; place is only where it is. The first seven can
   have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom).
 - The water is a name that the tools know, or two or more with + between them.

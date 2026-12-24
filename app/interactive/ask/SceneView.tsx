@@ -53,7 +53,8 @@ export function titleOf(scene: Scene): string {
   if (scene.layer === "plumes") return "River plume: surface salinity"
   if (scene.layer === "drifters") return "Where the water goes"
   if (scene.layer === "arriving") return "Where the water comes from"
-  if (scene.layer === "longest") return "The longest drifter path"
+  if (scene.layer === "drifter")
+    return scene.paths?.length === 1 ? "One drifter’s path" : "Drifters’ paths"
   if (scene.layer === "samples") return "Real samples, 2013-2023"
   if (scene.layer === "place") return scene.water
   const level = scene.level ?? "surface"
@@ -238,10 +239,18 @@ export function SceneLegend({ scene, stage }: { scene: Scene; stage: Stage }) {
               <span>Start</span>
               <span>{Math.round(stage.span)} hours later</span>
             </p>
-            <p>
-              {stage.drifts.length} simulated{" "}
-              {stage.drifts.length === 1 ? "drifter" : "drifters"}
-            </p>
+            {scene.km ? (
+              scene.km.map(([path, straight], i) => (
+                <p key={i}>
+                  {path} km along its path, {straight} km as the crow flies
+                </p>
+              ))
+            ) : (
+              <p>
+                {stage.drifts.length} simulated{" "}
+                {stage.drifts.length === 1 ? "drifter" : "drifters"}
+              </p>
+            )}
           </>
         ) : (
           <p>No simulated drifter does this in these hours.</p>
