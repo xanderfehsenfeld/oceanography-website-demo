@@ -29,6 +29,7 @@ import type { LandPanel } from "@/components/map/deck/land/land-overlay";
 import DataNotice from "../_shared/DataNotice";
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout";
 import MapLegend from "../_shared/MapLegend";
+import { checkSpec } from "../_shared/modelCheck"
 import PinList from "../_shared/PinList";
 import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins";
 import { placeRegions } from "../_shared/regionPlaces";
@@ -546,6 +547,14 @@ export default function HeatwaveExplorer({
               onCameraChange={(at) => record({ camera: camera.toLink(at) })}
               regions={mapRegions}
               legend={legend}
+              check={checkSpec({
+                variable: "temp",
+                month: (shownMonth % 12) + 1,
+                note:
+                  view === "anomaly"
+                    ? "An error that is there every year cancels out in the anomaly."
+                    : undefined,
+              })}
               landPanels={landPanels}
               readout={readout}
               controls={controls}

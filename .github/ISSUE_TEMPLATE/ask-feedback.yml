@@ -1,0 +1,54 @@
+name: Feedback on an answer
+description: About an answer on the "Ask the Data" page. Its "Give feedback" link fills in all but the first two.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Only the first two are for you to fill in.
+        **Issues are public:** take out anything personal, also from the question and the conversation.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it about?
+      multiple: true
+      options:
+        - The answer is wrong
+        - The answer misses something
+        - The map shows the wrong thing, or nothing
+        - The page did not work
+        - It was good
+        - Something else
+  - type: textarea
+    id: feedback
+    attributes:
+      label: What happened, and what did you expect?
+      description: A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+  - type: textarea
+    id: answer
+    attributes:
+      label: Answer
+  - type: textarea
+    id: shown
+    attributes:
+      label: On the map
+      description: What the answer can show, and the words that show it
+  - type: textarea
+    id: tools
+    attributes:
+      label: Looked up
+      description: What the assistant read for the answer
+  - type: textarea
+    id: earlier
+    attributes:
+      label: Earlier in the conversation
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: The model, the time, the page and the browser

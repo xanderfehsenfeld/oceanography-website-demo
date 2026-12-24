@@ -1,0 +1,323 @@
+import type { MapBounds } from "@/components/map/map-scale"
+
+import type { OceanWaters } from "./waters"
+
+/** A river, by its mouth */
+export type River = [name: string, lat: number, lng: number]
+
+/** What the map shows for a phrase of an answer (backend/world/ask/scenes.py) */
+export interface Scene {
+  /** Unlike any other scene's on the page */
+  key: string
+  /** Its number in the answer: the phrase links to #1, #2… */
+  id: number
+  layer:
+    | "temp"
+    | "salt"
+    | "oxygen"
+    | "phytoplankton"
+    | "NO3"
+    | "PH"
+    | "ARAG"
+    | "tide"
+    | "depth"
+    | "drifters"
+    | "arriving"
+    | "drifter"
+    | "plumes"
+    | "samples"
+    | "sample"
+    | "place"
+  /** The water's name, or the names of several */
+  water: string
+  /** The waters' ids; none for the whole map */
+  waters: string[]
+  level?: string
+  /** Of a question that is not answered yet */
+  isAsked?: boolean
+  /** The hours to play, ISO times */
+  from?: string
+  to?: string
+  /** For the depth: where the sea is deepest there, and how deep, m */
+  deepest?: [lat: number, lng: number, metres: number]
+  /** For plumes: whose it is, and the salinity along its edge */
+  river?: string
+  edge?: number
+  /** The mouths of rivers to name, where fresh water is the subject */
+  rivers?: River[]
+  /** The sea level there (or `where`) over the forecast, hourly from `start` */
+  tide?: { where: string; start: string; metres: (number | null)[] }
+  /** For single drifters: where each is at `hours` from the start, and how far
+   * it goes, along its path and as the crow flies */
+  paths?: [lng: number, lat: number][][]
+  hours?: number[]
+  km?: [path: number, straight: number][]
+  /** For samples: where they were taken, as latitude and longitude */
+  points?: [number, number][]
+  casts?: number
+  sample?: Sample
+}
+
+/** One real sample, bottle by bottle, and the model at the same place and day */
+export interface Sample {
+  /** YYYY-MM-DD */
+  day: string
+  station: string | null
+  by: string
+  variable: keyof typeof SAMPLED
+  /** Metres, shallowest first */
+  depths: number[]
+  measured: number[]
+  model: (number | null)[]
+  /** How near the model is: "close", "somewhat off" or "far off" */
+  was: string
+}
+
+/** What bottles are tested for (backend/world/ask/samples.py) */
+export const SAMPLED = {
+  temp: { label: "Temperature", units: "°C", digits: 1 },
+  salt: { label: "Salinity", units: "g/kg", digits: 1 },
+  oxygen: { label: "Dissolved oxygen", units: "mmol/m³", digits: 0 },
+  NO3: { label: "Nitrate", units: "mmol/m³", digits: 1 },
+  DIC: { label: "Inorganic carbon", units: "mmol/m³", digits: 0 },
+  alkalinity: { label: "Total alkalinity", units: "mmol/m³", digits: 0 },
+}
+
+/** The answer's text with its phrases as plain words */
+export const withoutLinks = (text: string) =>
+  text.replace(/\[([^[\]\n]+)\]\(#\d+\)/g, "$1")
+
+export type Span =
+  | { kind: "text" | "strong"; text: string }
+  | { kind: "scene"; text: string; id: number }
+
+export interface Block {
+  kind: "paragraph" | "item"
+  spans: Span[]
+}
+
+const INLINE = /\[([^[\]\n]+)\]\(#(\d+)\)|\*\*(.+?)\*\*/g
+
+/** The little Markdown that answers are written in: paragraphs, lists, bold */
+export function parseAnswer(text: string): Block[] {
+  return text
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line) => {
+      const item = /^\s*(?:[-*•]|\d+\.)\s+(.*)$/.exec(line)
+      // It is asked for none, but a heading would be a line in bold
+      const heading = /^#+\s+(.*)$/.exec(line)
+      const spans: Span[] = []
+      if (heading)
+        spans.push({ kind: "strong", text: heading[1].replaceAll("**", "") })
+      else {
+        const inside = item ? item[1] : line
+        let end = 0
+        for (const match of inside.matchAll(INLINE)) {
+          if (match.index > end)
+            spans.push({ kind: "text", text: inside.slice(end, match.index) })
+          spans.push(
+            match[2]
+              ? {
+                  kind: "scene",
+                  // A phrase can be bold itself
+                  text: match[1].replaceAll("**", ""),
+                  id: Number(match[2]),
+                }
+              : { kind: "strong", text: withoutLinks(match[3]) }
+          )
+          end = match.index + match[0].length
+        }
+        if (end < inside.length)
+          spans.push({ kind: "text", text: inside.slice(end) })
+      }
+      return { kind: item ? "item" : "paragraph", spans }
+    })
+}
+
+/** The first `length` characters, without the beginning of a link or of bold */
+export function upTo(text: string, length: number): string {
+  if (length >= text.length) return text
+  const cut = text.slice(0, length)
+  const link = cut.lastIndexOf("[")
+  if (link >= 0 && !/^\[[^[\]\n]*\]\([^)]*\)/.test(cut.slice(link)))
+    return cut.slice(0, link)
+  const bold = cut.lastIndexOf("**")
+  if (bold >= 0 && cut.split("**").length % 2 === 0) return cut.slice(0, bold)
+  // One star of the two that begin bold, not the end of two that close it
+  return /(^|[^*])\*$/.test(cut) ? cut.slice(0, -1) : cut
+}
+
+/** The rectangle that holds some waters, or null for none */
+export function boundsOf(
+  waters: OceanWaters,
+  ids: readonly string[]
+): MapBounds | null {
+  const wanted = new Set(ids)
+  const bounds = {
+    west: Infinity,
+    south: Infinity,
+    east: -Infinity,
+    north: -Infinity,
+  }
+  for (const { water, polygon } of waters.shapes)
+    if (wanted.has(water.id))
+      for (const [lng, lat] of polygon[0]) grow(bounds, lng, lat)
+  return bounds.west < bounds.east ? bounds : null
+}
+
+export function grow(bounds: MapBounds, lng: number, lat: number) {
+  bounds.west = Math.min(bounds.west, lng)
+  bounds.east = Math.max(bounds.east, lng)
+  bounds.south = Math.min(bounds.south, lat)
+  bounds.north = Math.max(bounds.north, lat)
+}
+
+export const KM_PER_DEGREE = 111.2
+/** Smaller than this there is too little round a water to know it by */
+const MIN_RADIUS_KM = 4
+/** Larger than this an area is seen flat: a tilted sea is mostly horizon */
+const TILTED_KM = 60
+const PITCH = 42
+
+export interface Circle {
+  lat: number
+  lng: number
+  km: number
+}
+
+/** The circle that takes in a rectangle, with some room */
+export function circleRound({ west, south, east, north }: MapBounds): Circle {
+  const lat = (south + north) / 2
+  const across = (east - west) * KM_PER_DEGREE * Math.cos((lat * Math.PI) / 180)
+  const along = (north - south) * KM_PER_DEGREE
+  return {
+    lat,
+    lng: (west + east) / 2,
+    km: Math.max(MIN_RADIUS_KM, Math.max(across, along) * 0.58),
+  }
+}
+
+/** From Oregon to the north of Vancouver Island, as the model has it */
+export const WHOLE_REGION: Circle = { lat: 47.7, lng: -124.6, km: 330 }
+/**
+ * Where a small map looks for all of it: it cannot zoom out as far, and would
+ * be mostly the open Pacific. From the outer coast to the end of the Sound.
+ */
+export const INLAND_REGION: Circle = { lat: 48, lng: -123.5, km: 330 }
+
+/** The rectangle round a circle */
+export function boundsRound({ lat, lng, km }: Circle): MapBounds {
+  const dLat = km / KM_PER_DEGREE
+  const dLng = dLat / Math.cos((lat * Math.PI) / 180)
+  return {
+    west: lng - dLng,
+    east: lng + dLng,
+    south: lat - dLat,
+    north: lat + dLat,
+  }
+}
+
+/** How much nearer the camera goes than where the whole circle is seen: what is
+ * looked at seldom fills it */
+const NEARER = 1.3
+
+/** What the camera fits to look at a circle */
+export const viewRound = (circle: Circle): MapBounds =>
+  boundsRound({ ...circle, km: circle.km / NEARER })
+
+export const pitchFor = ({ km }: Circle) => (km <= TILTED_KM ? PITCH : 0)
+
+/** What people call several waters, or one of another name, by their names */
+const ALSO_CALLED: Record<string, string[]> = {
+  "salish sea": [
+    "Strait of Georgia",
+    "Strait of Juan de Fuca",
+    "Haro Strait",
+    "Rosario Strait",
+    "San Juan Channel",
+    "Puget Sound",
+  ],
+  "san juan islands": ["Haro Strait", "Rosario Strait", "San Juan Channel"],
+  "san juans": ["Haro Strait", "Rosario Strait", "San Juan Channel"],
+  "washington coast": ["Washington shelf"],
+  "oregon coast": ["Oregon shelf"],
+}
+
+/**
+ * Waters that share a name are told apart in theirs: "Hale Passage near Carr
+ * Inlet" (scripts/places/own-names.ts)
+ */
+const APART = " near "
+
+/** Every name a question can use, longest first, and the waters it means */
+export function namesOf({ grid, byId }: OceanWaters): [string, string[]][] {
+  const names = new Map<string, string[]>()
+  const add = (name: string, id: string) =>
+    names.set(name.toLowerCase(), [
+      ...(names.get(name.toLowerCase()) ?? []),
+      id,
+    ])
+  for (const { id, basin } of grid.regions)
+    if (basin && byId.has(id)) {
+      add(basin, id)
+      add("Puget Sound", id)
+    }
+  const basins = new Set(names.keys())
+  for (const { name, id } of byId.values()) {
+    if (!basins.has(name.toLowerCase())) add(name, id)
+    // Without what tells them apart: all that share it
+    const [shared, apart] = name.split(APART)
+    if (apart) add(shared, id)
+  }
+  for (const [name, others] of Object.entries(ALSO_CALLED)) {
+    const ids = others.flatMap((other) => names.get(other.toLowerCase()) ?? [])
+    if (ids.length && !names.has(name)) names.set(name, ids)
+  }
+  return [...names].sort(([a], [b]) => b.length - a.length)
+}
+
+/** "here", "this bay": the water picked on the map */
+export const meansThePick = (question: string) =>
+  /\bhere\b|\bth(is|ese) (water|bay|area|place|spot|region|inlet|canal|strait|sound)s?\b/i.test(
+    question
+  )
+
+/** Which of the waters a name can mean: the one picked, if several share it */
+export const meantBy = (
+  name: string,
+  ids: string[],
+  { byId }: OceanWaters,
+  picked?: string
+) => {
+  const own = picked && byId.get(picked)?.name.toLowerCase()
+  return own?.startsWith(name.toLowerCase() + APART) ? [picked!] : ids
+}
+
+const LETTER = /[\p{L}\d]/u
+
+/**
+ * The waters a question names, to look there while it is being answered: the
+ * longest names, and none inside another ("Port Madison Bay", not "Port
+ * Madison" too).
+ */
+export function watersNamedIn(
+  question: string,
+  waters: OceanWaters,
+  /** The id of the one picked on the map */
+  picked?: string
+): string[] {
+  let rest = question.toLowerCase()
+  const found: string[] = []
+  for (const [name, ids] of namesOf(waters)) {
+    const at = rest.indexOf(name)
+    const isWord =
+      at >= 0 &&
+      !LETTER.test(rest[at - 1] ?? " ") &&
+      !LETTER.test(rest[at + name.length] ?? " ")
+    if (!isWord) continue
+    found.push(...meantBy(name, ids, waters, picked))
+    rest = rest.replaceAll(name, " ".repeat(name.length))
+  }
+  return found
+}

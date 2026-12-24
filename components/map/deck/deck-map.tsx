@@ -42,10 +42,16 @@ import type { Held } from "@/lib/ocean/held"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ModeToggle } from "@/components/theme-toggle"
+import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
 import { Attribution } from "../attribution"
 import MapScale, { MapBounds } from "../map-scale"
-import { BASEMAP_TILES, basemapColors, basemapLayers } from "./basemap"
+import {
+  BASEMAP_TILES,
+  basemapColors,
+  basemapLayers,
+  type RGBA,
+} from "./basemap"
 import {
   BathymetryMode,
   DEEP_WATER_SHADE,
@@ -59,6 +65,7 @@ import { heldZooms, holdView, keepWestOf } from "./hold-view"
 import { MapFrameContext, useWideWindow } from "./land/map-frame"
 import { effectiveZoom, placeLabelLayers } from "./place-labels"
 import {
+  depthZ,
   ELEVATION_SOURCE,
   LOW_GROUND_Z,
   reliefForZoom,
@@ -104,6 +111,8 @@ export const SEA_LEVEL_OVERLAY = { depthWriteEnabled: false } as const
 
 /** Zooms closer together than this are the same */
 const AT_HOME = 1e-3
+/** How long the camera takes to tilt for a map of heights */
+const TILT_MS = 900
 const ZOOM_STEPS = new LinearInterpolator(["longitude", "latitude", "zoom"])
 
 /** Gap kept between a fullscreen scale and the controls at its ends, px */
@@ -125,7 +134,7 @@ const HOVER_REFRESH_MS = 250
 const MAP_VIEW = new MapView({ id: "map", repeat: false, farZMultiplier: 60 })
 
 /** Mask of the basemap's sea: the terrain is cut out along it */
-const SEA_MASK_ID = "sea-mask"
+export const SEA_MASK_ID = "sea-mask"
 /** Mask of all the basemap's water: data layers are clipped to it */
 export const WATER_MASK_ID = "water-mask"
 /**
@@ -189,14 +198,18 @@ const TERRAIN_MATERIAL = {
 }
 
 /** A field as it is passed between components: its arrays held (held.ts) */
-export type HeldFieldSpec = Omit<FieldSpec, "values" | "valuesNext"> & {
+export type HeldFieldSpec = Omit<
+  FieldSpec,
+  "values" | "valuesNext" | "within"
+> & {
   values: Held<Float32Array> | null
   valuesNext?: Held<Float32Array> | null
+  within?: Held<Float32Array> | null
   /**
-   * A field of one depth, m: on the floor it shows only where the floor is
-   * deeper than that (see SeaFloorLook's `fieldMinDepth`)
+   * A field of one depth, m, and not of the floor: a level sheet at that
+   * depth, with the bare floor rising through it where it is shallower
    */
-  minDepth?: number
+  depth?: number
 }
 
 export interface DeckMapRenderContext {
@@ -209,8 +222,16 @@ export interface DeckMapProps {
   initialLong: number
   /** Initial zoom, in the site's (Leaflet) zoom scale */
   zoom: number
+  /** The latitude and longitude scales along the map's edges */
+  showScale?: boolean
   /** Initial camera pitch in degrees (0 = straight down). */
   initialPitch?: number
+  /**
+   * For a map that shows heights some of the time: when this turns on the
+   * camera tilts, and when it turns off it looks straight down again. In
+   * between, the reader can turn it as on any map.
+   */
+  tilted?: boolean
   /**
    * Data layers, drawn on top of the terrain and only over water: each is
    * clipped to the basemap's water, per pixel, so nothing is ever painted
@@ -242,6 +263,18 @@ export interface DeckMapProps {
    */
   hoverRefreshKey?: unknown
   onHoverRefresh?: (info: PickingInfo) => void
+  /**
+   * The map has gone fullscreen or back, and with it the element round it that
+   * has `data-fullscreen-frame`, if there is one. Where a page cannot go
+   * fullscreen (iPhones) this is all that happens: the page is to lay that
+   * element over the window.
+   */
+  onFullscreenChange?: (isFullscreen: boolean) => void
+  /**
+   * Opens filling the window, for a link to it. A page cannot go fullscreen
+   * by itself, so it is laid out as where that is not possible at all.
+   */
+  startsFullscreen?: boolean
   /** Called when the user starts/stops dragging, zooming or rotating. */
   onInteractingChange?: (isInteracting: boolean) => void
   onPointerLeave?: () => void
@@ -283,12 +316,19 @@ export interface DeckMapProps {
    */
   zoomable?: boolean
   /**
+   * With `zoomable`: the part of `fixedBounds` the map opens on. Zooming out
+   * shows the rest.
+   */
+  openingBounds?: MapBounds | null
+  /**
    * Draw the latitude/longitude scales over the map in fullscreen. Turn off
    * for maps with their own overlays along the edges (e.g. a colour bar).
    */
   fullscreenScale?: boolean
   /** The map credits as one short line and a button for the rest (small maps) */
   compactAttribution?: boolean
+  /** The line along the sea's edge, when it is not to be the basemap's */
+  coastline?: { color: RGBA; width: number }
   /** Panel docked to the bottom of the map (time slider, etc). */
   controls?: ReactNode
   /**
@@ -309,6 +349,38 @@ export interface DeckMapProps {
    * (`priority`, then the order given).
    */
   landPanels?: LandPanel[]
+  /**
+   * What to fly to: whenever its `key` changes, the camera moves so that
+   * `bounds` fill the part of the map that nothing covers. Back to where the
+   * map opened when it becomes null.
+   */
+  focus?: MapFocus | null
+  /**
+   * A panel over two fifths of the map, on its right. The controls, the credits and the land panels
+   * keep clear of it. Only on a map that fills the window.
+   */
+  sidePanel?: ReactNode
+  /** A bar along the whole bottom, under the controls and the side panel */
+  footer?: ReactNode
+  /** The page's own switches, under the map's buttons at the top left */
+  switches?: MapSwitch[]
+}
+
+export interface MapFocus {
+  key: string
+  bounds: MapBounds
+  /** Camera pitch in degrees (0 = straight down). When only this changes the
+   * map is tilted where it is */
+  pitch?: number
+}
+
+export interface MapSwitch {
+  label: string
+  /** What a click does now: "Hide the river plumes" */
+  title: string
+  icon: ReactNode
+  isOn: boolean
+  onToggle: () => void
 }
 
 /** A map narrower than this keeps its land panels at home, px */
@@ -379,6 +451,54 @@ export function viewOfBounds(
   return { latitude, longitude, zoom, pitch: 0, bearing: 0 }
 }
 
+/** Kept clear round what the map flies to, px; on the left are the buttons */
+const FOCUS_MARGIN = { left: 76, top: 36, right: 36, bottom: 36 }
+/** Closer than this the model's cells are all there is to see */
+const FOCUS_MAX_ZOOM = 12
+const FLIGHT_MS = 1800
+
+/**
+ * The camera that shows `bounds` in the middle of the part of the map that
+ * is left by what covers its `right` and `bottom`, px.
+ */
+export function viewOfFocus(
+  { bounds: { west, south, east, north }, pitch = 0 }: Omit<MapFocus, "key">,
+  size: { width: number; height: number },
+  covered: { right: number; bottom: number }
+) {
+  const left = FOCUS_MARGIN.left
+  const top = FOCUS_MARGIN.top
+  // On a small map the margins must leave something
+  const width = Math.max(80, size.width - left - covered.right - FOCUS_MARGIN.right)
+  const height = Math.max(
+    80,
+    size.height - top - covered.bottom - FOCUS_MARGIN.bottom
+  )
+  const fitted = new WebMercatorViewport({ width, height }).fitBounds([
+    [west, south],
+    [east, north],
+  ])
+  const zoom = Math.min(FOCUS_MAX_ZOOM, Math.max(MIN_ZOOM, fitted.zoom))
+  // Then so that its middle is in the middle of that part, however tilted
+  const { longitude, latitude } = new WebMercatorViewport({
+    ...size,
+    longitude: fitted.longitude,
+    latitude: fitted.latitude,
+    zoom,
+    pitch,
+  }).panByPosition(
+    [fitted.longitude, fitted.latitude],
+    [left + width / 2, top + height / 2]
+  )
+  return {
+    longitude: longitude ?? fitted.longitude,
+    latitude: latitude ?? fitted.latitude,
+    zoom,
+    pitch,
+    bearing: 0,
+  }
+}
+
 /** Visible bounds for the scale axes; null when the camera is tilted/rotated. */
 const getAxisBounds = (
   viewState: MapViewState,
@@ -396,7 +516,9 @@ function DeckMap({
   initialLat,
   initialLong,
   zoom,
+  showScale = true,
   initialPitch = DEFAULT_3D_PITCH,
+  tilted = false,
   layers,
   overlayLayers,
   onHover,
@@ -405,6 +527,8 @@ function DeckMap({
   hoverRefreshKey,
   onHoverRefresh,
   onInteractingChange,
+  onFullscreenChange,
+  startsFullscreen = false,
   onPointerLeave,
   onViewStateChange,
   onViewportChange,
@@ -412,20 +536,29 @@ function DeckMap({
   floorField: heldFloorField,
   placeLabels = true,
   fixedBounds,
+  openingBounds,
   zoomable = false,
   compactAttribution = false,
+  coastline,
   fullscreenScale = true,
   controls,
   heightClassName = "max-h-[80vh] min-h-[80vh]",
   overlay,
   landPanels: givenPanels,
+  switches,
+  focus = null,
+  sidePanel,
+  footer,
 }: DeckMapProps) {
   // On a page whose map fills the window, the map is as large as the frame
   // the page puts round it; on a phone it is a block like any other
   const frame = useContext(MapFrameContext)
   const isWide = useWideWindow()
   const fillsWindow = frame !== null && isWide
-  const landPanels = fillsWindow
+  // Beside a side panel there is room for what is shown, not for the page's
+  // own card as well
+  const landPanels =
+    fillsWindow && !sidePanel
     ? [...(givenPanels ?? []), ...frame.panels]
     : givenPanels
 
@@ -465,9 +598,23 @@ function DeckMap({
       }))
   }
 
+  // ── tilting for heights ───────────────────────────────────────────────────
+  const reducedMotion = useReducedMotion()
+  const [wasTilted, setWasTilted] = useState(tilted)
+  if (tilted !== wasTilted) {
+    setWasTilted(tilted)
+    setViewState((vs) => ({
+      ...vs,
+      pitch: tilted ? DEFAULT_3D_PITCH : 0,
+      bearing: 0,
+      transitionDuration: reducedMotion ? 0 : TILT_MS,
+      transitionInterpolator: new FlyToInterpolator(),
+    }))
+  }
+
   // ── fullscreen ────────────────────────────────────────────────────────────
   const mapContainerRef = useRef<HTMLDivElement>(null)
-  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(startsFullscreen)
 
   useEffect(() => {
     const onChange = () =>
@@ -479,13 +626,22 @@ function DeckMap({
     return () => document.removeEventListener("fullscreenchange", onChange)
   }, [])
 
+  const tellFullscreen = useEffectEvent(() =>
+    onFullscreenChange?.(isFullscreen)
+  )
+  useEffect(() => tellFullscreen(), [isFullscreen])
+
   const toggleFullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen()
+    else if (isFullscreen) setIsFullscreen(false)
     else {
       const map = mapContainerRef.current
       // The frame also holds the page's text, which comes along
       const whole = fillsWindow && map?.closest("[data-map-frame]")
-      ;(whole || map)?.requestFullscreen()
+      const frame = map?.closest("[data-fullscreen-frame]")
+      const element = whole || frame || map
+      if (element?.requestFullscreen) element.requestFullscreen()
+      else if (frame) setIsFullscreen(true)
     }
   }
 
@@ -517,23 +673,119 @@ function DeckMap({
     return () => observer.disconnect()
   }, [fillsWindow, fixedBounds])
 
+  // How much of the map the side panel covers
+  const sideRef = useRef<HTMLDivElement>(null)
+  const [measuredSide, setSideWidth] = useState(0)
+  const hasSide = fillsWindow && Boolean(sidePanel)
+  const sideWidth = hasSide ? measuredSide : 0
+  useEffect(() => {
+    const side = sideRef.current
+    if (!hasSide || !side) return
+    const observer = new ResizeObserver(() => setSideWidth(side.offsetWidth))
+    observer.observe(side)
+    return () => observer.disconnect()
+  }, [hasSide])
+
+  // ── flying to what the page points at ─────────────────────────────────────
+  const hasFlown = useRef(false)
+  const flownAt = useRef(-Infinity)
+  const fly = useEffectEvent(() => {
+    if (!focus && !hasFlown.current) return
+    hasFlown.current = focus !== null
+    const to: MapViewState = focus
+      ? viewOfFocus(focus, size, {
+          right: sideWidth,
+          bottom: bottomRef.current?.offsetHeight ?? 0,
+        })
+      : {
+          latitude: initialLat,
+          longitude: initialLong,
+          zoom: toDeckZoom(zoom),
+          pitch: initialPitch,
+          bearing: 0,
+        }
+    setViewState((vs) => ({
+      ...vs,
+      ...to,
+      transitionDuration: reducedMotion ? 0 : FLIGHT_MS,
+      transitionInterpolator: new FlyToInterpolator({ curve: 1.3 }),
+      transitionEasing: (t: number) => t * t * (3 - 2 * t),
+    }))
+  })
+  const focusKey = focus?.key ?? null
+  const hasSize = size.width > 0
+  // Again when the side panel opens, which leaves less of the map
+  const footerRef = useRef<HTMLDivElement>(null)
+  const [footerHeight, setFooterHeight] = useState(0)
+  const hasFooter = Boolean(footer)
+  useEffect(() => {
+    const bar = footerRef.current
+    if (!hasFooter || !bar) return
+    const observer = new ResizeObserver(() => setFooterHeight(bar.offsetHeight))
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [hasFooter])
+  const isSideMeasured = !hasSide || sideWidth > 0
+  useEffect(() => {
+    if (!hasSize || !isSideMeasured) return
+    fly()
+    flownAt.current = performance.now()
+  }, [focusKey, hasSize, hasSide, isSideMeasured])
+  const focusPitch = focus?.pitch
+  const tiltedFor = useRef(focusKey)
+  const tilt = useEffectEvent(() => {
+    const isSame = tiltedFor.current === focusKey
+    tiltedFor.current = focusKey
+    if (!isSame || focusPitch === undefined || !hasFlown.current) return
+    // Still on the way there: on to the same place, tilted
+    if (performance.now() - flownAt.current < FLIGHT_MS) return fly()
+    setViewState((vs) => ({
+      ...vs,
+      pitch: focusPitch,
+      transitionDuration: reducedMotion ? 0 : FLIGHT_MS / 2,
+      transitionInterpolator: new LinearInterpolator(["pitch"]),
+      transitionEasing: (t: number) => t * t * (3 - 2 * t),
+    }))
+  })
+  useEffect(() => tilt(), [focusKey, focusPitch])
+  // A page can make its map smaller for what it flies to (Ask the Data on a
+  // phone): then to the middle of the new size. Not later, when the reader may
+  // have moved the map: a phone's own bars change its size too
+  useEffect(() => {
+    if (focusKey && performance.now() - flownAt.current < FLIGHT_MS) fly()
+  }, [focusKey, size.width, size.height])
+
   // A figure's whole view, and whether its reader has zoomed in from it
   const home = useMemo(() => {
     if (!fixedBounds || !size.width || !size.height) return null
     const view = viewOfBounds(fixedBounds, size, bottomHeight)
     return zoomable ? keepWestOf(view, size.width, TILES_EAST) : view
   }, [fixedBounds, zoomable, size, bottomHeight])
-  const [zoomedIn, setZoomedIn] = useState(false)
+  // Where it opens, until the reader moves it
+  const opening = useMemo(
+    () =>
+      home && zoomable && openingBounds
+        ? holdView(viewOfBounds(openingBounds, size, bottomHeight), home, size)
+        : home,
+    [home, zoomable, openingBounds, size, bottomHeight]
+  )
+  // The reader's own view, the whole one, or still the one it opened on
+  const [look, setLook] = useState<"opening" | "whole" | "own">("opening")
+  const lookOf = (view: { zoom: number }) =>
+    home && view.zoom > home.zoom + AT_HOME ? "own" : "whole"
+  const pointerType = useRef("")
   const viewState = useMemo<MapViewState>(() => {
     if (!home) return camera
     if (!zoomable) return { ...camera, ...home }
     return {
       ...camera,
       ...home,
-      ...(zoomedIn && holdView(camera, home, size)),
+      ...(look === "opening" && opening),
+      ...(look === "own" && holdView(camera, home, size)),
       ...heldZooms(home),
     }
-  }, [camera, home, zoomable, zoomedIn, size])
+  }, [camera, home, opening, zoomable, look, size])
+  const zoomedIn = !!home && lookOf(viewState) === "own"
 
   const zoomBy = (step: number) => {
     if (!home) return
@@ -542,7 +794,7 @@ function DeckMap({
       home,
       size
     )
-    setZoomedIn(view.zoom > home.zoom + AT_HOME)
+    setLook(lookOf(view))
     setViewState({
       ...viewState,
       ...view,
@@ -587,7 +839,7 @@ function DeckMap({
           insetEnd: Math.max(
             (topRight ? map.right - topRight.left : 0) + SCALE_CLEARANCE,
             // the column of land panels
-            fillsWindow ? CARD_WIDTH + 2 * SCALE_CLEARANCE : 0
+            fillsWindow ? sideWidth + CARD_WIDTH + 2 * SCALE_CLEARANCE : 0
           ),
         },
         vertical: {
@@ -608,7 +860,7 @@ function DeckMap({
       if (el) observer.observe(el)
     measure()
     return () => observer.disconnect()
-  }, [showFullscreenScale, fillsWindow])
+  }, [showFullscreenScale, fillsWindow, sideWidth])
 
   const axisBounds = getAxisBounds(viewState, size)
 
@@ -646,7 +898,8 @@ function DeckMap({
   const floorBlend = heldFloorField?.blend
   const floorContour = heldFloorField?.contour
   const floorNoValue = heldFloorField?.noValue
-  const floorMinDepth = heldFloorField?.minDepth ?? 0
+  const floorWithin = heldFloorField?.within
+  const floorDepth = heldFloorField?.depth ?? 0
   const floorField = useMemo(
     (): FieldSpec | null =>
       floorGrid && floorScale
@@ -658,6 +911,7 @@ function DeckMap({
             blend: floorBlend,
             contour: floorContour,
             noValue: floorNoValue,
+            within: floorWithin?.array,
           }
         : null,
     [
@@ -668,8 +922,11 @@ function DeckMap({
       floorBlend,
       floorContour,
       floorNoValue,
+      floorWithin,
     ]
   )
+  // On the floor's relief, unless it is a sheet above it
+  const paintedField = floorDepth > 0 ? null : floorField
   // How tall the land and the sea floor are drawn at this zoom
   const relief = reliefForZoom(viewState.zoom)
   const terrain = useTerrainMode()
@@ -738,7 +995,7 @@ function DeckMap({
         // near the edges the view reaches past MAX_BOUNDS
         extent: BASEMAP_TILES.bounds,
         material: TERRAIN_MATERIAL,
-        floorField,
+        floorField: paintedField,
         relief,
         seaFloor: {
           floorColor: isDark ? SEA_FLOOR_COLOR.dark : SEA_FLOOR_COLOR.light,
@@ -746,15 +1003,17 @@ function DeckMap({
             Math.round(c * DEEP_WATER_SHADE[isDark ? "dark" : "light"])
           ) as [number, number, number],
           tint: seaFloorTint,
-          fieldMinDepth: floorMinDepth,
         },
         pickable: false,
       }),
-    [seaFloorTint, terrainMode, isDark, waterColor, floorField, relief, floorMinDepth]
+    [seaFloorTint, terrainMode, isDark, waterColor, paintedField, relief]
   )
 
   // See needsSharperCover in terrain.ts
   const detailZoom = Math.ceil(viewState.zoom + 0.5)
+  // As text: a page may write the colour anew at every render
+  const coastColor = (coastline?.color ?? colors.coastline).join()
+  const coastWidth = coastline?.width
   const terrainLayer = useMemo(
     () =>
       new TerrainTilesLayer({
@@ -767,7 +1026,8 @@ function DeckMap({
         // Draw the mesh in the land colour; the vector basemap is draped on it
         operation: "terrain+draw",
         color: colors.background.slice(0, 3) as [number, number, number],
-        coastColor: colors.coastline,
+        coastColor: coastColor.split(",").map(Number) as RGBA,
+        ...(coastWidth && { coastWidth }),
         material: TERRAIN_MATERIAL,
         seaMaskId: SEA_MASK_ID,
         detailZoom,
@@ -776,7 +1036,7 @@ function DeckMap({
         // yields "Picked non-existent layer" errors on every hover.
         pickable: true,
       }),
-    [colors, terrainMode, detailZoom, relief]
+    [colors, coastColor, coastWidth, terrainMode, detailZoom, relief]
   )
 
   const zoomBucket = viewState.zoom >= 10
@@ -818,13 +1078,17 @@ function DeckMap({
   // on. With a floor it goes under it, and shows only where a floor tile is
   // missing or still loading; nothing is written to the depth buffer, so
   // the floor and the land simply paint over it.
+  // A field of one depth instead lies over the floor, level at that depth:
+  // the depth buffer hides it where the floor, or the land, is higher.
+  const isSheet = floorDepth > 0 && !!seaFloorLayer
   const flatFloorField =
     floorField &&
     fieldLayer({
       ...floorField,
       id: "floor-field-flat",
       opacity: 0.92,
-      parameters: seaFloorLayer
+      z: isSheet ? depthZ(floorDepth, viewState.zoom) : 0,
+      parameters: seaFloorLayer && !isSheet
         ? { depthWriteEnabled: false, depthCompare: "always" }
         : SEA_LEVEL_OVERLAY,
     } as never)
@@ -832,8 +1096,9 @@ function DeckMap({
     masks,
     base: [
       waterSurface,
-      ...(seaFloorLayer && flatFloorField ? [flatFloorField] : []),
+      ...(seaFloorLayer && flatFloorField && !isSheet ? [flatFloorField] : []),
       ...(seaFloorLayer ? [seaFloorLayer] : []),
+      ...(flatFloorField && isSheet ? [flatFloorField] : []),
       terrainLayer,
       ...basemap,
     ],
@@ -892,12 +1157,12 @@ function DeckMap({
       className={
         fillsWindow
           ? "relative h-full w-full"
-          : `md:h-inherit relative flex-1 md:pl-5 ${heightClassName}`
+          : `md:h-inherit relative flex-1 ${showScale ? "md:pl-5" : ""} ${heightClassName}`
       }
     >
       {/* Scales sit outside the map normally and are drawn inside it, between
           the controls, in fullscreen */}
-      {!isFullscreen && !fillsWindow && (
+      {showScale && !isFullscreen && !fillsWindow && (
         <MapScale isHorizontal bounds={axisBounds} />
       )}
 
@@ -912,8 +1177,13 @@ function DeckMap({
           pointer.current = null
           onPointerLeave?.()
         }}
+        onPointerDownCapture={(e) => {
+          pointerType.current = e.pointerType
+        }}
         // Zoomed in, a finger moves the map; until then it scrolls the page
-        style={zoomedIn ? { touchAction: "none" } : undefined}
+        style={
+          zoomedIn && look === "own" ? { touchAction: "none" } : undefined
+        }
         className={`not-prose relative z-10 h-full w-full overflow-hidden ${fillsWindow ? "" : heightClassName} ${
           isDark
             ? "bg-gradient-to-b from-[#0b0f17] to-[#1b1f27]"
@@ -924,11 +1194,21 @@ function DeckMap({
           ref={deckRef}
           views={MAP_VIEW}
           viewState={viewState}
-          onViewStateChange={({ viewState: next }) => {
+          onViewStateChange={({ viewState: next, interactionState }) => {
             if (home) {
+              // deck.gl also calls this by itself when the map's size
+              // changes: that is not the reader moving it
+              if (!Object.values(interactionState).some(Boolean)) return
               const view = next as MapViewState
               const held = holdView(view, home, size)
-              setZoomedIn(held.zoom > home.zoom + AT_HOME)
+              // One finger on a map not yet zoomed scrolls the page, not it
+              if (
+                look === "opening" &&
+                pointerType.current === "touch" &&
+                Math.abs(held.zoom - viewState.zoom) < AT_HOME
+              )
+                return
+              setLook(lookOf(held))
               setViewState({ ...view, ...held, pitch: 0, bearing: 0 })
               return
             }
@@ -1050,6 +1330,17 @@ function DeckMap({
               <LuPanelsTopLeft />
             </MapButton>
           )}
+          {switches?.map(({ label, title, icon, isOn, onToggle }) => (
+            <MapButton
+              key={label}
+              title={title}
+              aria-label={label}
+              aria-pressed={isOn}
+              onClick={onToggle}
+            >
+              {icon}
+            </MapButton>
+          ))}
         </div>
         )}
 
@@ -1059,6 +1350,7 @@ function DeckMap({
             ref={topRightRef}
             data-land-avoid
             className="absolute top-2.5 right-2.5 z-20"
+            style={{ marginRight: sideWidth }}
           >
             <ModeToggle variant="map" className="h-11 w-11" />
           </div>
@@ -1089,9 +1381,13 @@ function DeckMap({
           data-land-avoid
           className={cn(
             "absolute right-0 bottom-0 left-0 z-20",
-            fillsWindow && "pointer-events-none *:pointer-events-auto"
+            fillsWindow && "pointer-events-none"
           )}
         >
+          <div
+            className={cn(fillsWindow && "*:pointer-events-auto")}
+            style={{ marginRight: sideWidth }}
+          >
           {fillsWindow ? (
             // One row for the chips and the credits, as tall without chips:
             // the land free for panels must not depend on how many are out
@@ -1101,6 +1397,7 @@ function DeckMap({
                 <Attribution
                   sources={terrain.manifest?.attribution}
                   placeNames={placeLabels}
+                  compact={compactAttribution}
                 />
               </div>
             </div>
@@ -1112,9 +1409,26 @@ function DeckMap({
             />
           )}
           <div>{controls}</div>
+          </div>
+          {footer && (
+            <div ref={footerRef} className="pointer-events-auto">
+              {footer}
+            </div>
+          )}
         </div>
 
-        {showFullscreenScale && scaleInsets && (
+        {hasSide && (
+          <div
+            ref={sideRef}
+            data-land-avoid
+            className="absolute top-0 right-0 z-20 w-2/5 max-w-[42rem] min-w-[21rem]"
+            style={{ bottom: hasFooter ? footerHeight : 0 }}
+          >
+            {sidePanel}
+          </div>
+        )}
+
+        {showScale && showFullscreenScale && scaleInsets && (
           <>
             <MapScale
               isHorizontal
@@ -1130,7 +1444,7 @@ function DeckMap({
         )}
       </div>
 
-      {!isFullscreen && !fillsWindow && (
+      {showScale && !isFullscreen && !fillsWindow && (
         <MapScale isHorizontal={false} bounds={axisBounds} />
       )}
     </div>

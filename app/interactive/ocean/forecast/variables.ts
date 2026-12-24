@@ -7,6 +7,7 @@ import {
   thermal,
   type Interpolator,
 } from "@/lib/ocean/colormap"
+import { FEET, signedFeet } from "@/lib/ocean/tide"
 
 export interface ForecastVariable {
   id: string
@@ -25,7 +26,14 @@ export interface ForecastVariable {
   extra?: (v: number) => string
   /** a value worth marking on the colour bar */
   threshold?: { value: number; label: string }
+  /**
+   * Drawn as a surface as high as its values, in this one colour, instead
+   * of with the ramp
+   */
+  raised?: [number, number, number]
 }
+
+const WATER: [number, number, number] = [62, 142, 184]
 
 /**
  * Aragonite saturation: corrosive water (below 1) in orange-brown, water
@@ -116,6 +124,19 @@ export const FORECAST_VARIABLES: ForecastVariable[] = [
     digits: 2,
     hint: "Below 1, shells of oysters and pteropods dissolve",
     threshold: { value: 1, label: "Corrosive below" },
+  },
+  {
+    id: "zeta",
+    label: "Water height",
+    short: "Height",
+    units: "m",
+    ramp: () => () => `rgb(${WATER.join(",")})`,
+    range: [-2, 2],
+    transform: "linear",
+    digits: 2,
+    hint: "Hourly, from about mean sea level",
+    extra: (v) => ` (${signedFeet(v * FEET)})`,
+    raised: WATER,
   },
 ]
 

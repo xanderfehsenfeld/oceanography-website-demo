@@ -1,11 +1,11 @@
 "use client"
 
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { PickingInfo, Viewport } from "@deck.gl/core"
 import { PathLayer, ScatterplotLayer } from "@deck.gl/layers"
 
 import { scalePosition, type ColorScale } from "@/lib/ocean/colormap"
-import { mercatorY, type OceanGrid } from "@/lib/ocean/grid"
+import type { OceanGrid } from "@/lib/ocean/grid"
 import type { Held } from "@/lib/ocean/held"
 import type { WindAt } from "@/lib/ocean/wind"
 import DeckMap, { SEA_LEVEL_OVERLAY } from "@/components/map/deck/deck-map"
@@ -17,6 +17,7 @@ import type { MapPosition } from "@/components/map/deck/field-map"
 import WindMark from "@/components/map/deck/wind-mark"
 
 import type { DrifterAt } from "./drifters"
+import { aspectOf, openingBounds } from "./map-height"
 import type { MovieBounds, MovieInset } from "./movies"
 
 const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
@@ -60,8 +61,12 @@ export interface MovieMapProps {
   onPick?: (at: MapPosition, viewport: Viewport | null) => void
   /** the point whose forecast is charted beside the map, ringed */
   picked?: MapPosition | null
-  /** at most this tall, px */
+  /** at most this tall, px, unless its window is stretched to its row */
   maxHeight?: number
+  /** opens filled with the area, cropped north and south, not all of it */
+  opensFilled?: boolean
+  /** latitude and longitude along the edges (from md up) */
+  showScale?: boolean
 }
 
 /** A colour of the scale as deck.gl's [r, g, b, a] */
@@ -73,13 +78,6 @@ export function rgbaOf(scale: ColorScale, v: number, alpha = 255) {
     number,
     number,
   ]
-}
-
-/** Width over height of an area on the (Mercator) map */
-export function aspectOf({ west, south, east, north }: MovieBounds) {
-  const dx = ((east - west) * Math.PI) / 180
-  const dy = mercatorY(north) - mercatorY(south)
-  return dx / dy
 }
 
 /** A map of one area, the movies' frame: it zooms and pans within that. */
@@ -105,16 +103,22 @@ export default function MovieMap({
   onPick,
   picked,
   maxHeight,
+  opensFilled = false,
+  showScale = true,
 }: MovieMapProps) {
   const viewportRef = useRef<Viewport | null>(null)
-  // As tall as the area needs at the width there is
+  // At least as tall as the area needs at the width there is; it fills the
+  // window it is in, which its row can make taller
   const ref = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
+  const [{ width, height: filled }, setSize] = useState({ width: 0, height: 0 })
   useEffect(() => {
     const el = ref.current
     if (!el) return
     const observer = new ResizeObserver(([entry]) =>
-      setWidth(entry.contentRect.width)
+      setSize({
+        width: entry.contentRect.width,
+        height: entry.contentRect.height,
+      })
     )
     observer.observe(el)
     return () => observer.disconnect()
@@ -122,9 +126,24 @@ export default function MovieMap({
   // The map fits the area above its credits line. Held to its height, it
   // shows more to the sides, never more to the north or south
   const wanted =
-    Math.max(0, width - SCALE_GUTTER) / aspectOf(bounds) + CREDITS_HEIGHT
+    Math.max(0, width - (showScale ? SCALE_GUTTER : 0)) / aspectOf(bounds) +
+    CREDITS_HEIGHT
   const height = Math.round(
-    Math.max(200, Math.min(maxHeight ?? Infinity, wanted || 360))
+    Math.max(120, Math.min(maxHeight ?? Infinity, wanted || 360))
+  )
+
+  const mooringLat = mooring?.lat
+  const opening = useMemo(
+    () =>
+      opensFilled && width && filled
+        ? openingBounds(
+            bounds,
+            (width - SCALE_GUTTER) / (filled - SCALE_GUTTER - CREDITS_HEIGHT),
+            mooringLat,
+            insets?.map((inset) => inset.bounds)
+          )
+        : null,
+    [opensFilled, width, filled, bounds, mooringLat, insets]
   )
 
   const [hover, setHover] = useState<MapPosition | null>(null)
@@ -156,11 +175,13 @@ export default function MovieMap({
       ref={ref}
       role="img"
       aria-label={label}
-      className="relative"
+      className={`relative min-h-[var(--movie-map-h)] flex-1 ${
+        showScale ? "md:min-h-[calc(var(--movie-map-h)+1.5rem)]" : ""
+      }`}
       style={{ ["--movie-map-h" as string]: `${height}px` }}
     >
       {/* DeckMap's longitude scale (h-6, from md up) is on top of its height */}
-      <div className="flex md:pb-6">
+      <div className={`absolute inset-0 flex ${showScale ? "md:pb-6" : ""}`}>
         <DeckMap
           initialLat={(bounds.south + bounds.north) / 2}
           initialLong={(bounds.west + bounds.east) / 2}
@@ -168,11 +189,13 @@ export default function MovieMap({
           initialPitch={0}
           fixedBounds={bounds}
           zoomable
+          openingBounds={opening}
           bathymetry="off"
           placeLabels={false}
           fullscreenScale={false}
+          showScale={showScale}
           compactAttribution
-          heightClassName="h-[var(--movie-map-h)]"
+          heightClassName="h-full"
           onHover={point}
           onClick={(info) => {
             point(info)
@@ -256,7 +279,7 @@ export default function MovieMap({
                 {star && <Star viewport={viewport} {...star} />}
                 {picked && <Picked viewport={viewport} at={picked} />}
                 {legend && (
-                  <div className="map-surface pointer-events-none absolute top-2 right-2 z-[6] w-[min(13rem,45%)] rounded border px-2 py-1.5 text-xs shadow-sm">
+                  <div className="map-surface pointer-events-none absolute top-2 right-2 z-[6] w-[min(13rem,max(45%,9rem),calc(100%-3.5rem))] rounded border px-2 py-1.5 text-xs shadow-sm">
                     {legend}
                   </div>
                 )}
