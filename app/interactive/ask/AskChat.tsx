@@ -126,6 +126,11 @@ export function AskDock({
   const { data: enabled, isLoading } = useSWR("ask-enabled", fetchAskEnabled)
   const suggestions = examplesFor(water)
   const hasConversation = useHasConversation()
+  // Under an answer only those about the water picked
+  const shown = suggestions.slice(
+    0,
+    !hasConversation ? SHOWN : water ? ABOUT_WATER : 0
+  )
   if (!enabled)
     return (
       <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -135,24 +140,25 @@ export function AskDock({
     )
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex [scrollbar-width:none] gap-1.5 overflow-x-auto">
-        {/* Under an answer only those about the water picked */}
-        {(hasConversation
-          ? water
-            ? suggestions.slice(0, ABOUT_WATER)
-            : []
-          : suggestions.slice(0, SHOWN)
-        ).map((prompt) => (
-          <ThreadPrimitive.Suggestion key={prompt} prompt={prompt} send asChild>
-            <button
-              type="button"
-              className="h-7 shrink-0 cursor-pointer rounded-full border px-3 text-xs whitespace-nowrap hover:bg-map-panel-hover focus-visible:ring-2 focus-visible:ring-map-panel-ring focus-visible:outline-none focus-visible:ring-inset disabled:opacity-50"
+      {shown.length > 0 && (
+        <div className="flex [scrollbar-width:none] gap-1.5 overflow-x-auto">
+          {shown.map((prompt) => (
+            <ThreadPrimitive.Suggestion
+              key={prompt}
+              prompt={prompt}
+              send
+              asChild
             >
-              {prompt}
-            </button>
-          </ThreadPrimitive.Suggestion>
-        ))}
-      </div>
+              <button
+                type="button"
+                className="h-7 shrink-0 cursor-pointer rounded-full border px-3 text-xs whitespace-nowrap hover:bg-map-panel-hover focus-visible:ring-2 focus-visible:ring-map-panel-ring focus-visible:outline-none focus-visible:ring-inset disabled:opacity-50"
+              >
+                {prompt}
+              </button>
+            </ThreadPrimitive.Suggestion>
+          ))}
+        </div>
+      )}
       <ComposerPrimitive.Root className="flex flex-wrap items-stretch gap-2">
         {children}
         <QuestionInput suggestions={suggestions} />
@@ -189,10 +195,10 @@ export const useHasConversation = () =>
   useAuiState(({ thread }) => thread.messages.length > 0)
 
 /**
- * The questions and answers in full size, with the box to go on asking
- * (`children`): beside the map's subject, or under the map on a phone.
+ * The questions and answers in full size: beside the map's subject, or under
+ * the map on a phone.
  */
-export function AskAnswers({ children }: { children?: ReactNode }) {
+export function AskAnswers() {
   const aui = useAui()
   const list = useRef<HTMLDivElement>(null)
   // The newest question at the top, so that a long answer is read from its
@@ -230,7 +236,6 @@ export function AskAnswers({ children }: { children?: ReactNode }) {
         {/* Room to bring the newest question to the top */}
         <div aria-hidden className="min-h-[40%] shrink-0" />
       </div>
-      {children && <div className="border-t px-4 py-3">{children}</div>}
     </ThreadPrimitive.Root>
   )
 }

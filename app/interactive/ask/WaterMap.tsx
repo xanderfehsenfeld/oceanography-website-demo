@@ -53,6 +53,7 @@ export default function WaterMap({
   scene,
   stage,
   sidePanel,
+  footer,
   heightClassName,
 }: {
   waters: OceanWaters | null
@@ -67,6 +68,7 @@ export default function WaterMap({
   scene: Scene | null
   stage: ReturnType<typeof useScene>
   sidePanel?: ReactNode
+  footer?: ReactNode
   heightClassName?: string
 }) {
   const [hover, setHover] = useState<{
@@ -148,6 +150,7 @@ export default function WaterMap({
       switches={switches}
       focus={lastFocus}
       sidePanel={sidePanel}
+      footer={footer}
       heightClassName={heightClassName}
       coastline={{ color: [...WATER[theme], 255], width: 1.5 }}
       overlayLayers={({ isDark }) => (scene ? riverLayers(scene, isDark) : [])}

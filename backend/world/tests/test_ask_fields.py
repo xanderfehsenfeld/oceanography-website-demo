@@ -6,7 +6,7 @@ import numpy as np
 import responses
 from django.test import SimpleTestCase
 
-from world.ask import digest, fields, ocean, plumes, tools
+from world.ask import digest, fields, ocean, outlines, plumes, tools
 from world.ask.ocean import BASE, NO_DATA
 from world.ask.regions import model_cells, regions
 
@@ -56,7 +56,7 @@ class FieldTests(SimpleTestCase):
 
     def clear(self):
         for cached in (fields.grid, fields._frame, fields._maps, fields.daily, ocean.read_json,
-                       plumes._neighbours, plumes._nearest_river, plumes._at, plumes._outlines):
+                       plumes._neighbours, plumes._nearest_river, plumes.plumes_at, outlines._outlines):
             cached.cache_clear()
 
     def salt(self, step, values):

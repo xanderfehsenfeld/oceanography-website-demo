@@ -330,6 +330,8 @@ export interface DeckMapProps {
    * keep clear of it. Only on a map that fills the window.
    */
   sidePanel?: ReactNode
+  /** A bar along the whole bottom, under the controls and the side panel */
+  footer?: ReactNode
   /** The page's own switches, under the map's buttons at the top left */
   switches?: MapSwitch[]
 }
@@ -511,6 +513,7 @@ function DeckMap({
   switches,
   focus = null,
   sidePanel,
+  footer,
 }: DeckMapProps) {
   // On a page whose map fills the window, the map is as large as the frame
   // the page puts round it; on a phone it is a block like any other
@@ -655,6 +658,16 @@ function DeckMap({
   const focusKey = focus?.key ?? null
   const hasSize = size.width > 0
   // Again when the side panel opens, which leaves less of the map
+  const footerRef = useRef<HTMLDivElement>(null)
+  const [footerHeight, setFooterHeight] = useState(0)
+  const hasFooter = Boolean(footer)
+  useEffect(() => {
+    const bar = footerRef.current
+    if (!hasFooter || !bar) return
+    const observer = new ResizeObserver(() => setFooterHeight(bar.offsetHeight))
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [hasFooter])
   const isSideMeasured = !hasSide || sideWidth > 0
   useEffect(() => {
     if (!hasSize || !isSideMeasured) return
@@ -1256,10 +1269,13 @@ function DeckMap({
           data-land-avoid
           className={cn(
             "absolute right-0 bottom-0 left-0 z-20",
-            fillsWindow && "pointer-events-none *:pointer-events-auto"
+            fillsWindow && "pointer-events-none"
           )}
-          style={{ right: sideWidth }}
         >
+          <div
+            className={cn(fillsWindow && "*:pointer-events-auto")}
+            style={{ marginRight: sideWidth }}
+          >
           {fillsWindow ? (
             // One row for the chips and the credits, as tall without chips:
             // the land free for panels must not depend on how many are out
@@ -1280,13 +1296,20 @@ function DeckMap({
             />
           )}
           <div>{controls}</div>
+          </div>
+          {footer && (
+            <div ref={footerRef} className="pointer-events-auto">
+              {footer}
+            </div>
+          )}
         </div>
 
         {hasSide && (
           <div
             ref={sideRef}
             data-land-avoid
-            className="absolute inset-y-0 right-0 z-20 w-2/5 max-w-[42rem] min-w-[21rem]"
+            className="absolute top-0 right-0 z-20 w-2/5 max-w-[42rem] min-w-[21rem]"
+            style={{ bottom: hasFooter ? footerHeight : 0 }}
           >
             {sidePanel}
           </div>

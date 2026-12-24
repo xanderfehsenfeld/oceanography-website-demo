@@ -13,7 +13,7 @@ from django.views.decorators.http import require_http_methods
 from world.models import AskUsage
 
 from .gemini import AskError, answer
-from .plumes import plumes_json
+from .outlines import plumes_json
 from .scenes import without_marks
 
 logger = logging.getLogger(__name__)

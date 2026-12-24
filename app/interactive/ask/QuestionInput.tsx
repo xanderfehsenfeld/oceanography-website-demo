@@ -27,10 +27,12 @@ export default function QuestionInput({
 }) {
   const aui = useAui()
   const typed = useAuiState(({ composer }) => composer.text)
+  const messages = useAuiState(({ thread }) => thread.messages.length)
   const input = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
 
-  // Ready to be typed in, on the page's load and when it moves to the answers.
+  // Ready to be typed in when the page has loaded, and for the next question:
+  // the button that sent the last one is gone, and the focus with it.
   // Not on a touch screen, where the keyboard would cover the map, and not
   // when the reader is already somewhere else
   useEffect(() => {
@@ -39,7 +41,7 @@ export default function QuestionInput({
       window.matchMedia("(pointer: fine)").matches
     )
       input.current?.focus({ preventScroll: true })
-  }, [])
+  }, [messages])
 
   // What was typed when the reader sent the suggestion away
   const [dismissed, setDismissed] = useState<string | null>(null)
@@ -85,7 +87,7 @@ export default function QuestionInput({
         maxRows={4}
         maxLength={MAX_QUESTION_LENGTH}
         onKeyDown={onKeyDown}
-        className="block min-h-17 w-full resize-none rounded-md border border-input bg-background px-3 py-1.5 text-sm break-words outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="block min-h-11 w-full resize-none rounded-md border border-input bg-background px-3 py-1.5 text-sm break-words outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-17"
       />
       {/* The same text in the same place, to put the rest after it */}
       <div
