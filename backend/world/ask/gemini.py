@@ -44,7 +44,10 @@ SESSION = requests.Session()
 # A question with these is not answered by the report on a water
 OTHER_SUBJECTS = re.compile(
     r"\b(where is|speed|fast|currents?|drifters?|usual|common|normal|typical|standard|samples?|"
-    r"history|record|19\d\d|20\d\d)\b", re.IGNORECASE)
+    r"history|record|trends?|(warm|cool|freshen|chang)ing|(warm|cold|cool|fresh|salti)er|"
+    r"heat ?waves?|cold spells?|since|over the years|years?|decades?|related?|correlat\w+|"
+    r"been (fall|ris|increas|decreas|declin|dropp|gett)ing|after|before|follows?|when|"
+    r"19\d\d|20\d\d)\b", re.IGNORECASE)
 
 INSTRUCTIONS = """\
 You answer questions about the ocean data on the LiveOcean website: Puget Sound,
@@ -81,6 +84,19 @@ What to say
   water goes, a large tide, anything the tools list as notable.
 - For how a water is, the highest and lowest tide still to come and the wind, with when
   it turns or strengthens, are worth a sentence where people would notice them.
+- For the past years as a whole use these, without water_report, which is about now:
+  - whether something is rising or falling over the years: long_term_trend. Always give its
+    change per decade with the range. If the verdict is no clear trend, say that first, and do not
+    call it warming, falling and so on all the same. Where the tool gives what was
+    measured over a century, always tell that too: it says more than these few years.
+  - heatwaves, cold spells and other spells far from usual, and in which years: find_events.
+    Say nothing of the other years in one go ("fewer than 10 days") unless it is so of each.
+  - whether one thing follows or goes with another: what_goes_together. If no link stands
+    out, say so. Never say that one causes the other because of it.
+  Never claim a trend, an event or such a link that none of these found, nor read a trend off
+  yearly averages. Say once that it is the model's record, and of which years, as the tool
+  gives them. A real sample there only if it is of the same variable, and no
+  marks: the map has only the forecast.
 - For the height of the water over the region, how the tide moves up the coast and into
   the Sound, or where it is high now, call rank_waters_now with zeta (and tide_forecast for
   when it turns somewhere). Give heights in feet: 1 m is 3.28 ft.

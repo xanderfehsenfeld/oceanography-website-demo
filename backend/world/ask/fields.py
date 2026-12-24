@@ -172,13 +172,9 @@ def normal_temperature() -> list[np.ndarray]:
     return [table[frame[grid()["cells"]]] for frame in data.reshape(12, -1)]
 
 
-@lru_cache(maxsize=64)
-def daily(variable, values: frozenset) -> tuple[date, np.ndarray]:
-    """The first day, and a water's surface mean on every day from then on.
-    The series are of blocks of 8 x 8 cells (about 4 km), which take in some
-    of the waters around a small one."""
-    manifest = read_json("surface/manifest.json")
-    series, days = manifest["series"], manifest["dayCount"]
+def _tiles(series, values) -> list[tuple[tuple, dict]]:
+    """The files of daily series that a water is in, with how many of its
+    cells are in each of a file's blocks; the file with the most first"""
     g = grid()
     inside = cells_in(values)
     blocks = np.stack([g["row"][inside], g["col"][inside]]) // series["blockSize"]
@@ -187,7 +183,25 @@ def daily(variable, values: frozenset) -> tuple[date, np.ndarray]:
     for (row, col), count in zip(*np.unique(blocks.T, axis=0, return_counts=True)):
         tile = tiles.setdefault((int(row) // side, int(col) // side), {})
         tile[(int(row) % side) * side + int(col) % side] = int(count)
-    largest = sorted(tiles.items(), key=lambda t: -sum(t[1].values()))[:MAX_TILES]
+    return sorted(tiles.items(), key=lambda t: -sum(t[1].values()))
+
+
+def daily_share(values) -> float:
+    """How much of a water its daily series is about"""
+    sizes = [sum(wanted.values()) for _, wanted in
+             _tiles(read_json("surface/manifest.json")["series"], values)]
+    return sum(sizes[:MAX_TILES]) / sum(sizes) if sizes else 0
+
+
+@lru_cache(maxsize=64)
+def daily(variable, values: frozenset) -> tuple[date, np.ndarray]:
+    """The first day, and a water's surface mean on every day from then on.
+    The series are of blocks of 8 x 8 cells (about 4 km), which take in some
+    of the waters around a small one."""
+    manifest = read_json("surface/manifest.json")
+    series, days = manifest["series"], manifest["dayCount"]
+    side = series["tileSize"]
+    largest = _tiles(series, values)[:MAX_TILES]
     table = decode_table(manifest["variables"][variable]["encoding"])
 
     def read(tile):
