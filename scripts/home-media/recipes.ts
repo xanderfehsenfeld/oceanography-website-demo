@@ -47,6 +47,14 @@ const COAST: Camera = { lat: 47.5, lng: -124.3, zoom: 8.4 }
 
 export const TOOL_CLIPS: ToolClip[] = [
   {
+    // The waters and the river plumes in them. Needs the data service.
+    id: "ask",
+    path: "/interactive/ask",
+    camera: { lat: 48.2, lng: -122.8, zoom: 9.4 },
+    settle: 12,
+    seconds: 1,
+  },
+  {
     // Surface salinity playing hour by hour: the plumes and the tide
     id: "forecast",
     path: "/interactive/ocean/forecast",
