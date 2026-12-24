@@ -1,3 +1,5 @@
+import type { Viewport } from "next"
+
 import { toMetadata } from "@/lib/search/metadata"
 import ExplorerPage from "@/app/interactive/ocean/_shared/ExplorerPage"
 
@@ -6,6 +8,10 @@ import { searchMeta } from "./search-meta"
 
 // Tab title and SEO come from the same object the search index reads
 export const metadata = toMetadata(searchMeta, "/interactive/ask")
+
+// On Android the keyboard makes the page smaller, instead of covering the
+// question that is being typed
+export const viewport: Viewport = { interactiveWidget: "resizes-content" }
 
 export default function Ask() {
   return (

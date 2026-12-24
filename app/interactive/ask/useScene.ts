@@ -51,9 +51,9 @@ import type { OceanWaters } from "./waters"
 
 const HOUR_MS = 3_600_000
 /** However long a scene's hours are, they play in about this long… */
-const PLAY_MS = 9000
+const PLAY_MS = 4500
 /** …but no more hours a second than this, or a tide is a flicker */
-const MAX_HOURS_PER_S = 5
+const MAX_HOURS_PER_S = 10
 /** Deeper than any of the inland waters */
 const ABYSS_M = 800
 /** How long the end is held before it starts again */

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, type ReactNode } from "react"
+import { useEffect, useEffectEvent, useRef, type ReactNode } from "react"
 import {
   ActionBarPrimitive,
   AssistantRuntimeProvider,
@@ -55,6 +55,8 @@ const examplesFor = (water: string | null) =>
 
 /** Of the suggestions, the first ones that are about the water picked */
 const ABOUT_WATER = 3
+/** Left free above the newest question */
+const ABOVE_QUESTION_PX = 12
 /** As many as fit in one row; the others still complete what is typed */
 const SHOWN = 4
 
@@ -85,7 +87,7 @@ export function AskProvider({
   contextFor: (question: string) => string
   onQuestion?: (text: string) => void
   /** The first thing an answer has to show on the map */
-  onScene?: (scene: Scene) => void
+  onScene?: (scene: Scene | null) => void
   children: ReactNode
 }) {
   const adapter: ChatModelAdapter = {
@@ -94,11 +96,13 @@ export function AskProvider({
       const question = conversation.at(-1)?.text ?? ""
       onQuestion?.(question)
       let lead: string | null = null
+      let hasScenes = false
       for await (const { text, tools, scenes, choices } of streamAnswer(
         conversation,
         contextFor(question),
         abortSignal
       )) {
+        hasScenes = scenes.length > 0
         if (scenes.length && scenes[0].key !== lead) {
           lead = scenes[0].key
           onScene?.(scenes[0])
@@ -108,6 +112,8 @@ export function AskProvider({
           metadata: { custom: { tools, scenes, choices } },
         }
       }
+      // What a draft showed that did not count after all
+      if (lead && !hasScenes) onScene?.(null)
     },
   }
   return (
@@ -116,6 +122,14 @@ export function AskProvider({
     </AssistantRuntimeProvider>
   )
 }
+
+const Disclaimer = () => (
+  <p className="text-[11px] leading-tight text-muted-foreground">
+    Google’s Gemini writes the answers from LiveOcean model results and can be
+    wrong. Google may read and keep what you type. Not for navigation, spill
+    response or rescue.
+  </p>
+)
 
 /** Where to ask, docked under the map: about anything, picked or not */
 export function AskDock({
@@ -207,11 +221,8 @@ export function AskDock({
           </ComposerPrimitive.Cancel>
         </AuiIf>
       </ComposerPrimitive.Root>
-      <p className="text-[11px] leading-tight text-muted-foreground">
-        {isSmall
-          ? "Written by Google’s Gemini: can be wrong. Google may keep what you type. Not for navigation or rescue."
-          : "Google’s Gemini writes the answers from LiveOcean model results and can be wrong. Google may read and keep what you type. Not for navigation, spill response or rescue."}
-      </p>
+      {/* Then it is under the answers */}
+      {!hasConversation && <Disclaimer />}
     </div>
   )
 }
@@ -226,22 +237,39 @@ export const useHasConversation = () =>
 export function AskAnswers() {
   const aui = useAui()
   const list = useRef<HTMLDivElement>(null)
+  const written = useRef<HTMLDivElement>(null)
   // The newest question at the top, so that a long answer is read from its
   // beginning: when it is asked. As it is written the text stays where it is
   const asked = useAuiState(({ thread }) => thread.messages.length)
+  // Again as the answer or the window grows, which there may be too little of
+  // at first (a phone's keyboard closes), until the reader moves the text
+  const pin = useEffectEvent(() => {
+    const element = list.current
+    const questions = element?.querySelectorAll<HTMLElement>("[data-question]")
+    if (element?.dataset.pinned && questions?.length)
+      element.scrollTop =
+        questions[questions.length - 1].offsetTop - ABOVE_QUESTION_PX
+  })
   useEffect(() => {
-    const questions =
-      list.current?.querySelectorAll<HTMLElement>("[data-question]")
-    if (questions?.length)
-      list.current!.scrollTop = questions[questions.length - 1].offsetTop
+    if (!list.current) return
+    list.current.dataset.pinned = "true"
+    pin()
   }, [asked])
+  useEffect(() => {
+    if (!list.current || !written.current) return
+    const observer = new ResizeObserver(() => pin())
+    observer.observe(list.current)
+    observer.observe(written.current)
+    return () => observer.disconnect()
+  }, [])
+  const unpin = () => delete list.current?.dataset.pinned
   return (
     <ThreadPrimitive.Root
       data-testid="answers"
-      className="map-surface not-prose flex h-full animate-in flex-col border-l text-base duration-500 fade-in slide-in-from-right-8 motion-reduce:animate-none max-md:border-t max-md:border-l-0"
+      className="map-surface not-prose flex h-full animate-in flex-col border-l text-base duration-500 fade-in slide-in-from-right-8 motion-reduce:animate-none max-md:border-l-0 max-md:slide-in-from-right-0"
       onPointerMove={(e) => e.stopPropagation()}
     >
-      <div className="flex items-center justify-between border-b px-5 py-2 max-md:px-4 max-md:py-1">
+      <div className="flex items-center justify-between border-b px-5 py-2 max-md:px-4 max-md:pt-0 max-md:pb-1.5">
         <h2 className="text-lg font-semibold max-md:text-sm">Answers</h2>
         <button
           type="button"
@@ -253,13 +281,21 @@ export function AskAnswers() {
       </div>
       <div
         ref={list}
+        data-answers
+        onPointerDown={unpin}
+        onWheel={unpin}
+        onKeyDown={unpin}
         className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 py-4 max-md:px-4 max-md:py-3"
       >
-        <ThreadPrimitive.Messages
-          components={{ UserMessage, AssistantMessage }}
-        />
-        {/* Room to bring the newest question to the top */}
-        <div aria-hidden className="min-h-[40%] shrink-0" />
+        <div ref={written} className="flex shrink-0 flex-col gap-3">
+          <ThreadPrimitive.Messages
+            components={{ UserMessage, AssistantMessage }}
+          />
+        </div>
+        {/* With room to bring the newest question to the top */}
+        <div className="min-h-[40%] shrink-0 border-t pt-2">
+          <Disclaimer />
+        </div>
       </div>
     </ThreadPrimitive.Root>
   )

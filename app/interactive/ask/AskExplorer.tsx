@@ -6,10 +6,11 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react"
 import dynamic from "next/dynamic"
-import { useAui } from "@assistant-ui/react"
+import { useAui, useAuiState } from "@assistant-ui/react"
 import { LuDroplets } from "react-icons/lu"
 import { RxCross2 } from "react-icons/rx"
 import useSWR, { type SWRResponse } from "swr"
@@ -19,6 +20,7 @@ import { useWideWindow } from "@/components/map/deck/land/map-frame"
 import { MapPanel } from "@/components/map/map-panel"
 import ExplorerLayout from "@/app/interactive/ocean/_shared/ExplorerLayout"
 
+import AnswersDrawer, { heightOf, type Rest } from "./AnswersDrawer"
 import {
   AskAnswers,
   AskDock,
@@ -31,6 +33,7 @@ import { SceneContext } from "./SceneContext"
 import { meansThePick, watersNamedIn, type Scene } from "./scenes"
 import { SceneCard, SceneDock, SceneLegend } from "./SceneView"
 import { useExplore } from "./useExplore"
+import { useKeyboardHeight } from "./useKeyboardHeight"
 import { useScene } from "./useScene"
 import {
   fetchPlumes,
@@ -197,6 +200,29 @@ function AskMap({
   const [isFullscreen, setIsFullscreen] = useState(false)
   const isFramed = !isWide && (hasConversation || isFullscreen)
   const frame = useRef<HTMLDivElement>(null)
+  const keyboard = useKeyboardHeight()
+
+  // There the answers are a drawer over the map
+  const [rest, setRest] = useState<Rest>("half")
+  const region = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState(0)
+  useEffect(() => {
+    if (isWide || !region.current) return
+    const observer = new ResizeObserver(([entry]) =>
+      setRoom(entry.contentRect.height)
+    )
+    observer.observe(region.current)
+    return () => observer.disconnect()
+  }, [isWide])
+  const hasDrawer = !isWide && hasConversation
+  // It makes way for what an answer shows, and comes up for a new question
+  const questions = useAuiState(({ thread }) => thread.messages.length)
+  const [shownWith, setShownWith] = useState({ scene, questions })
+  if (shownWith.scene !== scene || shownWith.questions !== questions) {
+    setShownWith({ scene, questions })
+    if (shownWith.questions !== questions || (scene && rest === "full"))
+      setRest("half")
+  }
   useEffect(() => {
     if (hasConversation && !isWide && !isFullscreen)
       frame.current?.scrollIntoView({ block: "start" })
@@ -259,19 +285,19 @@ function AskMap({
             isWide
               ? "contents"
               : isFullscreen
-                ? "fixed inset-0 z-10 flex flex-col bg-background"
+                ? "fixed inset-0 z-10 flex flex-col bg-background pb-(--keyboard)"
                 : isFramed
-                  ? "flex h-[calc(100dvh-4rem)] scroll-mt-16 flex-col max-sm:-mx-5"
+                  ? "flex h-[calc(100dvh-4rem-var(--keyboard))] scroll-mt-16 flex-col max-sm:-mx-5"
                   : undefined
           }
+          style={{ "--keyboard": `${keyboard}px` } as CSSProperties}
         >
           <div
+            ref={region}
             className={
               isWide
                 ? "contents"
-                : `relative ${isFramed ? "flex min-h-0 flex-col" : ""} ${
-                    isFramed && hasConversation ? "h-[45%] shrink-0" : "flex-1"
-                  }`
+                : `relative flex-1 ${isFramed ? "flex min-h-0 flex-col" : ""}`
             }
           >
             <WaterMap
@@ -343,8 +369,16 @@ function AskMap({
                   : []
               }
               controls={
-                shownData &&
-                isWide && (
+                hasDrawer ? (
+                  // What lies under the drawer: the credits are above it, and
+                  // the camera keeps to what is left. Not all of the map when
+                  // the drawer is up, as it comes down for whatever is shown
+                  <div
+                    style={{
+                      height: heightOf(rest === "full" ? "half" : rest, room),
+                    }}
+                  />
+                ) : shownData && isWide ? (
                   // Its time is the answer's. A finger never leaves the map, so
                   // touching this is what ends the look at other drifters
                   <div onPointerDownCapture={() => explore.look(null)}>
@@ -354,7 +388,7 @@ function AskMap({
                       onClose={() => onScene(null)}
                     />
                   </div>
-                )
+                ) : undefined
               }
               footer={isWide && dock}
             />
@@ -369,14 +403,20 @@ function AskMap({
                 />
               </div>
             )}
+            {hasDrawer && room > 0 && (
+              <AnswersDrawer rest={rest} onRest={setRest} room={room}>
+                {answers}
+              </AnswersDrawer>
+            )}
           </div>
           {!isWide && (
-            <>
-              {answers && <div className="min-h-0 flex-1">{answers}</div>}
-              <div className={isFramed ? "shrink-0" : "sticky bottom-0 z-30"}>
-                {dock}
-              </div>
-            </>
+            <div
+              className={
+                isFramed ? "shrink-0" : "sticky bottom-(--keyboard) z-30"
+              }
+            >
+              {dock}
+            </div>
           )}
         </div>
       }

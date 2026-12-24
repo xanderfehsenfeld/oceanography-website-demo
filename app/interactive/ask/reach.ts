@@ -5,12 +5,12 @@ import { boundsRound, KM_PER_DEGREE, type Circle, type Scene } from "./scenes"
 import type { OceanWaters } from "./waters"
 
 /** How far round its waters a scene's data is shown: a share of their size… */
-const REACH = 0.25
+const REACH = 0.5
 /** …but at least and at most this, km */
-const LEAST_KM = 3
-const MOST_KM = 15
+const LEAST_KM = 6
+const MOST_KM = 30
 /** A river's plume goes further than the bay it is asked about */
-const PLUME_KM = 8
+const PLUME_KM = 16
 /** Cells of land that take the weight of the water beside them: the field is
  * drawn up to the map's shore, which is not the model's */
 const SHORE_CELLS = 2
