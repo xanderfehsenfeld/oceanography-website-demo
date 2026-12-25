@@ -19,6 +19,7 @@ import { LuArrowUp, LuSquare } from "react-icons/lu"
 import useSWR from "swr"
 
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 
 import AnswerText from "./AnswerText"
 import {
@@ -161,6 +162,46 @@ const Disclaimer = () => (
   </p>
 )
 
+/** Whether the assistant is switched on; undefined until it is known */
+export const useAskEnabled = () => useSWR("ask-enabled", fetchAskEnabled)
+
+const LOADING = "Getting the chat ready…"
+const block = "motion-reduce:animate-none"
+
+/** The dock before it can be asked in, in the same sizes */
+export function AskDockSkeleton({ children }: { children?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p role="status" className="sr-only">
+        {LOADING}
+      </p>
+      <div aria-busy className="contents">
+        <div aria-hidden className="flex gap-1.5 overflow-hidden">
+          {EXAMPLES.slice(0, SHOWN).map((prompt) => (
+            <Skeleton
+              key={prompt}
+              className={`h-7 shrink-0 rounded-full px-3 text-xs whitespace-nowrap ${block}`}
+            >
+              {prompt}
+            </Skeleton>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-stretch gap-2">
+          {children}
+          <div
+            aria-hidden
+            className="min-h-11 min-w-40 flex-1 rounded-md border border-input bg-background px-3 py-1.5 text-sm text-muted-foreground max-md:py-2 max-md:text-base md:min-h-17"
+          >
+            {LOADING}
+          </div>
+          <Skeleton className={`w-14 rounded-md max-md:w-11 ${block}`} />
+        </div>
+      </div>
+      <Disclaimer />
+    </div>
+  )
+}
+
 /** Where to ask, docked under the map: about anything, picked or not */
 export function AskDock({
   water,
@@ -173,7 +214,7 @@ export function AskDock({
   /** Beside the question */
   children?: ReactNode
 }) {
-  const { data: enabled, isLoading } = useSWR("ask-enabled", fetchAskEnabled)
+  const { data: enabled, error } = useAskEnabled()
   const suggestions = examplesFor(water)
   const hasConversation = useHasConversation()
   // Under an answer only those about the water picked
@@ -181,17 +222,17 @@ export function AskDock({
     0,
     !hasConversation ? SHOWN : water ? ABOUT_WATER : 0
   )
+  if (enabled === undefined && !error)
+    return <AskDockSkeleton>{children}</AskDockSkeleton>
   if (!enabled)
     return (
       <div className="flex flex-wrap items-center gap-3 text-sm">
         {children}
-        {!isLoading && (
-          <p role="alert" className="py-2 text-base text-destructive">
-            The assistant is not switched on, so it cannot answer questions.
-            {process.env.NODE_ENV === "development" &&
-              " Set GEMINI_API_KEY in backend/.env and restart the backend."}
-          </p>
-        )}
+        <p role="alert" className="py-2 text-base text-destructive">
+          The assistant is not switched on, so it cannot answer questions.
+          {process.env.NODE_ENV === "development" &&
+            " Set GEMINI_API_KEY in backend/.env and restart the backend."}
+        </p>
       </div>
     )
   return (
