@@ -7,6 +7,7 @@ import {
   isDrawnAt,
   isInside,
   plumeAt,
+  raiseOutline,
   type Ring,
 } from "../waters"
 
@@ -66,4 +67,23 @@ describe("plumes", () => {
     expect(plumeAt([plume], 0.5, 0.5)?.river).toBe("Skagit River")
     expect(plumeAt([plume], 2, 0.5)).toBeNull()
   })
+})
+
+test("an outline on the raised sea is as high inland as at sea", () => {
+  const line: Ring = [
+    [-2, 0],
+    [-1, 0],
+    [1, 0],
+  ]
+  const { shapes, borders } = raiseOutline(
+    { shapes: [{ polygon: [line] }], borders: [{ path: line }] },
+    (lng) => (lng < 0 ? lng * -100 : 0)
+  )
+  const raised = [
+    [-2, 0, 200],
+    [-1, 0, 100],
+    [1, 0, 150],
+  ]
+  expect(shapes[0].polygon[0]).toEqual(raised)
+  expect(borders[0].path).toEqual(raised)
 })

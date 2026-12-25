@@ -8,9 +8,11 @@ import {
   meansThePick,
   parseAnswer,
   pitchFor,
+  tideIn,
   upTo,
   watersNamedIn,
   withoutLinks,
+  type Scene,
 } from "../scenes"
 import { smoothPaths } from "../smoothDrifters"
 import { driftsNear } from "../useExplore"
@@ -244,5 +246,33 @@ describe("drifters", () => {
   test("are those of the coast for Willapa Bay, else Puget Sound's", () => {
     expect(drifterSetAt({ lat: 46.6, lng: -124, km: 20 })).toBe("wgh0")
     expect(drifterSetAt({ lat: 47.6, lng: -122.4, km: 5 })).toBe("PS")
+  })
+})
+
+describe("the tide in another water", () => {
+  const tide = {
+    key: "1-1",
+    id: 1,
+    layer: "tide",
+    water: "Elliott Bay",
+    waters: ["a"],
+    from: "2026-01-01T00:00:00Z",
+    to: "2026-01-01T12:00:00Z",
+    tide: { where: "Elliott Bay", start: "2026-01-01T00:00:00Z", metres: [1] },
+  } as Scene
+  const bay = { id: "a", name: "Elliott Bay", cells: 1 }
+  const sound = { id: "b", name: "Central Puget Sound", cells: 1 }
+
+  test("has the same hours, but not the first one's levels", () => {
+    const { from, to } = tide
+    const next = tideIn(tide, sound)
+    expect(next).toMatchObject({ water: sound.name, waters: ["b"], from, to })
+    expect(next?.tide).toBeUndefined()
+    expect(next?.key).not.toBe(tide.key)
+  })
+  test("is not another for its own water, the whole map or other data", () => {
+    expect(tideIn(tide, bay)).toBeNull()
+    expect(tideIn({ ...tide, waters: [] }, sound)).toBeNull()
+    expect(tideIn({ ...tide, layer: "temp" }, sound)).toBeNull()
   })
 })

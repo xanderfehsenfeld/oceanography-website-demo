@@ -1,6 +1,6 @@
 import type { MapBounds } from "@/components/map/map-scale"
 
-import type { OceanWaters } from "./waters"
+import type { OceanWaters, Water } from "./waters"
 
 /** A river, by its mouth */
 export type River = [name: string, lat: number, lng: number]
@@ -74,6 +74,21 @@ export interface Sample {
   /** How near the model is: "close", "somewhat off" or "far off" */
   was: string
 }
+
+/** The tide of a scene in another water, the same hours of it; null when it is
+ * that water's already, everyone's, or not about the tide. */
+export const tideIn = (scene: Scene, { id, name }: Water): Scene | null =>
+  scene.layer === "tide" && scene.waters.length && !scene.waters.includes(id)
+    ? {
+        key: `tide-${id}`,
+        id: 0,
+        layer: "tide",
+        water: name,
+        waters: [id],
+        from: scene.from,
+        to: scene.to,
+      }
+    : null
 
 /** What bottles are tested for (backend/world/ask/samples.py) */
 export const SAMPLED = {

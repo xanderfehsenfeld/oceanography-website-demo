@@ -1,13 +1,15 @@
-import { renderHook, waitFor } from "@testing-library/react"
+import { act, renderHook, waitFor } from "@testing-library/react"
 import { SWRConfig } from "swr"
 import { beforeEach, expect, test, vi } from "vitest"
 
 import * as forecast from "@/lib/ocean/forecast"
-import type { OceanGrid } from "@/lib/ocean/grid"
+import { buildGrid, type OceanGrid } from "@/lib/ocean/grid"
+import { regionAt } from "@/lib/places/regions"
 
 import { WHOLE_REGION, type Scene } from "../scenes"
 import { fetchSeaFloor } from "../seaFloor"
 import { useScene } from "../useScene"
+import type { OceanWaters } from "../waters"
 
 vi.mock("@/lib/ocean/forecast", async (original) => ({
   ...(await original<typeof forecast>()),
@@ -15,6 +17,10 @@ vi.mock("@/lib/ocean/forecast", async (original) => ({
   fetchForecastGrid: vi.fn(),
   loadFrame: vi.fn(),
   peekFrame: vi.fn(),
+}))
+vi.mock("@/lib/places/regions", async (original) => ({
+  ...(await original<object>()),
+  regionAt: vi.fn(),
 }))
 vi.mock("../seaFloor", () => ({ fetchSeaFloor: vi.fn() }))
 vi.mock("../smoothDrifters", () => ({
@@ -57,29 +63,24 @@ beforeEach(() => {
   )
 })
 
-const show = (scene: Partial<Scene>) =>
-  renderHook(
-    () =>
-      useScene(
-        {
-          key: "1-1",
-          id: 1,
-          water: "Everywhere",
-          waters: [],
-          ...scene,
-        } as Scene,
-        null
-      ),
-    {
-      wrapper: ({ children }) => (
-        <SWRConfig
-          value={{ provider: () => new Map(), shouldRetryOnError: false }}
-        >
-          {children}
-        </SWRConfig>
-      ),
-    }
-  ).result
+const show = (scene: Partial<Scene>, waters: OceanWaters | null = null) => {
+  const shown = {
+    key: "1-1",
+    id: 1,
+    water: "Everywhere",
+    waters: [],
+    ...scene,
+  } as Scene
+  return renderHook(() => useScene(shown, waters), {
+    wrapper: ({ children }) => (
+      <SWRConfig
+        value={{ provider: () => new Map(), shouldRetryOnError: false }}
+      >
+        {children}
+      </SWRConfig>
+    ),
+  }).result
+}
 
 const SALT = {
   layer: "salt",
@@ -122,4 +123,51 @@ test("a scene of everywhere looks at the whole region", () => {
 test("a sample in a water without a name is looked at itself", () => {
   const { area } = show({ layer: "sample", points: [[47.5, -122.4]] }).current
   expect(area).toMatchObject({ lat: 47.5, lng: -122.4 })
+})
+
+test("a water without a tide of its own has it from the map's frames", async () => {
+  missing = [2]
+  vi.mocked(regionAt).mockReturnValue({ id: "a", name: "Bay" })
+  vi.mocked(forecast.fetchLatestForecast).mockResolvedValue({
+    date: "d",
+    start: START,
+    // Each step's frame is that step's number all over
+    variables: { zeta: { encoding: { min: 0, max: 254, scale: "linear" } } },
+    regions: {
+      full: {
+        series: { zeta: { surface: { hours: HOURS, range: [-2, 2] } } },
+      },
+    },
+  } as unknown as forecast.ForecastManifest)
+  vi.mocked(forecast.fetchForecastGrid).mockResolvedValue(
+    buildGrid({ lat: [47, 48], lon: [-123, -122] } as never)
+  )
+  const waters = {
+    grid: {},
+    shapes: [
+      {
+        water: { id: "a", name: "Bay", cells: 1 },
+        polygon: [
+          [
+            [-123.4, 46.6],
+            [-121.6, 48.4],
+          ],
+        ],
+      },
+    ],
+  } as unknown as OceanWaters
+  const tide: Partial<Scene> = { layer: "tide", water: "Bay", waters: ["a"] }
+  const hours = { from: "2026-12-24T01:00:00Z", to: "2026-12-24T03:00:00Z" }
+  const result = show({ ...tide, ...hours }, waters)
+  await waitFor(() => expect(result.current.tide).toBeDefined())
+  expect(result.current.tide).toEqual({
+    where: "Bay",
+    start: "2026-12-24T01:00:00.000Z",
+    metres: [1, null, 3],
+  })
+  // The same object while it plays, or the page would be drawn without end
+  const { tide: before, hour } = result.current
+  act(() => result.current.setHour(hour + 1))
+  expect(result.current.hour).toBe(hour + 1)
+  expect(result.current.tide).toBe(before)
 })

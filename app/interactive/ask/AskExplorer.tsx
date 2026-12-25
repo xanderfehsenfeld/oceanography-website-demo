@@ -30,7 +30,7 @@ import {
 } from "./AskChat"
 import { placeFinder, sceneOfPlace, type Place } from "./places"
 import { SceneContext } from "./SceneContext"
-import { meansThePick, watersNamedIn, type Scene } from "./scenes"
+import { meansThePick, tideIn, watersNamedIn, type Scene } from "./scenes"
 import { SceneCard, SceneDock, SceneLegend } from "./SceneView"
 import { useExplore } from "./useExplore"
 import { useKeyboardHeight, useKeyboardOpen } from "./useKeyboardHeight"
@@ -149,7 +149,12 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
           isPeek={isPeek}
           onScene={setScene}
           water={pick?.water ?? null}
-          onPick={(water, at) => setPick({ water, at })}
+          onPick={(water, at) => {
+            setPick({ water, at })
+            // The tide of one water gives way to that of the one picked
+            const tide = scene && tideIn(scene, water)
+            if (tide) setScene(tide)
+          }}
           onClear={() => setPick(null)}
         >
           {children}
@@ -164,7 +169,7 @@ function AskMap({
   waters,
   plumes,
   pointed,
-  scene,
+  scene: asked,
   isPeek,
   onScene,
   water,
@@ -188,7 +193,12 @@ function AskMap({
   const choices = useChoices()
   const aui = useAui()
   const isWide = useWideWindow()
-  const answer = useScene(scene, waters.data ?? null)
+  const answer = useScene(asked, waters.data ?? null)
+  const { tide } = answer
+  const scene = useMemo(
+    () => asked && (asked.tide || !tide ? asked : { ...asked, tide }),
+    [asked, tide]
+  )
   // With drifters on the map the pointer finds others: while it does, the
   // map, its legend and its time are about those
   const explore = useExplore(answer.driftHours, answer.span)
@@ -235,9 +245,9 @@ function AskMap({
   const isTyping = useKeyboardOpen() && isInBox && hasDrawer
   // It makes way for what an answer shows, and comes up for a new question
   const questions = useAuiState(({ thread }) => thread.messages.length)
-  const [shownWith, setShownWith] = useState({ scene, questions })
-  if (shownWith.scene !== scene || shownWith.questions !== questions) {
-    setShownWith({ scene, questions })
+  const [shownWith, setShownWith] = useState({ scene: asked, questions })
+  if (shownWith.scene !== asked || shownWith.questions !== questions) {
+    setShownWith({ scene: asked, questions })
     // Asked: the keyboard goes, and the answer has its place
     if (shownWith.questions !== questions || (scene && rest === "full"))
       setRest("half")
@@ -334,7 +344,12 @@ function AskMap({
               onPick={(picked, at) => {
                 const composer = aui.composer()
                 const { text } = composer.getState()
-                if (!isWide && picked.id === water?.id && !text.trim())
+                if (
+                  !isWide &&
+                  picked.id === water?.id &&
+                  !text.trim() &&
+                  !(scene && tideIn(scene, picked))
+                )
                   return onClear()
                 onPick(picked, at)
                 // Pointing at one of them answers which one is meant

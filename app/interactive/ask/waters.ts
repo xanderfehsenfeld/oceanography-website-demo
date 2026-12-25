@@ -97,6 +97,41 @@ export const isDrawnAt = ({ between }: WaterBorder, zoom: number) =>
   Math.sqrt(Math.min(...between.map(({ cells }) => cells))) * 2 ** (zoom - 9) >=
   SMALLEST_PX
 
+/** What is drawn of a water: longitude, latitude and, on the raised sea, z */
+export interface Outline {
+  shapes: { polygon: (Ring | [number, number, number][])[] }[]
+  borders: { path: Ring | [number, number, number][] }[]
+}
+
+/**
+ * An outline on the raised sea. It goes some way inland, where there is no sea
+ * to stand on: there it is as high as the rest of it on average.
+ */
+export function raiseOutline(
+  { shapes, borders }: Outline,
+  liftAt: (lng: number, lat: number) => number
+): Outline {
+  const lifts = new Map<string, number>()
+  const lines = [
+    ...shapes.flatMap(({ polygon }) => polygon),
+    ...borders.map(({ path }) => path),
+  ]
+  for (const [lng, lat] of lines.flat())
+    lifts.set(`${lng},${lat}`, liftAt(lng, lat))
+  const known = [...lifts.values()].filter((z) => z > 0)
+  const mean = known.reduce((sum, z) => sum + z, 0) / (known.length || 1)
+  const raise = (line: Outline["borders"][number]["path"]) =>
+    line.map(([lng, lat]): [number, number, number] => [
+      lng,
+      lat,
+      lifts.get(`${lng},${lat}`) || mean,
+    ])
+  return {
+    shapes: shapes.map(({ polygon }) => ({ polygon: polygon.map(raise) })),
+    borders: borders.map(({ path }) => ({ path: raise(path) })),
+  }
+}
+
 /** A patch of fresh water and the river it is put down to (world/ask/plumes.py) */
 export interface Plume {
   river: string
