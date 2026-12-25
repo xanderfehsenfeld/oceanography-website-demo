@@ -179,13 +179,13 @@ changes. A place's own rules are kept as boxes of latitude and longitude, as in
 the code; which hold in a water, how large the model's cells are there and which
 rivers are near is worked out when it is asked, for any water.
 
-The notes are also in `world/fixtures/model_notes.json`, so that changes to them
-can be reviewed in a pull request. After writing some, export them; to put them
-in another database, such as production's (through `cloud-sql-proxy`), load them:
+The notes are kept only in the database, not in this repository. To move them to
+another one, such as production's (through `cloud-sql-proxy`), export them from
+the first and load them with `DATABASE_URL` set to the second:
 
 ```shell
-uv run python manage.py dumpdata world.ModelNote --indent 1 -o world/fixtures/model_notes.json
-uv run python manage.py loaddata model_notes
+uv run python manage.py dumpdata world.ModelNote --indent 1 -o /tmp/model_notes.json
+uv run python manage.py loaddata /tmp/model_notes.json
 ```
 
 # CI/CD

@@ -8,7 +8,7 @@ from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase, TestCase
 
 from world import model_notes
-from world.ask import how, tools
+from world.ask import tools
 from world.ask.gemini import OTHER_SUBJECTS
 from world.ask.scenes import FIELDS, OTHERS
 from world.model_topics import TOPICS
@@ -160,13 +160,6 @@ class TopicTests(SimpleTestCase):
                          "How does the model handle Budd Inlet?"):
             self.assertTrue(OTHER_SUBJECTS.search(question), question)
         self.assertFalse(OTHER_SUBJECTS.search("How is Hood Canal today?"))
-
-
-class FixtureTests(TestCase):
-    fixtures = ["model_notes"]
-
-    def test_there_is_a_note_on_every_topic(self):
-        self.assertEqual({note.topic for note in ModelNote.objects.all()}, set(TOPICS))
 
 
 class LookUpTests(TestCase):
