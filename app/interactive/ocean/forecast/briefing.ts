@@ -13,8 +13,8 @@ import {
   type CheckField,
   type CheckResult,
 } from "@/lib/ocean/model-check"
-import { FEET, signedFeet } from "@/lib/ocean/tide"
 import { compassFrom, KNOTS } from "@/lib/ocean/wind"
+import { shownUnit, signedLevel, type UnitSystem } from "@/lib/units"
 
 import type { Outlook } from "./useOutlook"
 import { formatValue, variableById } from "./variables"
@@ -180,7 +180,8 @@ export function windSentence(
 export function tideSentence(
   zeta: ArrayLike<number>,
   start: number,
-  from: number
+  from: number,
+  system: UnitSystem
 ): string | null {
   let high = -1
   let low = -1
@@ -193,7 +194,7 @@ export function tideSentence(
   }
   if (high < 0 || low < 0) return null
   const say = (i: number) =>
-    `${signedFeet(zeta[i] * FEET)} around ${clock.format(start + i * HOUR_MS)}`
+    `${signedLevel(zeta[i], system)} around ${clock.format(start + i * HOUR_MS)}`
   return `Highest tide ${say(high)}, lowest ${say(low)} (from mean sea level).`
 }
 
@@ -203,7 +204,8 @@ export function tideSentence(
 export function changeOfNote(
   outlook: Outlook,
   focus: number,
-  dayName: (day: number) => string
+  dayName: (day: number) => string,
+  system: UnitSystem
 ): string | null {
   let best: { text: string; size: number } | null = null
   for (const item of outlook.items) {
@@ -219,7 +221,7 @@ export function changeOfNote(
     const v = variableById(item.variable)
     best = {
       size,
-      text: `${v.label} ${to > from ? "rises" : "falls"} from ${from.toFixed(v.digits)} to ${formatValue(v, to)} by ${dayName(last)}.`,
+      text: `${v.label} ${to > from ? "rises" : "falls"} from ${shownUnit(v.units, system).number(from, v.digits)} to ${formatValue(v, to, system)} by ${dayName(last)}.`,
     }
   }
   return best?.text ?? null
@@ -229,14 +231,15 @@ export function changeOfNote(
 
 /** Which of the surface variables the model is known to get wrong here */
 export function trustSentence(
-  results: [CheckField, CheckResult | null][]
+  results: [CheckField, CheckResult | null][],
+  system: UnitSystem
 ): string | null {
   const poor = results.filter(([, r]) => r?.verdict === "poor")
   if (!poor.length) return null
   return `Past measurements say to be wary of the model's ${poor
     .map(
       ([field, r]) =>
-        `surface ${CHECK_WORDS[field].name} here (${errorPhrase(field, r!)})`
+        `surface ${CHECK_WORDS[field].name} here (${errorPhrase(field, r!, system)})`
     )
     .join(" and ")}.`
 }

@@ -2,6 +2,7 @@ import Link from "next/link"
 
 import { toMetadata } from "@/lib/search/metadata"
 import { Pagination } from "@/components/article/pagination"
+import { Measure } from "@/components/settings/measure"
 import ExplorerPage from "@/app/interactive/ocean/_shared/ExplorerPage"
 
 import HeatwaveExplorer from "./HeatwaveExplorer"
@@ -29,8 +30,8 @@ export default async function Pages() {
           same month (all eleven Januaries, for example), a monthly{" "}
           <em>climatology</em>. Red areas were warmer than usual and blue areas
           cooler. The map starts in February 2015, when the Blob had spread a
-          band of water more than 2 °C warmer than normal across the coastal
-          ocean.
+          band of water more than <Measure of={2} unit="°C" isDifference />{" "}
+          warmer than normal across the coastal ocean.
         </p>
 
         <h4>Exploring the map</h4>
@@ -53,12 +54,13 @@ export default async function Pages() {
 
         <p>
           The labels on the map give the average of six areas for the month
-          shown: the open ocean (deeper than 1000 m), the Washington and Oregon
-          shelf (10 to 200 m deep), the Columbia River plume, the Strait of Juan
-          de Fuca, Puget Sound and the Strait of Georgia. The average of the
-          whole map is under the month. The areas are simple boxes, dashed on
-          the map where all the water in them counts, so they are approximate.
-          Zoom in if there is no room for them all.
+          shown: the open ocean (deeper than <Measure of={1000} unit="m" />
+          ), the Washington and Oregon shelf (
+          <Measure of={[10, 200]} unit="m" /> deep), the Columbia River plume,
+          the Strait of Juan de Fuca, Puget Sound and the Strait of Georgia. The
+          average of the whole map is under the month. The areas are simple
+          boxes, dashed on the map where all the water in them counts, so they
+          are approximate. Zoom in if there is no room for them all.
         </p>
 
         <p>
@@ -99,10 +101,11 @@ export default async function Pages() {
           These are monthly averages of the surface layer from the LiveOcean
           hindcast run <code>cas7_t0_x4b</code>, available for download on the{" "}
           <Link href="/docs/aboutthemodel/data_access">Data Access</Link> page.
-          They were reduced for the web by stepping temperatures in 0.04 °C
-          (anomalies) and 0.11 °C (normals), and cropped to the area this map
-          can show. Model output has biases; see the Data Access page for known
-          issues.
+          They were reduced for the web by stepping temperatures in{" "}
+          <Measure of={0.04} unit="°C" isDifference /> (anomalies) and{" "}
+          <Measure of={0.11} unit="°C" isDifference /> (normals), and cropped to
+          the area this map can show. Model output has biases; see the Data
+          Access page for known issues.
         </p>
         <Pagination pathname={"ocean/heatwaves"} prefix="interactive" />
       </HeatwaveExplorer>

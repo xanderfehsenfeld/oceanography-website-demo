@@ -3,6 +3,7 @@
 import { ReactNode, useState } from "react"
 import dynamic from "next/dynamic"
 
+import { shownUnit } from "@/lib/units"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Slider } from "@/components/ui/slider"
 import SliderTide from "@/components/charts/slider-tide"
@@ -11,6 +12,7 @@ import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import { DRIFT_RAMP_CSS } from "@/components/map/deck/drifter-style"
 import type { PathwaysSelection } from "@/components/map/deck/pathways-map"
 import { MapPanel } from "@/components/map/map-panel"
+import { useUnitSystem } from "@/components/settings/unit-system"
 import ExplorerLayout, {
   type PageAbout,
 } from "@/app/interactive/ocean/_shared/ExplorerLayout"
@@ -48,6 +50,7 @@ function PathwaysStatus({
   hoursPerFrame: number
   durationHours: number
 }) {
+  const system = useUnitSystem()
   if (!selection) {
     return (
       <p>
@@ -57,8 +60,9 @@ function PathwaysStatus({
     )
   }
 
-  const miles = (value: number) => `${value.toFixed(value < 1 ? 2 : 1)} mi`
-  const radius = miles(selection.radiusMiles)
+  const unit = shownUnit("km", system)
+  const distance = (km: number) => unit.text(km, unit.toShown(km) < 1 ? 2 : 1)
+  const radius = distance(selection.radiusKm)
   const duration = selection.isComplete
     ? `Showing ${formatDuration(durationHours)} of drift.`
     : `Drifting for ${formatDuration(selection.elapsedFrames * hoursPerFrame)}…`
@@ -73,11 +77,11 @@ function PathwaysStatus({
     )
 
   // Too few drifters round the pointer: the map took the nearest ones
-  if (selection.reachMiles > selection.radiusMiles) {
+  if (selection.reachKm > selection.radiusKm) {
     return (
       <p>
         The <strong>{selection.count}</strong> drifters nearest this spot at the
-        drift start, up to {miles(selection.reachMiles)} away{water}. {duration}
+        drift start, up to {distance(selection.reachKm)} away{water}. {duration}
         {hold}
       </p>
     )

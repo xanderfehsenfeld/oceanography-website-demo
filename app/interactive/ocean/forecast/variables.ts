@@ -7,7 +7,7 @@ import {
   thermal,
   type Interpolator,
 } from "@/lib/ocean/colormap"
-import { FEET, signedFeet } from "@/lib/ocean/tide"
+import { shownUnit, type UnitSystem } from "@/lib/units"
 
 export interface ForecastVariable {
   id: string
@@ -135,7 +135,6 @@ export const FORECAST_VARIABLES: ForecastVariable[] = [
     transform: "linear",
     digits: 2,
     hint: "Hourly, from about mean sea level",
-    extra: (v) => ` (${signedFeet(v * FEET)})`,
     raised: WATER,
   },
 ]
@@ -144,11 +143,20 @@ export const variableById = (id: string) =>
   FORECAST_VARIABLES.find((v) => v.id === id) ?? FORECAST_VARIABLES[0]
 
 /** "surface", "bottom" or metres, as the pipeline names levels */
-export const levelLabel = (level: string) =>
-  level === "surface" ? "Surface" : level === "bottom" ? "Bottom" : `${level} m`
+export const levelLabel = (level: string, system: UnitSystem) =>
+  level === "surface"
+    ? "Surface"
+    : level === "bottom"
+      ? "Bottom"
+      : shownUnit("m", system).text(Number(level), 0)
 
-export const formatValue = (v: ForecastVariable, x: number) =>
-  `${x.toFixed(v.digits)}${v.units ? ` ${v.units}` : ""}${v.extra ? v.extra(x) : ""}`
+/** `x` is in the variable's own units, as in the files */
+export const formatValue = (
+  v: ForecastVariable,
+  x: number,
+  system: UnitSystem
+) =>
+  `${shownUnit(v.units, system).text(x, v.digits)}${v.extra ? v.extra(x) : ""}`
 
 /**
  * The colour range: the forecast's own (the pipeline centres sea level on

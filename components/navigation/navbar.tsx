@@ -7,6 +7,7 @@ import { SheetClose } from "@/components/ui/sheet"
 import Anchor from "@/components/anchor"
 import { Logo } from "@/components/navigation/logo"
 import Search from "@/components/navigation/search"
+import { SettingsPanel } from "@/components/settings/settings-panel"
 import { SheetLeft } from "@/components/sidebar"
 import { ModeToggle } from "@/components/theme-toggle"
 
@@ -41,6 +42,7 @@ export function Navbar() {
             </Link>
           )}
           <ModeToggle />
+          <SettingsPanel />
         </div>
       </div>
     </nav>

@@ -29,9 +29,9 @@ import { exaggerationAt } from "@/lib/ocean/height-surface"
 import { hold } from "@/lib/ocean/held"
 import { cellsIn, checkCells, type CheckResult } from "@/lib/ocean/model-check"
 import { nights } from "@/lib/ocean/sun"
-import { FEET, signedFeet } from "@/lib/ocean/tide"
 import type { Box } from "@/lib/ocean/types"
 import { windAt, windText } from "@/lib/ocean/wind"
+import { shownUnit, signedLevel } from "@/lib/units"
 import { useUrlState } from "@/lib/url-state"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
@@ -46,6 +46,7 @@ import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 import { fillingCamera } from "@/components/map/deck/land/map-frame"
 import { useModelCheck } from "@/components/map/model-check"
+import { useUnitSystem } from "@/components/settings/unit-system"
 
 import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, {
@@ -178,6 +179,7 @@ export default function ForecastExplorer({
 }) {
   const { resolvedTheme } = useTheme()
   const mapIsDark = resolvedTheme === "dark"
+  const system = useUnitSystem()
 
   // What is shown is in the address, so a link can ask for it
   const {
@@ -214,6 +216,7 @@ export default function ForecastExplorer({
       ? variableId
       : (variables[0]?.id ?? "salt")
   )
+  const unit = shownUnit(variable.units, system)
   const levels = region
     ? region.levels
         .filter((l) => region.series[variable.id]?.[l])
@@ -320,7 +323,7 @@ export default function ForecastExplorer({
   // 1) always has the same colours
   const title = variable.raised
     ? variable.label
-    : `${levelLabel(level)} ${variable.label.toLowerCase()}`
+    : `${levelLabel(level, system)} ${variable.label.toLowerCase()}`
   const hasFixedRange = variable.id === "ARAG" || !!variable.raised
   const [colourView, setColourView] = useState<Box | null>(null)
   const framesIn = loaded === 0 ? 0 : loaded < (hours?.length ?? 0) ? 1 : 2
@@ -472,7 +475,6 @@ export default function ForecastExplorer({
     viewBox
   )
   const showWind = level === "surface"
-  const seaLevel = useMemo(() => mooring?.zeta.map((z) => z * FEET), [mooring])
   const tideHour = tideAndWind ? hourOfSeries(tideAndWind, shownTime) : 0
   const mapWind =
     mooring && showWind
@@ -537,13 +539,14 @@ export default function ForecastExplorer({
       <PinList pins={pins} onRemove={remove} />
       <div className="text-sm font-medium in-data-[land-panel]:text-xs">
         {title}
-        {variable.units ? ` (${variable.units})` : ""},{" "}
+        {unit.name ? ` (${unit.name})` : ""},{" "}
         {hourly ? "hourly" : "every 4 hours"}
         {loaded < hours.length && " · loading…"}
       </div>
       <TimeSeriesChart
         times={chartTimes}
         series={chartSeries}
+        unit={unit}
         selectedIndex={Math.round(
           bracket(hours, shownHour).step + bracket(hours, shownHour).blend
         )}
@@ -551,7 +554,7 @@ export default function ForecastExplorer({
           setPlaying(false)
           setHourClamped(hours[i])
         }}
-        formatValue={(x) => x.toFixed(variable.digits)}
+        formatValue={(x) => x.toFixed(unit.digits(variable.digits))}
         formatTime={(t) => dayHourFormat.format(t)}
         height={200}
         label={`${variable.label} over the three days of the forecast`}
@@ -592,12 +595,15 @@ export default function ForecastExplorer({
       ) : (
         <ColorLegend
           scale={scale}
-          units={variable.units}
-          format={(v) =>
-            v.toFixed(
-              range[1] - range[0] < 2 ? 2 : range[1] - range[0] < 10 ? 1 : 0
-            )
-          }
+          unit={unit}
+          format={(
+            v,
+            digits = range[1] - range[0] < 2
+              ? 2
+              : range[1] - range[0] < 10
+                ? 1
+                : 0
+          ) => v.toFixed(digits)}
           marker={hoverKnown ? hoverValue : null}
           marks={variable.threshold ? [variable.threshold.value] : undefined}
         />
@@ -609,7 +615,9 @@ export default function ForecastExplorer({
             ? variable.hint
             : variable.hint.replace(
                 "at the surface",
-                level === "bottom" ? "at the bottom" : `at ${level} m`
+                level === "bottom"
+                  ? "at the bottom"
+                  : `at ${levelLabel(level, system)}`
               )
         }
         {variable.threshold &&
@@ -653,7 +661,7 @@ export default function ForecastExplorer({
                 value={l}
                 className="flex-auto basis-[30%] px-1 @[15rem]:basis-auto"
               >
-                {levelLabel(l)}
+                {levelLabel(l, system)}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
@@ -704,13 +712,15 @@ export default function ForecastExplorer({
       <HoverStrip
         range={[0, times.length - 1]}
         describe={(i) => {
-          const z = seaLevel?.[i]
+          const z = mooring?.zeta[i]
           const w = mooring && showWind ? windAt(mooring.wind, i) : null
           return (
             <>
               <strong className="block">{longFormat.format(times[i])}</strong>
               {z !== undefined && z === z && (
-                <span className="block">Sea level {signedFeet(z)}</span>
+                <span className="block">
+                  Sea level {signedLevel(z, system)}
+                </span>
               )}
               {w && <span className="block">Wind {windText(w)}</span>}
             </>
@@ -719,7 +729,7 @@ export default function ForecastExplorer({
       >
         <TimelineStrip
           times={times.length > 1 ? times : [0, 1]}
-          values={seaLevel}
+          values={mooring?.zeta}
           selectedIndex={Math.round(shownHour)}
           onSelectIndex={(i) => {
             setPlaying(false)
@@ -733,7 +743,7 @@ export default function ForecastExplorer({
           bands={nightBands}
           ticks={ticks}
           label="Hour of the forecast"
-          formatValue={(v) => `sea level ${signedFeet(v)}`}
+          formatValue={(v) => `sea level ${signedLevel(v, system)}`}
           formatTime={(t) => longFormat.format(t)}
         />
       </HoverStrip>
@@ -753,6 +763,7 @@ export default function ForecastExplorer({
     dayName: (d: number) =>
       dayNameFormat.format(outlook.dayStarts[d] + 12 * HOUR_MS),
     focus: focusDay,
+    system,
     season: seasonOf(outlook.dayStarts[focusDay] + 12 * HOUR_MS),
   }
   const blurbs =
@@ -804,12 +815,12 @@ export default function ForecastExplorer({
       ),
     mooring &&
       tideAndWind &&
-      tideSentence(mooring.zeta, tideAndWind.start, from),
+      tideSentence(mooring.zeta, tideAndWind.start, from, system),
     summary,
     outlook &&
       blurbContext &&
-      changeOfNote(outlook, focusDay, blurbContext.dayName),
-    trustSentence(trust),
+      changeOfNote(outlook, focusDay, blurbContext.dayName, system),
+    trustSentence(trust, system),
   ].filter((s): s is string => !!s)
   const outlookPanel = manifest?.daily && (
     <OutlookPanel
@@ -857,7 +868,7 @@ export default function ForecastExplorer({
     const v = interpolateAt(hours, values, shownHour)
     return v === v
       ? {
-          value: `${v.toFixed(variable.digits)}${variable.units ? ` ${variable.units}` : ""}`,
+          value: unit.text(v, variable.digits),
         }
       : null
   }
@@ -948,7 +959,9 @@ export default function ForecastExplorer({
                       lng: hover.lng,
                       content: (
                         <>
-                          <strong>{formatValue(variable, hoverValue)}</strong>
+                          <strong>
+                            {formatValue(variable, hoverValue, system)}
+                          </strong>
                           <br />
                           {dayHourFormat.format(shownTime)}
                           <br />

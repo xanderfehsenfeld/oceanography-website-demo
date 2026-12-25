@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 
+import type { CheckResult } from "@/lib/ocean/model-check"
 import { KNOTS } from "@/lib/ocean/wind"
+import type { UnitSystem } from "@/lib/units"
 
 import {
   changeOfNote,
@@ -70,7 +72,12 @@ describe("windSentence", () => {
 it("gives the highest and lowest water still to come", () => {
   const zeta = [0, 3, 0, 1, -1, 2, -2, 0]
   // The 3 m is past
-  expect(tideSentence(zeta, NOON, NOON + 2 * HOUR)).toBe(
+  const said = (system: UnitSystem) =>
+    tideSentence(zeta, NOON, NOON + 2 * HOUR, system)
+  expect(said("metric")).toBe(
+    "Highest tide +2.00 m around Tue, 5 PM, lowest −2.00 m around Tue, 6 PM (from mean sea level)."
+  )
+  expect(said("imperial")).toBe(
     "Highest tide +6.6 ft around Tue, 5 PM, lowest −6.6 ft around Tue, 6 PM (from mean sea level)."
   )
 })
@@ -87,10 +94,40 @@ it("mentions the biggest change, and only a big one", () => {
         },
       ],
     }) as unknown as Outlook
-  expect(changeOfNote(outlook(25), 0, () => "Thursday")).toBe(
+  expect(changeOfNote(outlook(25), 0, () => "Thursday", "imperial")).toBe(
     "Salinity falls from 28.0 to 25.0 psu by Thursday."
   )
-  expect(changeOfNote(outlook(27.9), 0, () => "Thursday")).toBeNull()
+  expect(
+    changeOfNote(outlook(27.9), 0, () => "Thursday", "imperial")
+  ).toBeNull()
+})
+
+it("rises to a temperature, but is off by a difference of temperatures", () => {
+  const warming = {
+    items: [
+      {
+        kind: "ranked",
+        variable: "temp",
+        values: [10, 15],
+        days: [{ usual: [8, 9, 10, 11, 12] }, null],
+      },
+    ],
+  } as unknown as Outlook
+  expect(changeOfNote(warming, 0, () => "Thursday", "imperial")).toBe(
+    "Temperature rises from 50.0 to 59.0 °F by Thursday."
+  )
+  const poor: CheckResult = {
+    casts: 90,
+    bias: 2,
+    error: 3,
+    verdict: "poor",
+    leans: "high",
+    half: null,
+    sources: [],
+  }
+  expect(trustSentence([["temp", poor]], "imperial")).toContain(
+    "(3.6 °F too warm on average)"
+  )
 })
 
 it("warns only of what the model gets wrong", () => {
@@ -104,12 +141,15 @@ it("warns only of what the model gets wrong", () => {
     sources: [],
   } as const
   expect(
-    trustSentence([
-      ["temp", { ...result, sources: [], verdict: "good" }],
-      ["NO3", { ...result, sources: [] }],
-    ])
+    trustSentence(
+      [
+        ["temp", { ...result, sources: [], verdict: "good" }],
+        ["NO3", { ...result, sources: [] }],
+      ],
+      "imperial"
+    )
   ).toBe(
     "Past measurements say to be wary of the model's surface nitrate here (6 µM too high on average)."
   )
-  expect(trustSentence([["temp", null]])).toBeNull()
+  expect(trustSentence([["temp", null]], "metric")).toBeNull()
 })

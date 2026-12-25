@@ -12,6 +12,7 @@ import {
 import { fetchSectionValues } from "@/lib/ocean/fetchers"
 import { frameMeans, placeNear, smoothAlongLine } from "@/lib/ocean/sections"
 import type { SectionsManifest, SectionVariable } from "@/lib/ocean/types"
+import { shownUnit, wordedMeasure } from "@/lib/units"
 import { mapCamera, oneOf, text, useUrlState } from "@/lib/url-state"
 import {
   Select,
@@ -28,6 +29,7 @@ import SectionPlot, {
 import TimelineStrip from "@/components/charts/timeline-strip"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import { ModelCheckNote, useModelCheck } from "@/components/map/model-check"
+import { useUnitSystem } from "@/components/settings/unit-system"
 
 import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, { type PageAbout } from "../_shared/ExplorerLayout"
@@ -227,7 +229,11 @@ export default function SectionsExplorer({
 
   const config = VARIABLES.find((v) => v.id === variable) ?? VARIABLES[0]
   const info = manifest?.variables[variable]
-  const units = info?.units ?? ""
+  const system = useUnitSystem()
+  // The difference from the average month is a difference in degrees too
+  const unit = shownUnit(info?.units ?? "", system, mode === "anomaly")
+  const depthUnit = shownUnit("m", system)
+  const speedUnit = shownUnit("cm/s", system)
   const range = section?.ranges[variable]
   const anomalyRange = section?.anomalyRanges[variable]
   const scale = useMemo(
@@ -245,8 +251,8 @@ export default function SectionsExplorer({
   )
   const format = (v: number) =>
     mode === "anomaly"
-      ? `${signed(v, config.digits + 1)} ${units}`
-      : `${v.toFixed(config.digits + 1)} ${units}`
+      ? `${signed(unit.toShown(v), config.digits + 1)} ${unit.name}`
+      : unit.text(v, config.digits + 1)
 
   const stretch = !!section && Math.max(...section.seabed) > STRETCH_BELOW_M
 
@@ -432,7 +438,7 @@ export default function SectionsExplorer({
       </ToggleGroup>
       <label
         className="flex cursor-pointer items-center gap-1.5"
-        title="Hatch the water whose monthly mean flow is toward the ocean, faster than 1 cm/s"
+        title={`Hatch the water whose monthly mean flow is toward the ocean, faster than ${wordedMeasure(1, "cm/s", system)}`}
         data-testid="flow-key"
       >
         <input
@@ -457,9 +463,11 @@ export default function SectionsExplorer({
         <ColorLegend
           className="w-44!"
           scale={scale}
-          units={units}
-          format={(v) =>
-            mode === "anomaly" ? signed(v, 1) : v.toFixed(v % 1 ? 1 : 0)
+          unit={unit}
+          format={(v, digits) =>
+            mode === "anomaly"
+              ? signed(v, digits ?? 1)
+              : v.toFixed(digits ?? (v % 1 ? 1 : 0))
           }
           marker={hoverValue}
         />
@@ -479,28 +487,27 @@ export default function SectionsExplorer({
               <>
                 Flow{" "}
                 {Math.abs(hoverFlow) < STILL ? (
-                  "under 1 cm/s"
+                  `under ${wordedMeasure(1, "cm/s", system)}`
                 ) : (
                   <>
-                    {(Math.abs(hoverFlow) * 100).toFixed(0)} cm/s{" "}
+                    {speedUnit.text(Math.abs(hoverFlow) * 100, 0)}{" "}
                     {hoverFlow < 0 ? "toward the ocean" : "away from the ocean"}
                   </>
                 )}
                 <br />
               </>
             )}
-            {hoverDepth < 10 ? hoverDepth.toFixed(1) : Math.round(hoverDepth)} m
-            down, {when}
+            {depthUnit.text(hoverDepth, hoverDepth < 10 ? 1 : 0)} down, {when}
             <br />
           </>
         )}
         <span className="opacity-75">
-          {Math.round(section.km[at.station])} km along
+          {shownUnit("km", system).text(section.km[at.station], 0)} along
           {(() => {
             const place = placeNear(section.places, section.km[at.station], 6)
             return place ? ` (${place})` : ""
           })()}
-          , sea floor {Math.round(section.seabed[at.station])} m
+          , sea floor {depthUnit.text(section.seabed[at.station], 0)}
         </span>
       </>
     ) : null
@@ -574,7 +581,7 @@ export default function SectionsExplorer({
             band: "column",
             month: (shownMonth % 12) + 1,
           },
-          note: "All depths together, within 10 km of this line.",
+          note: `All depths together, within ${wordedMeasure(10, "km", system)} of this line.`,
         }}
       />
     </div>

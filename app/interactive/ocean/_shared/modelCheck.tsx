@@ -2,6 +2,7 @@ import Link from "next/link"
 
 import type { CheckBand, CheckField } from "@/lib/ocean/model-check"
 import type { CheckSpec } from "@/components/map/model-check"
+import { Measure } from "@/components/settings/measure"
 
 /** The forecast's levels, as the bands the measurements are kept in */
 const BAND_OF_LEVEL: Record<string, CheckBand> = {
@@ -42,8 +43,9 @@ function unmeasured(variable: string) {
   if (variable === "zeta")
     return (
       <>
-        <strong>Not checked here.</strong> At Seattle it is typically within 23
-        cm (9 in) of the NOAA tide gauge, according to {testsLink}.
+        <strong>Not checked here.</strong> At Seattle it is typically within{" "}
+        <Measure of={23} unit="cm" /> of the NOAA tide gauge, according to{" "}
+        {testsLink}.
       </>
     )
   if (variable === "PH" || variable === "ARAG")
@@ -100,7 +102,7 @@ export function checkSpec({
 export const DRIFT_CHECK = (
   <>
     <strong>Currents not checked here.</strong> The tides that drive them are
-    close: sea level at Seattle is typically within 23 cm (9 in) of the NOAA
-    gauge, according to {testsLink}.
+    close: sea level at Seattle is typically within{" "}
+    <Measure of={23} unit="cm" /> of the NOAA gauge, according to {testsLink}.
   </>
 )

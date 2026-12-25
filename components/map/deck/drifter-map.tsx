@@ -5,7 +5,9 @@ import { PickingInfo } from "@deck.gl/core"
 import { TripsLayer } from "@deck.gl/geo-layers"
 import { PathLayer, ScatterplotLayer } from "@deck.gl/layers"
 
+import { shownUnit } from "@/lib/units"
 import { useWaterRegions, waterName } from "@/components/map/water-name"
+import { useUnitSystem } from "@/components/settings/unit-system"
 import { EMPTY_TRACKS, TrackBuffer } from "@/app/interactive/fetchData"
 
 import { Tooltip } from "../../ui/tooltip"
@@ -44,6 +46,7 @@ import { useAnimationSeconds } from "./use-animation-seconds"
 import { ExplorerWindMark, type MapWind } from "./wind-mark"
 
 /** The drifters that are not selected step back when some are */
+const CM_PER_MILE = 160_934.4
 const UNSELECTED_ALPHA = 0.4
 /** A drifter that is selected or pointed at is this much larger */
 const ACTIVE_SCALE = 1.8
@@ -158,6 +161,7 @@ function DrifterMap({
   landPanels,
   wind,
 }: DrifterMapProps) {
+  const system = useUnitSystem()
   const buffers = useDrifterBuffers(tracks)
   const { frames, frameCount, drifterCount } = buffers
   const safeFrame = Math.min(Math.max(frame, 0), Math.max(frameCount - 1, 0))
@@ -253,7 +257,7 @@ function DrifterMap({
   const seconds = useAnimationSeconds(antsActive)
 
   // ── tooltip ───────────────────────────────────────────────────────────────
-  const hoveredSpeedMph = useMemo(() => {
+  const hoveredSpeed = useMemo(() => {
     if (!hovered || !timeDeltaMS || frameCount < 2) return undefined
     const prev = frames[Math.max(safeFrame - 1, 0)]
     const cur = frames[safeFrame]
@@ -262,7 +266,8 @@ function DrifterMap({
       [prev[i * 2 + 1], prev[i * 2]],
       [cur[i * 2 + 1], cur[i * 2]]
     )
-    return (miles / (timeDeltaMS / 3_600_000)).toFixed(2)
+    // cm/s
+    return (miles * CM_PER_MILE) / (timeDeltaMS / 1000)
   }, [hovered, frames, safeFrame, timeDeltaMS, frameCount])
 
   // ── layer data (memoized: rebuilding tracks every frame would be costly) ──
@@ -459,6 +464,7 @@ function DrifterMap({
         reticuleLayers(
           isInteracting ? null : reticule,
           isDark,
+          system,
           // The basin is on the map already
           reticule &&
             waterName(waterRegions, reticule.latitude, reticule.longitude, {
@@ -496,8 +502,11 @@ function DrifterMap({
                   return name && <p className="font-medium">{name}</p>
                 })()}
               <p>
-                id: {hovered.id} , speed: {hoveredSpeedMph} mph, frame:{" "}
-                {safeFrame}/{frameCount}
+                id: {hovered.id} , speed:{" "}
+                {hoveredSpeed === undefined
+                  ? "unknown"
+                  : shownUnit("cm/s", system).text(hoveredSpeed, 0)}
+                , frame: {safeFrame}/{frameCount}
               </p>
             </Tooltip>
           )}

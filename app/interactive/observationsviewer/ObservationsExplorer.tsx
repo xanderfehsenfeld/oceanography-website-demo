@@ -3,6 +3,7 @@
 import { ReactNode, useCallback, useMemo, useState } from "react"
 import { useTheme } from "next-themes"
 
+import { shownUnit, type ShownUnit, type UnitSystem } from "@/lib/units"
 import {
   mapCamera,
   oneOf,
@@ -20,6 +21,7 @@ import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientCastsMap from "@/components/map/client-casts-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import { Where } from "@/components/map/water-name"
+import { useUnitSystem } from "@/components/settings/unit-system"
 
 import DataNotice from "../ocean/_shared/DataNotice"
 import ExplorerLayout, {
@@ -404,6 +406,9 @@ export default function ObservationsExplorer({
   // --------------------------------------------------------- beside the map
 
   const highlightId = highlight?.id ?? null
+  const system = useUnitSystem()
+  const depthUnit = shownUnit("m", system)
+  const formats = useMemo(() => formatsIn(system), [system])
   const depthRange = useMemo(() => [maxDepth, 0] as const, [maxDepth])
   const noModel = useMemo(
     () => yearAgreement.every((a) => !a) && inArea.length > 0,
@@ -433,8 +438,12 @@ export default function ObservationsExplorer({
                 set({ depth: v as (typeof DEPTHS)[number] })
               }
             >
-              <ToggleGroupItem value="50">50 m</ToggleGroupItem>
-              <ToggleGroupItem value="200">200 m</ToggleGroupItem>
+              <ToggleGroupItem value="50">
+                {depthUnit.text(50, 0)}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="200">
+                {depthUnit.text(200, 0)}
+              </ToggleGroupItem>
               <ToggleGroupItem value="all">Deepest</ToggleGroupItem>
             </ToggleGroup>
           </span>
@@ -450,16 +459,18 @@ export default function ObservationsExplorer({
           <CastChart
             key={field.key}
             title={field.label}
-            units={field.units}
+            unit={shownUnit(field.units, system)}
             {...(byModel
               ? {
                   xRange: MODEL_RANGES[i],
+                  yUnit: shownUnit(field.units, system),
                   yRange: MODEL_RANGES[i],
                   yLabel: "the model\u2019s value",
                   equalLine: true,
-                  formatPoint: FORMATS[i].model,
+                  formatPoint: formats[i].model,
                   footer: (
                     <AgreementTable
+                      unit={shownUnit(field.units, system, true)}
                       rows={[
                         {
                           label: MONTH_NAMES[shownMonth % 12],
@@ -478,10 +489,10 @@ export default function ObservationsExplorer({
               : {
                   xRange: field.range,
                   yRange: depthRange,
-                  yUnit: " m",
-                  yLabel: `depth down to ${maxDepth} m`,
+                  yUnit: depthUnit,
+                  yLabel: `depth down to ${depthUnit.text(maxDepth, 0)}`,
                   formatPoint: (cast, at) =>
-                    FORMATS[i].depth(
+                    formats[i].depth(
                       cast,
                       at,
                       highlightProfiles?.[field.key]?.model?.[at]
@@ -611,41 +622,42 @@ const MODEL_RANGES = FIELDS.map((field): [number, number] => [
   field.range[1],
 ])
 
-/** Made once, so that the charts' props stay the same between renders */
-const FORMATS = FIELDS.map(({ units, digits }) => ({
-  depth: ({ x, y }: ChartCast, i: number, model?: number) => (
-    <>
-      <strong className="tabular-nums">
-        {x[i].toFixed(digits)} {units}
-      </strong>{" "}
-      at {y[i].toFixed(y[i] < 10 ? 1 : 0)} m
-      {model !== undefined && model === model && (
+/** What the charts' tooltips say of a bottle */
+const formatsIn = (system: UnitSystem) =>
+  FIELDS.map(({ units, digits }) => {
+    const unit = shownUnit(units, system)
+    const difference = shownUnit(units, system, true)
+    return {
+      depth: ({ x, y }: ChartCast, i: number, model?: number) => (
         <>
-          <br />
-          {model.toFixed(digits)} {units} in the model
+          <strong className="tabular-nums">{unit.text(x[i], digits)}</strong> at{" "}
+          {shownUnit("m", system).text(y[i], y[i] < 10 ? 1 : 0)}
+          {model !== undefined && model === model && (
+            <>
+              <br />
+              {unit.text(model, digits)} in the model
+            </>
+          )}
         </>
-      )}
-    </>
-  ),
-  model: ({ x, y }: ChartCast, i: number) => (
-    <span className="tabular-nums">
-      <strong>
-        {x[i].toFixed(digits)} {units}
-      </strong>{" "}
-      measured
-      <br />
-      <strong>
-        {y[i].toFixed(digits)} {units}
-      </strong>{" "}
-      in the model ({signed(y[i] - x[i], digits)})
-    </span>
-  ),
-}))
+      ),
+      model: ({ x, y }: ChartCast, i: number) => (
+        <span className="tabular-nums">
+          <strong>{unit.text(x[i], digits)}</strong> measured
+          <br />
+          <strong>{unit.text(y[i], digits)}</strong> in the model (
+          {signed(difference.toShown(y[i] - x[i]), digits)})
+        </span>
+      ),
+    }
+  })
 
 /** How far the model is off, for the month and the year on the map */
 function AgreementTable({
+  unit,
   rows,
 }: {
+  /** for differences */
+  unit: ShownUnit
   rows: { label: string; color: string; of: Agreement | null }[]
 }) {
   const places = (of: Agreement) => (of.rms < 10 ? 2 : 1)
@@ -688,10 +700,10 @@ function AgreementTable({
               {label}
             </th>
             <td className="pl-1 text-right">
-              {of ? signed(of.bias, places(of)) : "–"}
+              {of ? signed(unit.toShown(of.bias), places(of)) : "–"}
             </td>
             <td className="pl-1 text-right">
-              {of ? of.rms.toFixed(places(of)) : "–"}
+              {of ? unit.number(of.rms, places(of)) : "–"}
             </td>
             <td className="pl-1 text-right">
               {of ? of.count.toLocaleString("en-US") : 0}
