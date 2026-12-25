@@ -285,6 +285,16 @@ class AskViewTests(TestCase):
         self.assertEqual(events[-1], {"done": True})
 
     @responses.activate
+    def test_where_it_is_in_the_code_is_for_the_reader_only(self):
+        self.reply({"functionCall": {"name": "how_it_is_worked_out", "args": {"about": "salinity"}}})
+        self.reply({"text": "Rivers freshen it."})
+        source = {"title": "Rivers", "url": "https://github.com/x"}
+        with patch("world.ask.tools.run", return_value={"in_short": "So.", "sources": [source]}):
+            events = self.stream("How is salinity calculated?")
+        self.assertIn({"sources": [source]}, events)
+        self.assertNotIn("github.com", responses.calls[-1].request.body.decode())
+
+    @responses.activate
     def test_says_in_the_stream_what_goes_wrong_later(self):
         self.reply({"functionCall": {"name": "find_place", "args": {"name": "Hood Canal"}}})
         responses.post(GEMINI, status=500)

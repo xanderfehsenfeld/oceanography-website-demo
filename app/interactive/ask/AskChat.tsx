@@ -26,6 +26,7 @@ import {
   fetchAskEnabled,
   streamAnswer,
   type AskMessage,
+  type AskSource,
   type AskTool,
 } from "./askApi"
 import { feedbackUrl, type AnswerToReport } from "./feedback"
@@ -42,6 +43,8 @@ const EXAMPLES = [
   "What is the fastest water in Admiralty Inlet, and when?",
   "Which rivers feed Budd Inlet?",
   "Which year had the warmest surface water in Puget Sound?",
+  "How do rivers get into the model?",
+  "What goes into the oxygen on the map?",
 ]
 /** Suggestions: first about the water picked, the rest general */
 const examplesFor = (water: string | null) =>
@@ -50,6 +53,7 @@ const examplesFor = (water: string | null) =>
         `What is ${water} like right now?`,
         `Where does the water in ${water} go today?`,
         `Is there a river plume in ${water}?`,
+        `How does the model handle ${water}?`,
         ...EXAMPLES,
       ]
     : EXAMPLES
@@ -116,7 +120,7 @@ export function AskProvider({
         context,
         abortSignal
       )) {
-        const { text, tools, scenes, choices, model } = soFar
+        const { text, tools, sources, scenes, choices, model } = soFar
         question = soFar.question ?? typed
         hasScenes = scenes.length > 0
         const first =
@@ -131,6 +135,7 @@ export function AskProvider({
           metadata: {
             custom: {
               tools,
+              sources,
               scenes,
               choices,
               context,
@@ -417,6 +422,9 @@ function AssistantMessage() {
       .map((part) => (part.type === "text" ? part.text : ""))
       .join("")
   )
+  const sources = useAuiState(
+    ({ message }) => message.metadata.custom.sources as AskSource[] | undefined
+  )
   const isRunning = useAuiState(
     ({ message }) => message.status?.type === "running"
   )
@@ -474,6 +482,25 @@ function AssistantMessage() {
           <ul className="mt-1 list-disc pl-5">
             {tools.map((tool, i) => (
               <li key={i}>{describeTool(tool)}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {!isRunning && !!sources?.length && (
+        <details className="mt-3 text-sm text-muted-foreground">
+          <summary className="w-fit cursor-pointer">In the code</summary>
+          <ul className="mt-1 list-disc pl-5">
+            {sources.map(({ title, url }) => (
+              <li key={url}>
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-2"
+                >
+                  {title}
+                </a>
+              </li>
             ))}
           </ul>
         </details>

@@ -47,7 +47,8 @@ SESSION = requests.Session()
 # A question with these is not answered by the report on a water
 OTHER_SUBJECTS = re.compile(
     r"\b(where is|speed|fast|currents?|drifters?|usual|common|normal|typical|standard|samples?|"
-    r"history|record|19\d\d|20\d\d)\b", re.IGNORECASE)
+    r"history|record|19\d\d|20\d\d|calculat\w*|comput(e[ds]?|ing)|simulat\w*|work(s|ed)? out|"
+    r"handle[ds]?|formulas?|equations?|the model|goes in ?to)\b", re.IGNORECASE)
 
 INSTRUCTIONS = """\
 You answer questions about the ocean data on the LiveOcean website: Puget Sound,
@@ -103,6 +104,15 @@ What to say
   which has every variable: call it as well when the question is about temperature, oxygen or
   nitrate. Mark it as a sample. If the model was far off in most, say so. The model's value
   there is its record of that day, never today's forecast.
+- How something is worked out, what goes into it, or how the model treats a place or a river:
+  call how_it_is_worked_out, with the water if one is meant, and what is asked about in as many
+  calls as it takes. "This" or "that" is what the last answer or the map was about. Say what
+  goes into it and what the model does, in plain English, from what the reader sees back to
+  where it comes from. If a water was given, say what is special there: how large the model's
+  cells are, its rivers, the rules that hold in it. Keep apart what LiveOcean does and what this
+  website does with it, and say where the forecast and the record differ if it matters here. Say
+  only what the note says: no general knowledge about how such models work. Formulas and values
+  only when asked for. Such an answer needs no sample, and a mark only where it helps.
 - For background the tools do not cover (rivers, geography, how the ocean works,
   marine life), answer from general knowledge and begin that part with "General
   knowledge, not from our data:". Leave out what you are not sure of.
@@ -310,6 +320,7 @@ def answer(messages, context="") -> Iterator[dict]:
     The answer as events: {"question": in full, when a few words were typed},
     {"model": which one writes from here on}, {"tool": what is being looked up}, {"scene": what
     the map can show}, always before the {"text": piece} that links to it,
+    {"sources": [{"title", "url"}]} in the code, of how something is worked out,
     {"choices": [...]} for the reader to pick from when the text is a question,
     {"reset": True} when the text so far does not count after all, and
     {"waiting": True} when there has been nothing to send for a while."""
@@ -479,6 +490,9 @@ def _converse(model, contents, question, meant, about, level, when, deadline,
             yield {"tool": {"name": name, "arguments": arguments}}
         found = yield from _look_up(asked)
         looked_up += [(*call, result) for call, result in zip(asked, found)]
+        # For the reader, to check: links are of no use to the model
+        if sources := [source for result in found for source in result.pop("sources", [])]:
+            yield {"sources": sources}
         for call, result in zip(calls, found):
             lead = result.get(tools.MARK, lead)
             results.append({"functionResponse": {

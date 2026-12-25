@@ -24,12 +24,20 @@ export const fetchAskEnabled = async (): Promise<boolean> => {
   return ((await response.json()) as { enabled: boolean }).enabled
 }
 
+/** A line of the model's code, or of this site's, that an answer rests on */
+export interface AskSource {
+  title: string
+  url: string
+}
+
 /** An answer as far as it has come */
 export interface AnswerSoFar {
   /** Its links, [a phrase](#1), are to the scenes by their id */
   text: string
   /** What was looked up for it, the newest last */
   tools: AskTool[]
+  /** Where the code says how something is worked out */
+  sources?: AskSource[]
   scenes: Scene[]
   /** When it is a question back: what the reader can answer */
   choices?: string[]
@@ -44,6 +52,7 @@ interface AskEvent {
   model?: string
   text?: string
   tool?: AskTool
+  sources?: AskSource[]
   scene?: Omit<Scene, "key">
   choices?: string[]
   /** What came so far does not count */
@@ -122,6 +131,12 @@ export async function* streamAnswer(
     if (event.question) soFar = { ...soFar, question: event.question }
     if (event.model) soFar = { ...soFar, model: event.model }
     if (event.tool) soFar = { ...soFar, tools: [...soFar.tools, event.tool] }
+    if (event.sources) {
+      // Two lookups can rest on the same line
+      const known = new Set(soFar.sources?.map(({ url }) => url))
+      const added = event.sources.filter(({ url }) => !known.has(url))
+      soFar = { ...soFar, sources: [...(soFar.sources ?? []), ...added] }
+    }
     if (event.scene) {
       const scene = { ...event.scene, key: `${answer}-${event.scene.id}` }
       soFar = { ...soFar, scenes: [...soFar.scenes, scene] }
@@ -160,6 +175,7 @@ const TOOL_LABELS: Record<string, string> = {
   river_plumes: "River plumes in the forecast",
   ocean_history: "Surface history, 2013-2024",
   sea_floor: "Depth of the sea floor",
+  how_it_is_worked_out: "How the model works it out",
   low_oxygen_area: "Low-oxygen area, 2014-2024",
   monthly_history: "Monthly record, 2014-2024",
   normal_temperature: "Usual surface temperature",

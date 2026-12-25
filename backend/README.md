@@ -132,6 +132,7 @@ line: `{"tool"}`, `{"scene"}`, `{"text"}` (a piece to add), `{"reset": true}`
 (drop the text so far), then `{"done": true}` or `{"error"}`. Otherwise it is
 `{answer, tools}` in one piece.
 
+- `ask/how.py` says how something is worked out, from the notes below.
 - The waters are in `world/data/ocean-waters.bin`, the map's own outlines, and
   `water-cells.bin.gz`, the same for each cell of the model's grid. Both are
   written by `pnpm run waters:build`, which has to be run again if the grid
@@ -145,6 +146,47 @@ A key is free only in a Google Cloud project **without** billing, so not in
 for free use: it may use and read what is typed, and an app offered to people
 in the EEA, Switzerland or the UK must use a paid key. So use a free key for
 trying it out, and a paid one, with a budget, on the public site.
+
+### How the model works things out
+
+For questions such as "what goes into the oxygen on the map?" or "how does the
+model handle Budd Inlet?" the assistant looks up a `ModelNote`. There is one for
+each topic in `world/model_topics.py`: each kind of data, places, rivers, the
+weather, and what this website works out itself (plumes, blooms, how usual
+something is). Between them they cover every layer of the map and every tool; a
+test fails when a new one has no topic.
+
+`manage.py explain_model` writes them, on your own computer, with Claude Code
+(`claude`) and GitHub's CLI (`gh`), both signed in:
+
+```shell
+uv run python manage.py explain_model --check   # what is missing or out of date
+uv run python manage.py explain_model           # write that, and only that
+uv run python manage.py explain_model oxygen    # one topic (--force: also if unchanged)
+```
+
+It clones [LO](https://github.com/parkermac/LO), LO_roms_user,
+LO_roms_source_alt and this repository to `~/.cache/liveocean-model-code`, finds
+in LiveOcean's crontabs which version runs daily, and has Claude read the code
+for each topic with nothing but reading tools. A second Claude then compares
+each claim with the code and corrects it, every quoted line has to be in the
+file, and at the end all notes are read together: where two disagree, the code
+settles it. All that does not make a note certainly right: read what changed
+before it goes to production.
+
+A note is out of date when a file it quotes, the daily runs or its question
+changes. A place's own rules are kept as boxes of latitude and longitude, as in
+the code; which hold in a water, how large the model's cells are there and which
+rivers are near is worked out when it is asked, for any water.
+
+The notes are also in `world/fixtures/model_notes.json`, so that changes to them
+can be reviewed in a pull request. After writing some, export them; to put them
+in another database, such as production's (through `cloud-sql-proxy`), load them:
+
+```shell
+uv run python manage.py dumpdata world.ModelNote --indent 1 -o world/fixtures/model_notes.json
+uv run python manage.py loaddata model_notes
+```
 
 # CI/CD
 

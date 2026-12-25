@@ -48,9 +48,11 @@ export default function Ask() {
           Google&apos;s Gemini chooses what to look up and words the answer;
           &ldquo;Data used&rdquo; under it says what it looked up. Background,
           such as which rivers feed a bay, comes from what it knows in general,
-          and it says so. It can be wrong. Google may read and keep what you
-          type, so leave out anything personal. Not for navigation, spill
-          response or rescue.
+          and it says so. How the model works something out comes from notes
+          that Anthropic&apos;s Claude made by reading LiveOcean&apos;s code;
+          &ldquo;In the code&rdquo; links to the lines they rest on. It can be
+          wrong. Google may read and keep what you type, so leave out anything
+          personal. Not for navigation, spill response or rescue.
         </p>
       </AskExplorer>
     </ExplorerPage>
