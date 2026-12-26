@@ -100,6 +100,24 @@ test("an hour that cannot be loaded is passed over", async () => {
   expect(result.current.isWaiting).toBe(false)
 })
 
+test("a scene that is gone back to is at the hour it was left at", () => {
+  const scene = (key: string) =>
+    ({ key, id: 1, water: "Everywhere", waters: [], ...SALT }) as Scene
+  const { result, rerender } = renderHook(
+    ({ key, isPointedAt }) => useScene(scene(key), null, isPointedAt),
+    { initialProps: { key: "a", isPointedAt: false } }
+  )
+  act(() => result.current.setHour(2))
+  rerender({ key: "b", isPointedAt: true })
+  expect(result.current.hour).toBe(0)
+  rerender({ key: "a", isPointedAt: false })
+  expect(result.current).toMatchObject({ hour: 2, playing: false })
+  // Picked anew it starts over
+  rerender({ key: "b", isPointedAt: false })
+  rerender({ key: "a", isPointedAt: false })
+  expect(result.current.hour).toBe(0)
+})
+
 test("says so when none of the hours can be loaded", async () => {
   missing = HOURS
   const result = show(SALT)

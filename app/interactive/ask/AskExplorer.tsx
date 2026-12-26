@@ -99,21 +99,25 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
     revalidateOnFocus: false,
   })
   const plumes = useSWR("ask-plumes", fetchPlumes, { revalidateOnFocus: false })
+  /** The one picked: by a click, or come with an answer */
   const [scene, setSceneShown] = useState<Scene | null>(null)
-  /** The camera stays where it is: only pointed at in an answer, or come with
-   * a click on the map, where the reader finds their own way */
-  const [isPeek, setIsPeek] = useState(false)
+  /** Shown in its place while it is pointed at in an answer */
+  const [peeked, setPeeked] = useState<Scene | null>(null)
+  /** Come with a click on the map, where the reader finds their own way: the
+   * camera stays where it is */
+  const [isHere, setIsHere] = useState(false)
   /** Come with an answer, not asked for by a click: the camera has gone to
    * the water of the question and moves again only if it must */
   const [isArriving, setIsArriving] = useState(false)
   const setScene = (scene: Scene | null) => {
     setSceneShown(scene)
-    setIsPeek(false)
+    setPeeked(null)
+    setIsHere(false)
     setIsArriving(false)
   }
   const setSceneHere = (scene: Scene) => {
-    setSceneShown(scene)
-    setIsPeek(true)
+    setScene(scene)
+    setIsHere(true)
   }
   const [pointed, setPointed] = useState<Place | null>(null)
   const rivers = plumes.data?.rivers
@@ -182,7 +186,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
         value={{
           shown: scene?.key ?? null,
           show: setScene,
-          peek: setSceneHere,
+          peek: setPeeked,
           point: setPointed,
           find,
           visit: (name, place) => {
@@ -202,8 +206,9 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
           waters={waters}
           plumes={plumes.data?.plumes}
           pointed={pointed}
-          scene={scene}
-          isPeek={isPeek}
+          scene={peeked ?? scene}
+          isPointedAt={peeked !== null}
+          isPeek={peeked !== null || isHere}
           isArriving={isArriving}
           onScene={setScene}
           water={pick?.water ?? null}
@@ -228,6 +233,7 @@ function AskMap({
   plumes,
   pointed,
   scene: asked,
+  isPointedAt,
   isPeek,
   isArriving,
   onScene,
@@ -240,6 +246,7 @@ function AskMap({
   plumes: Plume[] | undefined
   pointed: Place | null
   scene: Scene | null
+  isPointedAt: boolean
   isPeek: boolean
   isArriving: boolean
   onScene: (scene: Scene | null) => void
@@ -253,7 +260,7 @@ function AskMap({
   const choices = useChoices()
   const aui = useAui()
   const isWide = useWideWindow()
-  const answer = useScene(asked, waters.data ?? null)
+  const answer = useScene(asked, waters.data ?? null, isPointedAt)
   const { tide } = answer
   const scene = useMemo(
     () => asked && (asked.tide || !tide ? asked : { ...asked, tide }),
@@ -447,6 +454,7 @@ function AskMap({
                   : []
               }
               scene={scene}
+              isPointedAt={isPointedAt}
               isPeek={isPeek}
               isArriving={isArriving}
               // Until the conversation is cleared

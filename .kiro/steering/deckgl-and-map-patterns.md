@@ -54,6 +54,7 @@ In Ask the Data (`WaterMap.tsx`, `scenes.ts`) one question and its answer are on
 - The camera flies to the water the question names while the answer is worked out, already tilted if the answer is likely to need it (`wantsTilt`). If it will likely be drifters, which leave that water, it waits for the answer (`wantsDrifters`).
 - What comes with the answer (`isArriving`) is shown from there. The camera moves a second time only if the answer cannot be seen from where it is: out of view or a speck (`isInView`), or needing a tilt on a flat map.
 - Pointing at a phrase moves nothing. A click on one may fly to it, once.
+- What is pointed at is shown only until the pointer leaves it. Then the scene last picked is back as it was, with its hour and the sea floor's switch.
 - The × clears the data and leaves the camera (`staysPut`). "Clear" starts the page over, and goes back to the opening view.
 
 ### Zoom scale
@@ -184,6 +185,7 @@ The effect depends only on `playbackSpeed` and cancels the rAF on cleanup. The P
 
 ## Picking, Hover and Click
 
+- **Hover never sticks.** It may change what is shown, but when the pointer leaves, the view goes back to what was last clicked. Keep the hovered and the selected thing in separate state and show `hovered ?? selected`.
 - `pickingRadius` is 2. Only layers with `pickable: true` report hits: `terrain` and `drifters`.
 - Identify hits with `info.layer?.id === "drifters" && info.index >= 0`; `info.index` is the drifter id.
 - deck's `isHovering` is always true over the pickable terrain, so say what the pointer is over from your own state: `hoverTarget={hovered ? "clickable" : "none"}`. `DeckMap` is the one place the cursor is decided.

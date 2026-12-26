@@ -79,7 +79,8 @@ const answerWith = (layer: string) =>
     HttpResponse.text(
       [
         { scene: { id: 1, layer, water: bay.name, waters: [bay.id] } },
-        { text: `[Here](#1), in ${bay.name}.` },
+        { scene: { id: 2, layer: "oxygen", water: sound.name, waters: ["b"] } },
+        { text: `[Here](#1), in ${bay.name}, and [there](#2).` },
         { done: true },
       ]
         .map((event) => JSON.stringify(event))
@@ -182,4 +183,37 @@ test("other data stays when a water is picked", async () => {
   await askAbout("temp")
   tap(sound)
   shows("temp: Elliott Bay")
+})
+
+test("a phrase is shown while it is pointed at, then the one picked again", async () => {
+  isWide = true
+  await askAbout("temp")
+  const here = await screen.findByRole("button", { name: "Here" })
+  const there = await screen.findByRole("button", { name: "there" })
+  const move = (type: string, phrase: HTMLElement) =>
+    fireEvent(
+      phrase,
+      Object.assign(new MouseEvent(type, { bubbles: true }), {
+        pointerType: "mouse",
+      })
+    )
+  const isPicked = (phrase: HTMLElement) => phrase.getAttribute("aria-pressed")
+
+  move("pointerover", there)
+  await waitFor(() => shows("oxygen: Central Puget Sound"))
+  expect(screen.getByTestId("camera").textContent).toBe("stays")
+  expect(isPicked(here)).toBe("true")
+  move("pointerout", there)
+  shows("temp: Elliott Bay")
+
+  // A click keeps it
+  move("pointerover", there)
+  fireEvent.click(there)
+  move("pointerout", there)
+  shows("oxygen: Central Puget Sound")
+  expect(isPicked(there)).toBe("true")
+  move("pointerover", here)
+  await waitFor(() => shows("temp: Elliott Bay"))
+  move("pointerout", here)
+  shows("oxygen: Central Puget Sound")
 })
