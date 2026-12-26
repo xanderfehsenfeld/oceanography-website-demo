@@ -124,6 +124,32 @@ describe("AskChat", () => {
     ])
   })
 
+  test("links once to each line of code an answer rests on", async () => {
+    const source = { title: "Rivers bring it", url: "https://github.com/x#L1" }
+    const other = { title: "Algae use it", url: "https://github.com/x#L2" }
+    const events = [
+      { sources: [source] },
+      { sources: [source, other] },
+      { text: "So." },
+      { done: true },
+    ]
+    answers(
+      () =>
+        new HttpResponse(
+          events.map((event) => `${JSON.stringify(event)}\n`).join(""),
+          { headers: { "Content-Type": "application/x-ndjson" } }
+        )
+    )
+    render(chat())
+    await ask("How is nitrate calculated?")
+    await screen.findByText("In the code", {}, TYPING)
+    const links = screen.getAllByRole<HTMLAnchorElement>("link", {
+      name: /it$/,
+      hidden: true,
+    })
+    expect(links.map(({ href }) => href)).toEqual([source.url, other.url])
+  })
+
   test("is ready to be typed in, but not on a touch screen", async () => {
     render(chat())
     const input = await screen.findByLabelText("Your question")

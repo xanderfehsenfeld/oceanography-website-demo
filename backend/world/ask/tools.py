@@ -22,9 +22,10 @@ from django.db.models import Count, Max
 from django.db.models.functions import Cast
 from django.utils import timezone
 
+from world.model_topics import TOPICS
 from world.models import DriftForecast
 
-from . import digest, fields, ocean, samples
+from . import digest, fields, how, ocean, samples
 from .places import find, km_between
 from .plumes import COMPASS, plumes_now, rivers_near
 from .regions import DATA, UNNAMED, region_at, regions, water_name
@@ -701,6 +702,20 @@ def sea_floor(water="everywhere"):
     return {**result, "mark": f"(show: depth; {name})",
             "note": "The model's sea floor, in cells of 500 m or more: narrow holes are deeper in "
                     "reality. What the model covers ends off the shelf."}
+
+
+def how_it_is_worked_out(about, water=None, in_detail=False):
+    _one_of(about, "about", list(TOPICS))
+    name, inside = None, None
+    if water:
+        # Also one without cells: that is how the model handles it
+        name, is_in = _water(water)
+        inside = fields.cells_in(i for i, region in enumerate(regions(), 1) if is_in(region))
+    found = how.explain(about, name, inside, in_detail is True)
+    if found is None:
+        raise ToolError("there is no note on that yet: say that you cannot tell how the model "
+                        "does it, and give general knowledge only as such")
+    return found
 
 
 def low_oxygen_area(region, threshold_mg_l=2, year=None):
@@ -1406,6 +1421,17 @@ _TOOLS = [
           "How deep a water is: its deepest point and where that is, its mean depth and, for a "
           "larger one, its deepest parts. Without a water: everywhere in the model.",
           {"water": _WATER["water"]}),
+    _tool(how_it_is_worked_out,
+          "How LiveOcean, or this website, works something out, from their own code: what goes "
+          "into it, how rivers, tides or weather get in, how the model treats a place, what "
+          "it leaves out. For every question about how or from what something is calculated, "
+          "modelled, simulated or made, how the model handles something, or why it may be wrong. "
+          "about is one of: " + "; ".join(f"{k} ({t.about})" for k, t in TOPICS.items()) + ".",
+          {"about": {"type": "STRING", "enum": list(TOPICS)},
+           "water": {**_WATER["water"], "description": _WATER["water"]["description"] +
+                     ". Give it when the question is about a place: it adds what holds there"},
+           "in_detail": {"type": "BOOLEAN", "description":
+                         "true only when formulas or values are asked for"}}, ["about"]),
     _tool(low_oxygen_area, "How much of a region's sea floor is low in oxygen (hypoxic below 2 mg/L).",
           {"region": {"type": "STRING", "enum": HYPOXIA_REGIONS},
            "threshold_mg_l": {"type": "INTEGER", "description": "2, 3 or 5"},

@@ -73,3 +73,36 @@ class AskUsage(models.Model):
 
     day = models.DateField(primary_key=True)
     questions = models.PositiveIntegerField(default=0)
+
+
+class ModelNote(models.Model):
+    """How LiveOcean, or this website, works out one part of what the pages
+    show, as read from the code. Written by `manage.py explain_model`."""
+
+    # One of world.model_topics.TOPICS
+    topic = models.CharField(max_length=40, primary_key=True)
+    summary = models.TextField()
+    text = models.TextField("In plain words, from the map back to the code")
+    details = models.TextField("Formulas and values", blank=True)
+    # [{"what", "does", "how", "comes_from"}]
+    ingredients = models.JSONField("What goes into it", default=list, blank=True)
+    versions = models.TextField(
+        "Forecast and record", blank=True,
+        help_text="How the forecast's model differs in this from that of the 2013-2024 record")
+    limits = models.TextField("What it leaves out", blank=True)
+    # [{"what", "boxes": [{"south", "north", "west", "east"}], "forecast", "record"}], the
+    # last two each {"inside", "elsewhere"}
+    places = models.JSONField(
+        default=list, blank=True, help_text="What is worked out differently from place to place")
+    # [{"says", "path", "quote", "url"}], each quote found in the file
+    sources = models.JSONField(default=list)
+    # What it was made from, to tell when that has changed
+    fingerprint = models.JSONField(default=dict)
+    written_by = models.CharField(max_length=100, blank=True)
+    written_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["topic"]
+
+    def __str__(self) -> str:
+        return self.topic
