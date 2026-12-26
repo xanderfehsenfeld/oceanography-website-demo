@@ -1,5 +1,7 @@
 # oceanography-website-demo
 
+[![AI tokens written](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxanderfehsenfeld%2Foceanography-website-demo%2Fai-tokens%2Fbadge.json)](#ai-tokens)
+
 oceanography-website-demo is a [nextjs](https://nextjs.org/) app with some server-side-rendering. The content of the app is re-implementation of the static html website [LiveOcean](https://faculty.washington.edu/pmacc/LO/LiveOcean.html). the codebase began with the next.js template ["Documents"](https://github.com/rubixvi/rubix-documents).
 
 ## Repository layout
@@ -296,3 +298,17 @@ Project conventions (stack, component and styling patterns, map layers, data fet
 This project is licensed under the MIT License. See the [LICENSE](./LICENSE) file for details.
 
 ---
+
+## AI tokens
+
+`pnpm run tokens` counts the tokens that Claude Code used for each pull request,
+from its logs in `~/.claude/projects`. With `--publish` it also writes them in a
+comment on each pull request (one, which later runs update) and updates the badge
+above. It has to run on the computer where the work was done, with `gh` signed in.
+
+- A reply counts for the pull request of the branch it was written on. What was
+  done on `main` is only in the total.
+- The logs are deleted after about a month, so the counts are kept by day in
+  `ledger.json` on the branch `ai-tokens`. Only counts are kept, no text.
+- It measures use, not effort. Nearly all tokens are the same conversation read
+  again from the cache, so the badge has those that the model wrote.
