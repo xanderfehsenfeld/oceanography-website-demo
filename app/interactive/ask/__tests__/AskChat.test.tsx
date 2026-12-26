@@ -224,7 +224,7 @@ describe("AskChat", () => {
     const onScene = vi.fn<(scene: Scene | null) => void>()
     const onQuestion = vi.fn<(text: string) => void>()
     const show = vi.fn<(scene: Scene) => void>()
-    const peek = vi.fn<(scene: Scene) => void>()
+    const peek = vi.fn<(scene: Scene | null) => void>()
     const point = vi.fn()
     const visit = vi.fn()
     const place = { waters: ["a", "b"], rivers: [] }

@@ -146,6 +146,7 @@ export default function WaterMap({
   landPanels,
   switches,
   scene,
+  isPointedAt = false,
   isPeek,
   isArriving,
   staysPut,
@@ -171,6 +172,8 @@ export default function WaterMap({
   switches: MapSwitch[]
   /** What an answer says, shown in place of the waters */
   scene: Scene | null
+  /** Shown only while it is pointed at in an answer: nothing of it may stay */
+  isPointedAt?: boolean
   /** The camera does not go there: it is only pointed at, or picked here */
   isPeek: boolean
   /** It came with an answer: the camera stays if it can be seen from there */
@@ -234,12 +237,26 @@ export default function WaterMap({
   const isBelow = level !== null && hasFloor
 
   // An answer about what is below the surface switches the floor on: without
-  // it that would lie on the surface. It can be switched off again
+  // it that would lie on the surface. It can be switched off again, and is once
+  // a phrase that was only pointed at is let go
   const [wantsFloor, toggleFloor] = useSeaFloorChoice()
+  const pickedScene = useRef<string | undefined>(undefined)
+  const isFloorLent = useRef(false)
   const showFloor = useEffectEvent(() => {
-    if (level !== null && !wantsFloor) toggleFloor()
+    // Not again for the one that is gone back to
+    const isNew = isPointedAt || pickedScene.current !== scene?.key
+    if (!isPointedAt) pickedScene.current = scene?.key
+    if (level !== null && isNew) {
+      if (!wantsFloor) {
+        toggleFloor()
+        isFloorLent.current = isPointedAt
+      } else if (!isPointedAt) isFloorLent.current = false
+    } else if (isFloorLent.current) {
+      isFloorLent.current = false
+      if (wantsFloor) toggleFloor()
+    }
   })
-  useEffect(() => showFloor(), [scene?.key])
+  useEffect(() => showFloor(), [scene?.key, isPointedAt])
 
   const under = ({ coordinate, viewport, x, y }: PickingInfo) => {
     if (!coordinate || !waters) return null

@@ -155,7 +155,16 @@ function PlaceName({ name, place }: { name: string; place: Place }) {
 function Phrase({ scene, text }: { scene: Scene; text: string }) {
   const { shown, show, peek, point } = useShownScene()
   const timer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const isPeeking = useRef(false)
+  const letGo = () => {
+    window.clearTimeout(timer.current)
+    if (!isPeeking.current) return
+    isPeeking.current = false
+    peek(null)
+  }
+  // It can go while it is pointed at
+  const letGoAtLast = useEffectEvent(letGo)
+  useEffect(() => () => letGoAtLast(), [])
   const isShown = shown === scene.key
   return (
     // Not a <button>: that is a box, and would not break over lines
@@ -179,10 +188,13 @@ function Phrase({ scene, text }: { scene: Scene; text: string }) {
         if (scene.layer !== "drifter")
           point({ waters: scene.waters, rivers: [] })
         if (!isShown)
-          timer.current = window.setTimeout(() => peek(scene), REST_MS)
+          timer.current = window.setTimeout(() => {
+            isPeeking.current = true
+            peek(scene)
+          }, REST_MS)
       }}
       onPointerLeave={() => {
-        window.clearTimeout(timer.current)
+        letGo()
         point(null)
       }}
       className={cn(

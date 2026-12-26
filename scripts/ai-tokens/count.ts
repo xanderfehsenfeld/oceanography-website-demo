@@ -17,6 +17,8 @@ export interface Ledger {
 
 export interface Reply {
   id: string
+  /** Its subagents have the same */
+  session: string
   branch: string
   at: string
   tokens: Tokens
@@ -46,6 +48,7 @@ export function repliesIn(log: string): Reply[] {
     return [
       {
         id: entry.message.id,
+        session: entry.sessionId ?? "",
         branch: entry.gitBranch ?? "",
         at: entry.timestamp,
         tokens: {
@@ -59,6 +62,8 @@ export function repliesIn(log: string): Reply[] {
     ]
   })
 }
+
+const isOpenAt = ({ closedAt }: Pull, at: string) => !closedAt || closedAt >= at
 
 /** The pull request that a reply was for, by the branch it was written on.
  * Work on main is nobody's. Where a branch had several, it is the first that
@@ -74,9 +79,25 @@ export function pullOf(reply: Reply, pulls: Pull[]): Pull | undefined {
         (worktree && branch.split("/").at(-1) === worktree)
     )
     .sort((a, b) => a.number - b.number)
-  return (
-    own.find(({ closedAt }) => !closedAt || closedAt >= reply.at) ?? own.at(-1)
-  )
+  return own.find((pull) => isOpenAt(pull, reply.at)) ?? own.at(-1)
+}
+
+/** The same for all replies. Work often starts on main, or on a branch that is
+ * merged already, before it gets a branch of its own: it is for the next pull
+ * request that its session works on, if there is one */
+function pullsOf(replies: Reply[], pulls: Pull[]): [Reply, Pull | undefined][] {
+  const next = new Map<string, Pull>()
+  return replies
+    .toSorted((a, b) => b.at.localeCompare(a.at))
+    .map((reply) => {
+      const own = pullOf(reply, pulls)
+      if (own && isOpenAt(own, reply.at)) {
+        next.set(reply.session, own)
+        return [reply, own]
+      }
+      const isEarly = own || reply.branch === "main"
+      return [reply, (isEarly && next.get(reply.session)) || own]
+    })
 }
 
 function plus(a: Tokens, b: Tokens): Tokens {
@@ -93,8 +114,8 @@ export function sum(days: Days): Tokens {
 
 export function count(replies: Reply[], pulls: Pull[]): Ledger {
   const ledger: Ledger = { all: {}, pulls: {} }
-  for (const reply of new Map(replies.map((r) => [r.id, r])).values()) {
-    const pull = pullOf(reply, pulls)
+  const once = [...new Map(replies.map((r) => [r.id, r])).values()]
+  for (const [reply, pull] of pullsOf(once, pulls)) {
     const day = reply.at.slice(0, 10)
     for (const days of [
       ledger.all,
@@ -116,12 +137,18 @@ function fullest(a: Days = {}, b: Days = {}): Days {
   )
 }
 
+/** Where all logs of a day are still there, what is counted now is right, also
+ * where it is less: the work may have been found to be for another one */
 export function merge(kept: Ledger, now: Ledger): Ledger {
+  const isWhole = (day: string) =>
+    (now.all[day]?.written ?? 0) >= (kept.all[day]?.written ?? 0)
+  const lost = (days: Days = {}): Days =>
+    Object.fromEntries(Object.entries(days).filter(([day]) => !isWhole(day)))
   const numbers = Object.keys({ ...kept.pulls, ...now.pulls })
   return {
     all: fullest(kept.all, now.all),
     pulls: Object.fromEntries(
-      numbers.map((n) => [n, fullest(kept.pulls[n], now.pulls[n])])
+      numbers.map((n) => [n, fullest(lost(kept.pulls[n]), now.pulls[n])])
     ),
   }
 }
@@ -139,7 +166,7 @@ export function comment(days: Days): string {
   return `${MARKER}
 **AI tokens used: ${short(written)} written**, ${short(read)} read, ${short(cached)} re-read from cache
 
-<sub>From Claude Code's logs on the author's computer, for the work done on this pull request's branch. Work done on \`main\` before the branch was made, or on another computer, is not in it. It measures use, not effort.</sub>`
+<sub>From Claude Code's logs on the author's computer, for the work done on this pull request's branch, and before it in the same session on \`main\` or a merged branch. Work done on another computer is not in it. It measures use, not effort.</sub>`
 }
 
 /** For https://shields.io/badges/endpoint-badge */

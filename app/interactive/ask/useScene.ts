@@ -265,8 +265,20 @@ function middleOf(
   return best
 }
 
+interface Clock {
+  /** Of the scene it is for */
+  key: string
+  hour: number
+  playing: boolean
+}
+
 /** Everything a scene needs, and its clock */
-export function useScene(scene: Scene | null, waters: OceanWaters | null) {
+export function useScene(
+  scene: Scene | null,
+  waters: OceanWaters | null,
+  /** Shown only while it is pointed at: the one before it comes back */
+  isPointedAt = false
+) {
   const reducedMotion = useReducedMotion()
   const field = scene && fieldOf(scene)
   const isDrift =
@@ -470,10 +482,17 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   const drifts = scene?.paths ? (single.data ?? null) : found
 
   // ── the clock ─────────────────────────────────────────────────────────────
-  const [clock, setClock] = useState({ key: "", hour: 0, playing: false })
+  const [clock, setClock] = useState<Clock & { left: Clock | null }>({
+    key: "",
+    hour: 0,
+    playing: false,
+    // That of the scene picked, while another is pointed at
+    left: null,
+  })
   const key = scene?.key ?? ""
-  if (clock.key !== key)
-    setClock({
+  if (clock.key !== key || (clock.left && !isPointedAt)) {
+    const { left, ...now } = clock
+    const fresh = {
       key,
       // Where nothing moves by itself it is what it is like now
       hour:
@@ -481,7 +500,12 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
           ? Math.min(span, Math.max(0, (Date.now() - from) / HOUR_MS))
           : 0,
       playing: !reducedMotion && span > 0,
+    }
+    setClock({
+      ...([now, left].find((clock) => clock?.key === key) ?? fresh),
+      left: isPointedAt ? (left ?? now) : null,
     })
+  }
   const isReady = (hour: number) =>
     field ? frames.has(offset + hour) : !isDrift || drifts !== null
   const ready = useRef(isReady)

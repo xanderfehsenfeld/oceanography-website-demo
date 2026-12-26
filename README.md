@@ -309,8 +309,10 @@ above. It has to run on the computer where the work was done, with `gh` signed i
 Claude Code runs it by itself, in the background, after each `git push` and
 `gh pr create` (the hook in `.claude/settings.json`, which needs `jq` and `flock`).
 
-- A reply counts for the pull request of the branch it was written on. What was
-  done on `main` is only in the total.
+- A reply counts for the pull request of the branch it was written on. Work often
+  starts before that branch is made: what was done on `main`, or on a branch that
+  was merged by then, counts for the next pull request of the same session. If
+  there is none, what was done on `main` is only in the total.
 - The logs are deleted after about a month, so the counts are kept by day in
   `ledger.json` on the branch `ai-tokens`. Only counts are kept, no text.
 - It measures use, not effort. Nearly all tokens are the same conversation read
