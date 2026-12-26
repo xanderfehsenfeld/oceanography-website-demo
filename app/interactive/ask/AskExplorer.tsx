@@ -16,6 +16,7 @@ import { RxCross2 } from "react-icons/rx"
 import useSWR, { type SWRResponse } from "swr"
 
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useWideWindow } from "@/components/map/deck/land/map-frame"
 import { MapPanel } from "@/components/map/map-panel"
 import ExplorerLayout from "@/app/interactive/ocean/_shared/ExplorerLayout"
@@ -24,7 +25,9 @@ import AnswersDrawer, { heightOf, type Rest } from "./AnswersDrawer"
 import {
   AskAnswers,
   AskDock,
+  AskDockSkeleton,
   AskProvider,
+  useAskEnabled,
   useChoices,
   useHasConversation,
 } from "./AskChat"
@@ -43,7 +46,33 @@ import {
   type Water,
 } from "./waters"
 
-const WaterMap = dynamic(() => import("./WaterMap"), { ssr: false })
+const DOCK = "px-4 pt-2 pb-3 max-md:px-3 max-md:pb-2"
+
+/**
+ * While the map's code is fetched, which is large: as much room as the map
+ * takes. In a wide window the chat is a part of the map and comes with it.
+ */
+function MapLoading() {
+  const isWide = useWideWindow()
+  // Asked for now, not when the map is there
+  useAskEnabled()
+  return (
+    <div className="flex flex-col md:absolute md:inset-0">
+      <Skeleton className="min-h-[60dvh] flex-1 rounded-none motion-reduce:animate-none md:min-h-0" />
+      {isWide && (
+        // The server takes every window for wide, so a phone has this at first
+        <MapPanel className={`${DOCK} max-md:sticky max-md:bottom-0`}>
+          <AskDockSkeleton />
+        </MapPanel>
+      )}
+    </div>
+  )
+}
+
+const WaterMap = dynamic(() => import("./WaterMap"), {
+  ssr: false,
+  loading: MapLoading,
+})
 
 const HOUR_MS = 3_600_000
 /** One list, always the same */
@@ -266,7 +295,7 @@ function AskMap({
   // Always at the bottom of the window
   const dock = (
     <MapPanel
-      className="px-4 pt-2 pb-3 max-md:px-3 max-md:pb-2"
+      className={DOCK}
       // Keep a drag over the text from panning the map
       onPointerMove={(e) => e.stopPropagation()}
     >
