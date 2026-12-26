@@ -148,6 +148,8 @@ class Unmarked:
         return None
 
     def _new(self, asked, where, sentence):
+        if self.cited.is_of_the_record and re.split("[@;]", asked)[0] in FIELDS:
+            return None, None
         when = time_told(sentence, "", self.when, timezone.now())
         scene = scene_of(at_time(asked, when))
         if not scene:

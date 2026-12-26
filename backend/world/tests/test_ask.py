@@ -824,6 +824,19 @@ class SceneTests(SimpleTestCase):
             self.assertEqual(len(scenes.Marks(cited=cited).feed(text)[1]), shown, text)
         text = "The temperature went from 10.7°C in 2013 to 12.3°C in 2024."
         self.assertEqual(self.marked(text), (text, []))
+        # With nothing looked up but the record it needs no years to tell, or they come later
+        record = Cited()
+        record.tag("ocean_history", {}, {"water": "Elliott Bay", "surface_averages": {"2015": 12.32}})
+        record.tag("water_report", {}, {"error": "no"})
+        for text, shown in (
+            ("The mean [temperature](show: temp; Elliott Bay) peaked in 2015 at 12.32 °C.", 0),
+            ("The highest temperature was 12.32 °C.", 0),
+            ("[Today it is cold](show: temp; Elliott Bay).", 1),
+            ("They sampled [many places](show: samples; Elliott Bay).", 1)):
+            marks = scenes.Marks(cited=record)
+            unmarked = Unmarked(marks.scenes, {}, ["Elliott Bay"], cited=record)
+            list(unmarked.feed(marks.feed(text)[0])), list(unmarked.finish())
+            self.assertEqual(len(marks.scenes), shown, text)
 
     def test_nothing_is_marked_inside_a_mark(self, *_):
         for text in ("The [salinity is 28.3 psu. It falls](#1) later.",

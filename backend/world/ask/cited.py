@@ -18,6 +18,10 @@ DECIMAL = re.compile(r"(?<![\d.])\d+\.\d+(?!\.?\d)")
 SHOWS_MARK = re.compile(r"\(show: (.*)\)$")
 # The key of an id in a tool's result that has one for all of it
 SHOW = "show"
+# The tools that tell of past years, or give no values: none of the forecast
+OF_THE_RECORD = {"ocean_history", "monthly_history", "normal_temperature", "bloom_start",
+                 "depth_profile", "low_oxygen_area", "model_accuracy", "real_samples",
+                 "find_place", "list_data"}
 
 
 @dataclass
@@ -52,6 +56,13 @@ class Cited:
         self.views: dict[str, View] = {}
         # The waters that each river's plume lies in
         self.plumes: dict[str, str] = {}
+        # The tools that found something
+        self.tools: set[str] = set()
+
+    @property
+    def is_of_the_record(self) -> bool:
+        """Whether no value that was looked up is the forecast's"""
+        return bool(self.tools) and self.tools <= OF_THE_RECORD
 
     # ------------------------------------------------------- giving out ids
 
@@ -85,6 +96,7 @@ class Cited:
         stays as it is"""
         if "error" in result:
             return result
+        self.tools.add(name)
         result = self._marks(result)
         add = getattr(self, f"_{name}", None)
         return add(result, arguments or {}) if add else result

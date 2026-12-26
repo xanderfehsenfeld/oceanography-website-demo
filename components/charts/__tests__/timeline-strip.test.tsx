@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const show = (onChange = vi.fn(), onSelectIndex = vi.fn()) => {
-  render(
+  const strip = (hasClip: boolean) => (
     <TimelineStrip
       label="Time"
       times={Array.from({ length: 101 }, (_, i) => i * 1000)}
@@ -32,10 +32,19 @@ const show = (onChange = vi.fn(), onSelectIndex = vi.fn()) => {
       onSelectIndex={onSelectIndex}
       formatValue={String}
       formatTime={String}
-      clip={{ from: 40, to: 60, step: 10, least: 10, onChange }}
+      clip={
+        hasClip
+          ? { from: 40, to: 60, step: 10, least: 10, onChange }
+          : undefined
+      }
     />
   )
-  return { onChange, onSelectIndex }
+  const { rerender } = render(strip(true))
+  return {
+    onChange,
+    onSelectIndex,
+    setClip: (hasClip: boolean) => rerender(strip(hasClip)),
+  }
 }
 /** jsdom has no PointerEvent, and leaves out where it is */
 const pointer = (at: Element, type: string, clientX = 0) =>
@@ -72,4 +81,14 @@ test("a drag is told of once it is let go of", () => {
   pointer(end, "pointermove", 500)
   pointer(end, "pointerup")
   expect(onChange.mock.calls).toEqual([[40, 100]])
+})
+
+test("it stays the element whose width is watched without a clip", () => {
+  const { setClip } = show()
+  const time = screen.getByRole("slider", { name: "Time" })
+  for (const hasClip of [false, true]) {
+    setClip(hasClip)
+    expect(screen.getByRole("slider", { name: "Time" })).toBe(time)
+    expect(screen.getAllByRole("slider")).toHaveLength(hasClip ? 3 : 1)
+  }
 })

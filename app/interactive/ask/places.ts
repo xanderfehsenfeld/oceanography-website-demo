@@ -23,6 +23,15 @@ const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 /** "Skagit River (north fork)" is the Skagit River */
 export const plainName = (river: string) => river.replace(/ \(.*\)/, "")
 
+/** With "the" where a sentence needs it: "the Strait of Georgia", "the
+ * Washington shelf", but "Hood Canal" and "North Bay near Washington shelf" */
+export const inText = (water: string) =>
+  /^(The|Strait of|Open ocean) |^(?!.* near ).* (shelf|Narrows|Rapids|[Ee]stuary|River)$/.test(
+    water
+  )
+    ? `the ${water.replace(/^The /, "").replace(/^Open/, "open")}`
+    : water
+
 /** Finds the waters and rivers that a text names, with a capital */
 export function placeFinder(
   waters: OceanWaters,

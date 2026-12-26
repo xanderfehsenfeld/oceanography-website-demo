@@ -428,6 +428,9 @@ class Marks:
         layer = re.split("[@;]", mark)[0].strip()
         if layer.lower() not in [field.lower() for field in FIELDS]:
             return False
+        if self.cited.is_of_the_record:
+            # It may still speak of the forecast on the page or in an earlier answer
+            return not NOW.search(said + phrase)
         if tells_of_past(phrase):
             return True
         numbers = DECIMAL.findall(phrase)
