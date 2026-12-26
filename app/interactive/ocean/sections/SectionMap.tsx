@@ -6,8 +6,10 @@ import { PathLayer, ScatterplotLayer } from "@deck.gl/layers"
 
 import { nearestStation } from "@/lib/ocean/sections"
 import type { SectionDefinition } from "@/lib/ocean/types"
+import { shownUnit } from "@/lib/units"
 import DeckMap, { toSiteZoom } from "@/components/map/deck/deck-map"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
+import { useUnitSystem } from "@/components/settings/unit-system"
 
 import { PIN_COLORS } from "../_shared/pins"
 
@@ -68,6 +70,7 @@ export default function SectionMap({
   controls,
   landPanels,
 }: SectionMapProps) {
+  const distanceUnit = shownUnit("km", useUnitSystem())
   // The line under the pointer, for the cursor
   const [near, setNear] = useState<string | null>(null)
 
@@ -197,7 +200,7 @@ export default function SectionMap({
                   style={{ left: x, top: y }}
                   data-testid={i === 0 ? "line-start" : "line-end"}
                 >
-                  {i === 0 ? "0 km" : `${Math.round(selected.lengthKm)} km`}
+                  {distanceUnit.text(i === 0 ? 0 : selected.lengthKm, 0)}
                 </span>
               )
             })}

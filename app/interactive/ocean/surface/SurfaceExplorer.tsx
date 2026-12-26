@@ -20,8 +20,12 @@ import type { LandPanel } from "@/components/map/deck/land/land-overlay";
 
 
 
+import { shownUnit, type ShownUnit } from "@/lib/units"
+import { Measure } from "@/components/settings/measure"
+import { useUnitSystem } from "@/components/settings/unit-system"
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout";
 import MapLegend from "../_shared/MapLegend";
+import { checkSpec } from "../_shared/modelCheck"
 import PinList from "../_shared/PinList";
 import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins";
 import { placeRegions } from "../_shared/regionPlaces";
@@ -53,8 +57,8 @@ const longDate = (t: number) =>
     timeZone: "UTC",
   })
 
-const formatValue = (v: SurfaceVariable, x: number) =>
-  `${x.toFixed(v.digits)} ${v.units}${v.extra ? v.extra(x) : ""}`
+const formatValue = (v: SurfaceVariable, x: number, unit: ShownUnit) =>
+  `${unit.text(x, v.digits)}${v.extra ? v.extra(x) : ""}`
 
 /** 2nd-98th percentile of the values in view, for "fit colours to view". */
 function percentileRange(
@@ -104,6 +108,7 @@ export default function SurfaceExplorer({
 
   const [variableId, setVariableId] = useState("temp")
   const variable = variableById(variableId)
+  const unit = shownUnit(variable.units, useUnitSystem())
   const [day, setDay] = useState(
     () => (Date.parse(INITIAL_DATE) - Date.UTC(2013, 0, 1)) / DAY_MS
   )
@@ -231,8 +236,10 @@ export default function SurfaceExplorer({
     <MapLegend wide title={`Surface ${variable.label.toLowerCase()}`}>
       <ColorLegend
         scale={scale}
-        units={variable.units}
-        format={(v) => v.toFixed(range[1] - range[0] < 5 ? 1 : 0)}
+        unit={unit}
+        format={(v, digits = range[1] - range[0] < 5 ? 1 : 0) =>
+          v.toFixed(digits)
+        }
         marker={hoverValue}
       />
       <ToggleGroup
@@ -325,7 +332,7 @@ export default function SurfaceExplorer({
         }}
         seasons
         label={`Day of ${year}, with the ${region?.label ?? "area"} average`}
-        formatValue={(v) => formatValue(variable, v)}
+        formatValue={(v) => formatValue(variable, v, unit)}
         formatTime={longDate}
       />
     </TimeDock>
@@ -339,7 +346,7 @@ export default function SurfaceExplorer({
       <PinList pins={pins} onRemove={remove} />
       <div className="mb-1 flex flex-wrap items-center gap-2 text-sm in-data-[land-panel]:text-xs">
         <span className="font-medium">
-          Daily {variable.label.toLowerCase()} ({variable.units})
+          Daily {variable.label.toLowerCase()} ({unit.name})
           {pinsLoading && " · loading pins…"}
         </span>
         <ToggleGroup
@@ -357,6 +364,7 @@ export default function SurfaceExplorer({
         <TimeSeriesChart
           times={times}
           series={chartSeries}
+          unit={unit}
           range={chartRange}
           selectedIndex={day}
           onSelectIndex={(i) => {
@@ -366,15 +374,15 @@ export default function SurfaceExplorer({
           formatValue={(x) => x.toFixed(Math.min(variable.digits, 1))}
           formatTime={longDate}
           height={220}
-          label={`Daily ${variable.label.toLowerCase()} in ${variable.units}`}
+          label={`Daily ${variable.label.toLowerCase()} in ${unit.name}`}
           csvName={`surface-${variableId}-daily`}
         />
       </Skeleton>
       <p className="mt-1 text-xs text-[#666666] in-data-[land-panel]:hidden dark:text-[#9c9c9c]">
         Dashed: the {region?.label ?? "area"} average, also the line in the
         strip on the map. Pin values are averages over the block of 8 × 8 model
-        cells around the pin (about 4 km across in Puget Sound, larger
-        offshore); the map shows every cell.
+        cells around the pin (about <Measure of={4} unit="km" /> across in
+        Puget Sound, larger offshore); the map shows every cell.
       </p>
     </div>
   )
@@ -394,7 +402,7 @@ export default function SurfaceExplorer({
     const value = regionSeries?.[id]?.[shownDay]
     return value === undefined || value !== value
       ? null
-      : { value: `${value.toFixed(variable.digits)} ${variable.units}` }
+      : { value: unit.text(value, variable.digits) }
   }
 
   const landPanels: LandPanel[] = [
@@ -439,6 +447,10 @@ export default function SurfaceExplorer({
           }}
           regions={placeRegions(grid?.regions, regionValue)}
           legend={legend}
+          check={checkSpec({
+            variable: variable.id,
+            month: new Date(start + shownDay * DAY_MS).getUTCMonth() + 1,
+          })}
           landPanels={landPanels}
           readout={
             hover && hoverKnown
@@ -447,7 +459,7 @@ export default function SurfaceExplorer({
                   lng: hover.lng,
                   content: (
                     <>
-                      <strong>{formatValue(variable, hoverValue)}</strong>
+                      <strong>{formatValue(variable, hoverValue, unit)}</strong>
                       <br />
                       {longDate(start + shownDay * DAY_MS)}
                       <br />

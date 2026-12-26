@@ -21,6 +21,8 @@ export interface PageAbout {
   title: string
   /** Two or three sentences: the About card on the map */
   summary: ReactNode
+  /** How far to trust what is shown, small, under the summary */
+  check?: ReactNode
 }
 
 /**
@@ -29,6 +31,9 @@ export interface PageAbout {
  * an About card with the summary, and the explanation (`children`) in a
  * drawer that the card opens. On a phone the map is a block, with `panel`
  * and the explanation under it.
+ *
+ * With something in it that has `data-over-window` it fills the window, over
+ * the site's top bar and menu too. On a phone that is only lifted over them.
  *
  * `data-map-frame` also takes the page's margins away: see `has-` in
  * app/layout.tsx and app/interactive/layout.tsx.
@@ -48,7 +53,7 @@ function MapFrame({
 }) {
   const isWide = useWideWindow()
   const [isOpen, setIsOpen] = useState(false)
-  const { title, summary } = about
+  const { title, summary, check } = about
   const frame = {
     panels: [
       {
@@ -62,6 +67,14 @@ function MapFrame({
           <div data-testid="about-card">
             <p className="mb-1 font-semibold">{title}</p>
             <p className="leading-snug">{summary}</p>
+            {check && (
+              <p
+                className="mt-1 text-[11px] leading-snug opacity-75"
+                data-testid="model-check"
+              >
+                {check}
+              </p>
+            )}
             <button
               type="button"
               className="mt-1 cursor-pointer font-medium underline underline-offset-2"
@@ -79,7 +92,7 @@ function MapFrame({
     <MapFrameContext value={frame}>
       <div
         data-map-frame
-        className={`relative isolate bg-background md:h-[max(26rem,calc(100dvh-4rem))] md:overflow-hidden ${className}`}
+        className={`relative isolate bg-background has-data-over-window:z-[60] md:h-[max(26rem,calc(100dvh-4rem))] md:overflow-hidden md:has-data-over-window:fixed md:has-data-over-window:inset-0 md:has-data-over-window:h-dvh ${className}`}
       >
         {map}
         {!isWide && panel && <div className="mt-8">{panel}</div>}

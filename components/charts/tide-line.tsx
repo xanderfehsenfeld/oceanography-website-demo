@@ -1,7 +1,9 @@
 import type { Mooring } from "@/lib/ocean/forecast"
-import { FEET, signedFeet, tideAt, tideTrend } from "@/lib/ocean/tide"
+import { tideAt, tideTrend } from "@/lib/ocean/tide"
 import { windAt, windText } from "@/lib/ocean/wind"
+import { signedLevel } from "@/lib/units"
 import { cn } from "@/lib/utils"
+import { useUnitSystem } from "@/components/settings/unit-system"
 
 /**
  * One line of words with a time control: the sea level and wind at a
@@ -21,11 +23,12 @@ export default function TideLine({
   withWind?: boolean
   className?: string
 }) {
+  const system = useUnitSystem()
   const level = tideAt(mooring.zeta, hour)
   const wind = withWind ? windAt(mooring.wind, hour) : null
   const said = [
     level === level &&
-      `Sea level ${signedFeet(level * FEET)}${tideTrend(mooring.zeta, hour)}`,
+      `Sea level ${signedLevel(level, system)}${tideTrend(mooring.zeta, hour)}`,
     wind && `wind ${windText(wind)}`,
   ].filter(Boolean)
   if (!said.length) return null
