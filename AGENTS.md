@@ -38,6 +38,21 @@ Notes:
 - There are no end-to-end tests on `main`: no `test:e2e` script, `e2e/`
   directory or `playwright.config.ts`.
 
+## After opening a pull request
+
+Every pull request gets a comment with the AI tokens used for it.
+
+- **Claude Code**: nothing to do. A hook in `.claude/settings.json` does it in the
+  background after each `git push` and `gh pr create`. Do not run it as well, and
+  do not wait for it. Only if the hook says that it failed, look into it.
+- **Any other way of pushing**, when Claude Code did the work: run
+  `pnpm run tokens --publish` in the background.
+
+It updates the comment that is there, so it can be run again at any time. Do not
+write the comment by hand. It reads Claude Code's logs on the user's computer, so
+it does nothing useful in a cloud session or in CI. The README's "AI tokens"
+section has the details.
+
 <!-- CODEGRAPH_START -->
 ## CodeGraph
 
