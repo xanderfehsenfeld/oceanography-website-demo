@@ -9,6 +9,7 @@ from django.test import SimpleTestCase, TestCase
 
 from world import model_notes
 from world.ask import tools
+from world.ask.cited import Cited
 from world.ask.gemini import OTHER_SUBJECTS
 from world.ask.scenes import FIELDS, OTHERS
 from world.model_topics import TOPICS
@@ -156,7 +157,8 @@ class TopicTests(SimpleTestCase):
         self.assertEqual(covered - shown, set())
 
     def test_such_a_question_is_not_answered_by_a_report_on_the_water(self):
-        for question in ("How is oxygen in Hood Canal calculated?",
+        for question in ("How large are the grid cells in Hood Canal?",
+                         "How is oxygen in Hood Canal calculated?",
                          "How does the model handle Budd Inlet?"):
             self.assertTrue(OTHER_SUBJECTS.search(question), question)
         self.assertFalse(OTHER_SUBJECTS.search("How is Hood Canal today?"))
@@ -200,6 +202,15 @@ class LookUpTests(TestCase):
         found = self.explain(0, 10)["in_this_water"]
         self.assertEqual((found["cells"], found["rivers_nearby"]), (10, ["Test River"]))
         self.assertIn("Only a few cells", found["note"])
+
+    def test_the_size_of_the_cells_comes_with_the_grid_to_show(self):
+        for cells, key in ((10, "metres_across_a_cell"), (0, "cells")):
+            cited = Cited()
+            found = self.explain(0, cells)
+            found["in_this_water"]["water"] = "Elliott Bay"
+            here = cited.tag("how_it_is_worked_out", {}, found)["in_this_water"]
+            self.assertIn(f"{key} [v1]", here)
+            self.assertEqual(cited.mark("v1", ""), "grid; Elliott Bay; ")
 
     def test_a_water_that_the_model_does_not_have(self):
         found = self.explain(0, 0)["in_this_water"]

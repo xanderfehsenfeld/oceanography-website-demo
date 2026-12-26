@@ -51,7 +51,7 @@ SESSION = requests.Session()
 OTHER_SUBJECTS = re.compile(
     r"\b(where is|speed|fast|currents?|drifters?|usual|common|normal|typical|standard|samples?|"
     r"history|record|19\d\d|20\d\d|calculat\w*|comput(e[ds]?|ing)|simulat\w*|work(s|ed)? out|"
-    r"handle[ds]?|formulas?|equations?|the model|goes in ?to)\b", re.IGNORECASE)
+    r"handle[ds]?|formulas?|equations?|the model|grids?|cells?|mesh|resolution|goes in ?to)\b", re.IGNORECASE)
 
 INSTRUCTIONS = """\
 You answer questions about the ocean data on the LiveOcean website: Puget Sound,
@@ -115,7 +115,8 @@ What to say
   cells are, its rivers, the rules that hold in it. Keep apart what LiveOcean does and what this
   website does with it, and say where the forecast and the record differ if it matters here. Say
   only what the note says: no general knowledge about how such models work. Formulas and values
-  only when asked for. Such an answer needs no sample, and a mark only where it helps.
+  only when asked for. Such an answer needs no sample, and a mark only where it helps. Where it
+  speaks of the model's grid, its cells or how finely it sees a place, always mark that with grid.
 - For background the tools do not cover (rivers, geography, how the ocean works,
   marine life), answer from general knowledge and begin that part with "General
   knowledge, not from our data:". Leave out what you are not sure of.
@@ -180,7 +181,9 @@ Show it on the map
   for sentences about the tide or how high the water is; depth is the sea floor itself, its
   relief in 3D with the deepest point marked: for how deep it is, sills, basins and canyons; drifters are those in the
   water, arriving those that come into it; plumes is salinity with the plume's edge;
-  samples is where bottles were taken; place is only where it is. A single drifter or sample
+  samples is where bottles were taken; place is only where it is; grid is the lines of the
+  model's own grid, narrow in Puget Sound and wide out at sea, for how the model works: with the
+  water if one is meant, or else Everywhere. A single drifter or sample
   is shown by its id only. The first seven can
   have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom). Bottom values are
   drawn on the sea floor and those of a depth as a level sheet above it. Always give the depth
@@ -227,8 +230,8 @@ class Busy(AskError):
     """This model cannot answer now; another may"""
 
 
-class ThinkingAloud(Busy):
-    """What it writes is not an answer"""
+class NotAnAnswer(Busy):
+    """What it writes is none: its own thoughts, or nothing at all"""
 
 
 def _generate(model, contents, seconds_left, mode) -> Iterator[dict]:
@@ -412,8 +415,8 @@ def answer(messages, context="") -> Iterator[dict]:
     yield {"model": last}
     try:
         yield from _converse(last, *asking, deadline, DEADLINE_SECONDS, is_ready)
-    except ThinkingAloud:
-        logger.warning("%s: thinking aloud", last)
+    except NotAnAnswer as none:
+        logger.warning("%s: %s", last, none)
         yield {"reset": True}
         yield from _converse(last, *asking, deadline, DEADLINE_SECONDS, is_ready)
 
@@ -484,7 +487,7 @@ def _converse(model, contents, question, meant, about, level, when, cited, deadl
                     if text:
                         wrote += text
                         if THINKING_ALOUD.search(wrote):
-                            raise ThinkingAloud("The assistant lost its thread. Try again.")
+                            raise NotAnAnswer("The assistant lost its thread. Try again.")
                         yield from unmarked.feed(text)
         if not calls:
             if rest := marks.finish():
@@ -497,7 +500,7 @@ def _converse(model, contents, question, meant, about, level, when, cited, deadl
                     yield {"scene": {"id": 0, **scene}}
             if not wrote.strip():
                 logger.warning("Gemini gave no answer: %s", reason)
-                raise AskError("The assistant had no answer to that. Try asking differently.")
+                raise NotAnAnswer("The assistant had no answer to that. Try asking differently.")
             return
 
         # What it said before it looked something up

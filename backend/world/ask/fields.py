@@ -43,6 +43,17 @@ def cells_in(values) -> np.ndarray:
     return np.isin(grid()["water"], list(values))
 
 
+def cell_sizes(inside) -> np.ndarray:
+    """How many metres across each of a water's cells is: they are smallest in
+    Puget Sound and wider toward the open ocean"""
+    g = grid()
+    lat, lon = g["axes"]
+    north_south = np.gradient(lat)[g["row"][inside]] * 111_200
+    east_west = (np.gradient(lon)[g["col"][inside]] * 111_200
+                 * np.cos(np.radians(g["lat"][inside])))
+    return np.sqrt(north_south * east_west)
+
+
 @cache
 def depths() -> np.ndarray:
     """How deep the model's sea is in each of grid()'s cells, m. Stored in one

@@ -14,7 +14,10 @@ import { GeoJsonLayer, PathLayer, SolidPolygonLayer } from "@deck.gl/layers"
 import { animate } from "motion"
 import { useTheme } from "next-themes"
 
+import { locateCell } from "@/lib/ocean/grid"
+import { cellSize } from "@/lib/ocean/grid-lines"
 import { regionAt } from "@/lib/places/regions"
+import { wordedMeasure } from "@/lib/units"
 import DeckMap, {
   DEFAULT_3D_PITCH,
   SEA_MASK_ID,
@@ -53,6 +56,7 @@ import {
 import {
   levelNow,
   LIT,
+  modelGridLayers,
   riverLayers,
   roughDepth,
   sampleLayers,
@@ -187,6 +191,8 @@ export default function WaterMap({
     plume: Plume | null
     /** How deep it is, m, while the map is about what is below the surface */
     depth: number | null
+    /** Of the model's cell there, m, while the map shows its grid */
+    cell: [width: number, height: number] | null
     x: number
     y: number
   } | null>(null)
@@ -253,7 +259,17 @@ export default function WaterMap({
     const water = region && waters.byId.get(region.id)
     if (!water) return null
     const depth = level !== null && seaFloor && depthAt(seaFloor, lng, lat)
-    return { water, lng, lat, depth: depth || null }
+    const cell =
+      scene?.layer === "grid" && seaFloor
+        ? locateCell(seaFloor.grid, lat, lng)
+        : null
+    return {
+      water,
+      lng,
+      lat,
+      depth: depth || null,
+      cell: cell && seaFloor && cellSize(seaFloor.grid, cell),
+    }
   }
 
   // The drifters near the pointer, from anew once it has moved a little. Over
@@ -458,6 +474,7 @@ export default function WaterMap({
         isPlace ? { color: [...WATER[theme], 255], width: 1.5 } : undefined
       }
       overlayLayers={({ isDark, viewState }) => [
+        ...(scene ? modelGridLayers(scene, stage, isDark, viewState.zoom) : []),
         ...(scene ? sampleLayers(scene, hasFloor, viewState.zoom) : []),
         ...riverLayers(
           rivers,
@@ -475,6 +492,7 @@ export default function WaterMap({
           at && {
             water: at.water,
             depth: at.depth,
+            cell: at.cell,
             plume: plumeAt(plumes, at.lng, at.lat),
             x: info.x,
             y: info.y,
@@ -591,6 +609,18 @@ export default function WaterMap({
                 {hover.depth !== null && (
                   <span className="block font-normal tabular-nums">
                     {roughDepth(hover.depth, system)} deep
+                  </span>
+                )}
+                {hover.cell && (
+                  <span className="block font-normal tabular-nums">
+                    Cell of{" "}
+                    {wordedMeasure(
+                      hover.cell.map((m) => Math.round(m / 10) * 10),
+                      "m",
+                      system,
+                      false,
+                      "by"
+                    )}
                   </span>
                 )}
                 {hover.plume && (

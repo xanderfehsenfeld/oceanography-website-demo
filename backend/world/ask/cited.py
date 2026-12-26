@@ -180,6 +180,15 @@ class Cited:
         # A station has a name of its own, which is no water's
         return self._shown(result, "tide", str(asked.get("water") or result["water"]))
 
+    def _how_it_is_worked_out(self, result, _):
+        """The grid, beside how large its cells are in a water"""
+        if not (here := result.get("in_this_water")):
+            return result
+        size = "metres_across_a_cell" if "metres_across_a_cell" in here else "cells"
+        return {**result, "in_this_water": {
+            self._labelled(key, "grid", here["water"]) if key == size else key: value
+            for key, value in here.items()}}
+
     def _sea_floor(self, result, _):
         def row(text):
             water, _, deep = text.partition(": ")

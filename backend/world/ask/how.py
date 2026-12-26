@@ -42,12 +42,7 @@ def _rule_in(place, inside) -> dict:
 
 def cells_of(inside) -> dict:
     """How finely the model sees a water"""
-    g = fields.grid()
-    lat, lon = g["axes"]
-    north_south = np.gradient(lat)[g["row"][inside]] * 111_200
-    east_west = (np.gradient(lon)[g["col"][inside]] * 111_200
-                 * np.cos(np.radians(g["lat"][inside])))
-    sizes = np.sqrt(north_south * east_west)
+    sizes = fields.cell_sizes(inside)
     count = int(np.count_nonzero(inside))
     return {"cells": count,
             "metres_across_a_cell": f"{sizes.min():.0f} to {sizes.max():.0f}",

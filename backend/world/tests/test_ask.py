@@ -454,6 +454,19 @@ class AskViewTests(TestCase):
             {"done": True}])
 
     @responses.activate
+    def test_is_asked_again_when_it_writes_nothing(self):
+        self.reply({"text": ""})
+        self.reply({"text": "Yes."})
+        self.assertEqual(self.ask().json()["answer"], "Yes.")
+
+    @responses.activate
+    @override_settings(GEMINI_MODELS=["mute-model", "test-model"])
+    def test_asks_the_next_model_when_one_writes_nothing(self):
+        responses.post(URL.format("mute-model"), body="")
+        self.reply({"text": "Yes."})
+        self.assertEqual(self.ask().json()["answer"], "Yes.")
+
+    @responses.activate
     def test_stops_at_the_daily_limit(self):
         self.reply({"text": "Yes."})
         self.assertEqual([self.ask().status_code for _ in range(3)], [200, 200, 429])
