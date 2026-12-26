@@ -73,9 +73,9 @@ So the pipeline is not a scheduled job and is not part of the site's build
   variables, or source files extended with more years. (The Hypoxia Tracker,
   Cross-sections, Surface Currents and Spring Bloom Timing pages have no
   data on the deployed site until the job has run with the `hypoxia`,
-  `sections`, `currents` and `bloom` steps. The Daily Surface Explorer
-  works without the `surface_frames` step, but plays by fetching whole days
-  (~1.1 MB each) until it has run: see "Playback frames" below.)
+  `sections`, `currents` and `bloom` steps, and the Daily Surface Explorer
+  does not play until it has run with `surface_frames`: see "Playback frames"
+  below.)
 
 ### In the cloud: the `ocean-pipeline` job
 
@@ -539,7 +539,7 @@ network.
 | `bloom/` | Day of the year the spring bloom starts in each cell, one map per year 2013-2024 (`start/`), each cell's median over the years, the same detection on 8 × 8-cell block averages with its thresholds (`blocks/`), and `regions.json`: median, quartiles and trend per region, for the Spring Bloom Timing page |
 | `currents/` | Monthly mean surface currents, eastward and northward, at every grid cell: 132 months (one file per year) and the 12 climatological months, for the Surface Currents page |
 | `outlook/` | The forecast outlook's record (see "The forecast outlook"): daily surface means of temperature, salinity, oxygen and phytoplankton over 32 × 32-cell blocks, every second day of 2013-2024, block-major and delta-encoded like `surface/series/`, and `manifest.json` with each block's water cells, which variables can be compared and where not |
-| `forecast/` | The newest three-day forecasts (see "The daily forecast"): `latest.json`, and per forecast `manifest.json`, each region's `grid.json` and full-resolution frames of 8 variables at up to 5 levels, hourly or every 4 hours, with area averages and sea level at two tide gauges in the manifest, each day's mean field of the outlook's variables (`day<n>.bin.gz`), for the Ocean Forecast page, and sea level and wind at the forecast movies' moorings (`moorings.json`) |
+| `forecast/` | The newest three-day forecasts (see "The daily forecast"): `latest.json`, and per forecast `manifest.json`, each region's `grid.json` and full-resolution frames of 8 variables at up to 5 levels, hourly or every 4 hours, with area averages and sea level at two tide gauges in the manifest, each day's mean field of the outlook's variables (`day<n>.bin.gz`), for the Ocean Forecast page, and sea level and wind at the forecast movies' moorings (`moorings.json`), and averages, sea level and what is unusual for each named water, for the assistant (`digest.json`, by `digest.py`; a forecast is not published without it) |
 | `sections/` | Temperature, salinity, oxygen (mg/L) and along-line velocity in all 30 layers at stations ~1 km apart along three lines (Juan de Fuca to South Sound, Hood Canal, the shelf at 46.5°N): 132 months and 12 climatological months per file, with each station's layer depths and sea-floor depth, for the Cross-sections page |
 
 ## Format

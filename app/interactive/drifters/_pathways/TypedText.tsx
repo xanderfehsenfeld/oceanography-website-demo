@@ -6,7 +6,7 @@ import { animate } from "motion"
 import { cn } from "@/lib/utils"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
-const WORDS_PER_SECOND = 28
+const WORDS_PER_SECOND = 14
 
 interface Word {
   /** With the space after it, if any */
@@ -88,7 +88,7 @@ export default function TypedText({
             key={i}
             className={cn(
               i < count
-                ? "transition-opacity duration-200 motion-reduce:transition-none"
+                ? "transition-opacity duration-400 motion-reduce:transition-none"
                 : "opacity-0"
             )}
           >

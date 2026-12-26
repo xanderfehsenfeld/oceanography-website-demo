@@ -3,6 +3,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react"
 
 import { loadRegions, type RegionGrid } from "@/lib/places/regions"
+import { useUnitSystem } from "@/components/settings/unit-system"
 import type { TrackBuffer } from "@/app/interactive/trackBuffer"
 
 import { summarizeRoutes, traceRoutes } from "./pathSummary"
@@ -23,6 +24,7 @@ export default function PathSummaryCard({
   endFrame: number
   hoursPerFrame: number
 }) {
+  const system = useUnitSystem()
   // Undefined while loading, null when the names cannot be had
   const [grid, setGrid] = useState<RegionGrid | null>()
   useEffect(() => {
@@ -39,10 +41,11 @@ export default function PathSummaryCard({
     () =>
       grid && ids?.length
         ? summarizeRoutes(
-            traceRoutes(grid, tracks, ids, startFrame, endFrame, hoursPerFrame)
+            traceRoutes(grid, tracks, ids, startFrame, endFrame, hoursPerFrame),
+            system
           )
         : null,
-    [grid, tracks, ids, startFrame, endFrame, hoursPerFrame]
+    [grid, tracks, ids, startFrame, endFrame, hoursPerFrame, system]
   )
 
   return (

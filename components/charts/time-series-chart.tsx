@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { line, scaleLinear, scaleUtc } from "d3"
 
+import type { ShownUnit } from "@/lib/units"
+
 export interface ChartSeries {
   id: string
   label: string
@@ -59,6 +61,7 @@ const nearest = (times: number[], t: number, i0: number, i1: number) => {
 export default function TimeSeriesChart({
   times,
   series,
+  unit,
   range,
   selectedIndex,
   onSelectIndex,
@@ -73,12 +76,16 @@ export default function TimeSeriesChart({
 }: {
   /** UTC milliseconds for each index */
   times: number[]
+  /** in metric units, as the CSV has them */
   series: ChartSeries[]
+  /** what the axis and the tooltip are in */
+  unit: ShownUnit
   /** inclusive index window to show; defaults to everything */
   range?: [number, number]
   selectedIndex: number
   onSelectIndex?: (index: number) => void
-  formatValue: (v: number) => string
+  /** writes a value that is in the unit shown */
+  formatValue: (shown: number) => string
   formatTime: (t: number) => string
   /** x-axis tick labels; defaults to d3's date format for the tick spacing */
   formatTick?: (t: Date) => string
@@ -116,11 +123,16 @@ export default function TimeSeriesChart({
     }
     if (!Number.isFinite(lo)) [lo, hi] = [0, 1]
     if (lo === hi) [lo, hi] = [lo - 1, hi + 1]
-    return scaleLinear()
-      .domain([lo, hi])
+    const scale = scaleLinear()
+      .domain([unit.toShown(lo), unit.toShown(hi)])
       .nice(5)
       .range([height - MARGIN.bottom, MARGIN.top])
-  }, [series, i0, i1, baseline, height])
+    return {
+      /** where a metric value is, px */
+      at: (metric: number) => scale(unit.toShown(metric)),
+      ticks: scale.ticks(5).map((value) => ({ value, y: scale(value) })),
+    }
+  }, [series, unit, i0, i1, baseline, height])
 
   const paths = useMemo(() => {
     const step = Math.max(1, Math.floor((i1 - i0) / Math.max(1, width)))
@@ -131,7 +143,7 @@ export default function TimeSeriesChart({
       const d = line<number>()
         .defined((i) => s.values[i] === s.values[i])
         .x((i) => x(times[i]))
-        .y((i) => y(s.values[i]))(idx)
+        .y((i) => y.at(s.values[i]))(idx)
       return { ...s, d: d ?? "" }
     })
   }, [series, i0, i1, x, y, times, width])
@@ -139,7 +151,6 @@ export default function TimeSeriesChart({
   const xTicks = x.ticks(Math.max(2, Math.floor(width / 90)))
   const xFormat =
     formatTick ?? x.tickFormat(Math.max(2, Math.floor(width / 90)))
-  const yTicks = y.ticks(5)
 
   const indexAt = (clientX: number, el: Element) => {
     const px = clientX - el.getBoundingClientRect().left
@@ -153,7 +164,11 @@ export default function TimeSeriesChart({
   const downloadCsv = () => {
     const header = [
       "time",
-      ...series.map((s) => `"${s.label.replace(/"/g, "'")}"`),
+      // The file's units do not follow the reader's, so it says which
+      ...series.map((s) => {
+        const name = unit.metric ? `${s.label} (${unit.metric})` : s.label
+        return `"${name.replace(/"/g, "'")}"`
+      }),
     ]
     const rows = [header.join(",")]
     for (let i = i0; i <= i1; i += 1) {
@@ -232,23 +247,23 @@ export default function TimeSeriesChart({
               e.preventDefault()
             }}
           >
-            {yTicks.map((t) => (
-              <g key={t}>
+            {y.ticks.map((t) => (
+              <g key={t.value}>
                 <line
                   x1={MARGIN.left}
                   x2={width - MARGIN.right}
-                  y1={y(t)}
-                  y2={y(t)}
+                  y1={t.y}
+                  y2={t.y}
                   className="stroke-[#e7e7e7] dark:stroke-[#303030]"
                 />
                 <text
                   x={MARGIN.left - 6}
-                  y={y(t)}
+                  y={t.y}
                   dy="0.32em"
                   textAnchor="end"
                   className="fill-[#666666] text-[10px] tabular-nums dark:fill-[#9c9c9c]"
                 >
-                  {formatValue(t)}
+                  {formatValue(t.value)}
                 </text>
               </g>
             ))}
@@ -256,8 +271,8 @@ export default function TimeSeriesChart({
               <line
                 x1={MARGIN.left}
                 x2={width - MARGIN.right}
-                y1={y(baseline)}
-                y2={y(baseline)}
+                y1={y.at(baseline)}
+                y2={y.at(baseline)}
                 className="stroke-[#c2c2c2] dark:stroke-[#474747]"
               />
             )}
@@ -337,7 +352,7 @@ export default function TimeSeriesChart({
                     <circle
                       key={s.id}
                       cx={x(times[shown])}
-                      cy={y(s.values[shown])}
+                      cy={y.at(s.values[shown])}
                       r={4}
                       fill={s.color}
                       strokeWidth={2}
@@ -373,7 +388,7 @@ export default function TimeSeriesChart({
                 <span>{s.label}</span>
                 <span className="ml-auto pl-2 font-medium text-[#191919] tabular-nums dark:text-[#efefef]">
                   {s.values[shown] === s.values[shown]
-                    ? formatValue(s.values[shown])
+                    ? formatValue(unit.toShown(s.values[shown]))
                     : "–"}
                 </span>
               </div>

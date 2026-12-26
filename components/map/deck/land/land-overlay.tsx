@@ -528,7 +528,10 @@ export default function LandOverlay({
               transform: `translate(${x}px, ${y}px) scale(${variant.scale})`,
               width: variant.width
                 ? narrow
-                : spot || floating
+                : // At home too, on a map that fills the window: at another
+                  // width its height is another, and a card that fits the
+                  // land only as it is at home goes back and forth for ever
+                  spot || floating || filling
                   ? widthOf(panel)
                   : undefined,
               maxHeight: floating

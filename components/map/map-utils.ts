@@ -118,7 +118,7 @@ export function getDistanceInMiles(
 ) {
   const [lat1, lon1] = pointA
   const [lat2, lon2] = pointB
-  // Radius of the Earth in miles
+  // Mean radius of the Earth in miles (6371 km)
   const R = 3958.8
 
   const toRad = (value: number) => (value * Math.PI) / 180

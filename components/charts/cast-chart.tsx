@@ -10,6 +10,8 @@ import {
 } from "react"
 import { scaleLinear } from "d3"
 
+import { ticksIn, type ShownUnit } from "@/lib/units"
+
 /** The bottles of one cast: a point for each, in order of depth */
 export interface ChartCast {
   id: string
@@ -76,10 +78,10 @@ const dotsPath = (
  */
 function CastChart({
   title,
-  units,
+  unit,
   xRange,
   yRange,
-  yUnit = "",
+  yUnit,
   yLabel,
   equalLine = false,
   groups,
@@ -95,12 +97,13 @@ function CastChart({
   height = 210,
 }: {
   title: string
-  units: string
+  /** what the horizontal axis is in; every value here is metric */
+  unit: ShownUnit
   xRange: readonly [number, number]
   /** the values at the bottom and at the top */
   yRange: readonly [number, number]
-  /** written after the 0 of the vertical axis */
-  yUnit?: string
+  /** the same up the vertical axis: named at its 0 when it is another unit */
+  yUnit: ShownUnit
   /** what is up the vertical axis, for the chart's description */
   yLabel: string
   /** draw the line on which both axes have the same value */
@@ -203,7 +206,7 @@ function CastChart({
     <figure className="not-prose m-0 min-w-0" data-testid="cast-chart">
       <figcaption className="mb-0.5 truncate text-xs font-medium">
         {title}{" "}
-        <span className="font-normal text-muted-foreground">{units}</span>
+        <span className="font-normal text-muted-foreground">{unit.name}</span>
       </figcaption>
       <div ref={ref} className="relative w-full" style={{ height }}>
         {width > 0 && (
@@ -211,7 +214,7 @@ function CastChart({
             width={width}
             height={height}
             role="img"
-            aria-label={`${title} (${units}) against ${yLabel}, ${count} casts`}
+            aria-label={`${title} (${unit.name}) against ${yLabel}, ${count} casts`}
             className="block cursor-crosshair touch-pan-y"
             onPointerMove={(e) => {
               const box = e.currentTarget.getBoundingClientRect()
@@ -237,38 +240,40 @@ function CastChart({
                 height={height - MARGIN.top - MARGIN.bottom + 6}
               />
             </clipPath>
-            {y.ticks(4).map((t) => (
-              <g key={t}>
+            {ticksIn(yUnit, bottom, top, 4).map(({ at, value }) => (
+              <g key={value}>
                 <line
                   x1={MARGIN.left}
                   x2={width - MARGIN.right}
-                  y1={y(t)}
-                  y2={y(t)}
+                  y1={y(at)}
+                  y2={y(at)}
                   className="stroke-foreground/10"
                 />
                 <text
                   x={MARGIN.left - 5}
-                  y={y(t)}
+                  y={y(at)}
                   dy="0.32em"
                   textAnchor="end"
                   className="fill-muted-foreground text-[10px] tabular-nums"
                 >
-                  {t}
-                  {t === 0 && yUnit}
+                  {value}
+                  {value === 0 && yUnit !== unit && ` ${yUnit.name}`}
                 </text>
               </g>
             ))}
-            {x.ticks(Math.max(2, Math.floor(width / 55))).map((t) => (
-              <text
-                key={t}
-                x={x(t)}
-                y={height - 5}
-                textAnchor="middle"
-                className="fill-muted-foreground text-[10px] tabular-nums"
-              >
-                {t}
-              </text>
-            ))}
+            {ticksIn(unit, lo, hi, Math.max(2, Math.floor(width / 55))).map(
+              ({ at, value }) => (
+                <text
+                  key={value}
+                  x={x(at)}
+                  y={height - 5}
+                  textAnchor="middle"
+                  className="fill-muted-foreground text-[10px] tabular-nums"
+                >
+                  {value}
+                </text>
+              )
+            )}
             <g clipPath={`url(#${clipId})`}>
               {equalLine && (
                 <line
