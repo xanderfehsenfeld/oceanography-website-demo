@@ -34,6 +34,7 @@ const reply = (
   written = 5
 ): Reply => ({
   id: `${branch}${at}`,
+  session: "s",
   branch,
   at,
   tokens: { written, read: 0, cached: 0 },
@@ -64,6 +65,44 @@ describe("AI tokens", () => {
     expect(pullOf(reply("worktree-tides"), pulls)?.number).toBe(6)
     expect(pullOf(reply("main"), pulls)).toBeUndefined()
     expect(pullOf(reply("feat/y"), pulls)).toBeUndefined()
+  })
+
+  it("counts work before a branch was made for the session's next one", () => {
+    const pulls = [
+      { number: 3, branch: "feat/old", closedAt: "2026-12-20T09:00:00Z" },
+      { number: 4, branch: "feat/x", closedAt: null },
+    ]
+    const at = (hour: string) => `2026-12-20T${hour}:00:00Z`
+    const replies = [
+      reply("feat/old", at("08"), 1),
+      reply("feat/old", at("10"), 10),
+      reply("main", at("11"), 100),
+      reply("feat/x", at("12"), 1000),
+      // Nothing comes after these
+      reply("main", at("13"), 5),
+      { ...reply("feat/old", at("11"), 7), session: "other" },
+      // It may still get a pull request of its own
+      reply("feat/y", at("11"), 9),
+    ]
+    const written = Object.entries(count(replies, pulls).pulls).map(
+      ([number, days]) => [number, days["2026-12-20"].written]
+    )
+    expect(written).toEqual([
+      ["3", 8],
+      ["4", 1110],
+    ])
+  })
+
+  it("moves what was counted for another pull request", () => {
+    const day = (written: number) => ({
+      "2026-12-20": { written, read: 0, cached: 0 },
+    })
+    const kept = { all: day(10), pulls: { 3: day(8), 4: day(2) } }
+    const now = { all: day(11), pulls: { 3: day(1), 4: day(10) } }
+    expect(merge(kept, now)).toEqual(now)
+    // Not when some of that day's logs are gone
+    const less = { all: day(9), pulls: { 3: day(1), 4: day(8) } }
+    expect(merge(kept, less).pulls).toEqual({ 3: day(8), 4: day(8) })
   })
 
   it("keeps the days whose logs are gone", () => {
