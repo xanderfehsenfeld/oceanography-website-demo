@@ -19,6 +19,8 @@ import {
   type ModelCheck,
   type Verdict,
 } from "@/lib/ocean/model-check"
+import { wordedMeasure } from "@/lib/units"
+import { useUnitSystem } from "@/components/settings/unit-system"
 
 /** What a map's field is checked as; no question where nothing measured it */
 export interface CheckSpec {
@@ -79,6 +81,7 @@ export function ModelCheckNote({
   /** Left out where there is no map to put the dots on */
   onShow?: (shown: boolean) => void
 }) {
+  const system = useUnitSystem()
   const { question, note, olderModel } = spec
   const frame = (children: ReactNode) => (
     <div
@@ -96,6 +99,7 @@ export function ModelCheckNote({
 
   const result = checkCells(check, cells, question)
   const { name, limits, units } = CHECK_WORDS[question.field]
+  const limit = (value: number) => wordedMeasure(value, units, system, true)
   const worst = result && worstArea(check, cells, question, result)
 
   return frame(
@@ -108,9 +112,9 @@ export function ModelCheckNote({
         </strong>
         {result &&
           result.verdict !== "few" &&
-          `${name} ${errorPhrase(question.field, result)}${
+          `${name} ${errorPhrase(question.field, result, system)}${
             worst
-              ? `. Worst in ${worst.area}: ${errorPhrase(question.field, worst.result)}`
+              ? `. Worst in ${worst.area}: ${errorPhrase(question.field, worst.result, system)}`
               : ""
           }.`}
       </p>
@@ -133,9 +137,9 @@ export function ModelCheckNote({
       </p>
       {shown && (
         <p>
-          Typical error: <Dot verdict="good" /> to {limits[0]}{" "}
-          <Dot verdict="fair" /> to {limits[1]} <Dot verdict="poor" /> over{" "}
-          {limits[1]} {units}. + too high, − too low.
+          Typical error: <Dot verdict="good" /> to {limit(limits[0])}{" "}
+          <Dot verdict="fair" /> to {limit(limits[1])} <Dot verdict="poor" />{" "}
+          over {limit(limits[1])}. + too high, − too low.
         </p>
       )}
       {/* The small print, where there is room or it was asked for */}
@@ -211,12 +215,13 @@ export function CheckDotText({
   dot: CheckDot
   question: CheckQuestion
 }) {
+  const system = useUnitSystem()
   const { name } = CHECK_WORDS[question.field]
   return (
     <div className="space-y-0.5">
       <strong className="first-letter:uppercase">{cell.area}</strong>
       <p>
-        Model {name} {errorPhrase(question.field, result)}
+        Model {name} {errorPhrase(question.field, result, system)}
       </p>
       <p className="opacity-75">{evidence(check, result)}</p>
     </div>

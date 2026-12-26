@@ -7,6 +7,8 @@
  * of the year. Sums can be added up, so the check can be made for any water:
  * whatever is on the reader's screen.
  */
+import { shownUnit, type UnitSystem } from "@/lib/units"
+
 import type { Box } from "./types"
 
 export const MODEL_CHECK_URL = "/data/model-check.json"
@@ -239,17 +241,22 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
 
 const HALF_LABEL = ["Apr–Sep", "Oct–Mar"]
 
-const amount = (field: CheckField, value: number) => {
+/** Errors: differences, which a temperature is converted as */
+const amount = (field: CheckField, value: number, system: UnitSystem) => {
   const { digits, units } = CHECK_WORDS[field]
-  return `${Math.abs(value).toFixed(digits)} ${units}`
+  return shownUnit(units, system, true).text(Math.abs(value), digits)
 }
 
 /** "1.2 mg/L too low on average", or "off by 1.2 mg/L either way" */
-export function errorPhrase(field: CheckField, r: CheckResult): string {
+export function errorPhrase(
+  field: CheckField,
+  r: CheckResult,
+  system: UnitSystem
+): string {
   const words = CHECK_WORDS[field]
   return r.leans
-    ? `${amount(field, r.bias)} ${words[r.leans]} on average`
-    : `typically off by ${amount(field, r.error)}, either way`
+    ? `${amount(field, r.bias, system)} ${words[r.leans]} on average`
+    : `typically off by ${amount(field, r.error, system)}, either way`
 }
 
 /** What the check rests on: "212 casts, Apr–Sep 2013–2023 (WA Ecology and others)" */

@@ -35,6 +35,7 @@ import {
   useSeaFloorChoice,
   useSeaFloorShown,
 } from "@/components/map/deck/use-terrain-mode"
+import { useUnitSystem } from "@/components/settings/unit-system"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
 import { plainName, type Place } from "./places"
@@ -178,6 +179,7 @@ export default function WaterMap({
   } | null>(null)
   // The map is only ever made in a browser, so there is an address to read
   const [startsFullscreen] = useState(isLinkToFullscreen)
+  const system = useUnitSystem()
   const theme = useTheme().resolvedTheme === "dark" ? "dark" : "light"
 
   // The water picked fades in
@@ -541,7 +543,7 @@ export default function WaterMap({
               <Tag x={named[0]} y={named[1]}>
                 {scene.water}
                 <span className="block font-normal tabular-nums">
-                  {levelNow(scene, stage)}
+                  {levelNow(scene, stage, system)}
                 </span>
                 <span
                   aria-hidden
@@ -561,7 +563,7 @@ export default function WaterMap({
                 {hover.water.name}
                 {hover.depth !== null && (
                   <span className="block font-normal tabular-nums">
-                    {roughDepth(hover.depth)} deep
+                    {roughDepth(hover.depth, system)} deep
                   </span>
                 )}
                 {hover.plume && (
@@ -607,7 +609,7 @@ function Deepest({
       <Tag x={Math.max(TAG_HALF, Math.min(viewport.width - TAG_HALF, x))} y={y}>
         Deepest
         <span className="block font-normal tabular-nums">
-          {roughDepth(metres)}
+          {roughDepth(metres, useUnitSystem())}
         </span>
       </Tag>
     </>

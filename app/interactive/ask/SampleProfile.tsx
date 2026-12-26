@@ -1,3 +1,6 @@
+import { shownUnit } from "@/lib/units"
+import { useUnitSystem } from "@/components/settings/unit-system"
+
 import { SAMPLED, type Sample } from "./scenes"
 
 const WIDTH = 240
@@ -13,6 +16,9 @@ const dayFormat = new Intl.DateTimeFormat("en-US", {
 export default function SampleProfile({ sample }: { sample: Sample }) {
   const { depths, measured, model, was, station, by } = sample
   const { label, units, digits } = SAMPLED[sample.variable]
+  const system = useUnitSystem()
+  const unit = shownUnit(units, system)
+  const depthUnit = shownUnit("m", system)
   const values = [...measured, ...model.filter((value) => value !== null)]
   const low = Math.min(...values)
   const high = Math.max(...values)
@@ -30,7 +36,7 @@ export default function SampleProfile({ sample }: { sample: Sample }) {
     const value = model[i]
     return value === null ? [] : [`${x(value)},${y(depth)}`]
   })
-  const format = (value: number) => value.toFixed(digits)
+  const format = (value: number) => unit.number(value, digits)
 
   return (
     <div className="space-y-1">
@@ -46,7 +52,7 @@ export default function SampleProfile({ sample }: { sample: Sample }) {
         aria-label={`${label} by depth. ${depths
           .map(
             (depth, i) =>
-              `${Math.round(depth)} m: measured ${format(measured[i])}` +
+              `${depthUnit.text(depth, 0)}: measured ${format(measured[i])}` +
               (model[i] === null ? "" : `, model ${format(model[i])}`)
           )
           .join("; ")}`}
@@ -57,16 +63,16 @@ export default function SampleProfile({ sample }: { sample: Sample }) {
         />
         <g className="fill-current text-[10px]">
           <text x={MARGIN.left - 4} y={MARGIN.top + 6} textAnchor="end">
-            0 m
+            {depthUnit.text(0, 0)}
           </text>
           <text x={MARGIN.left - 4} y={bottom} textAnchor="end">
-            {Math.round(deepest)} m
+            {depthUnit.text(deepest, 0)}
           </text>
           <text x={x(low)} y={HEIGHT - 5}>
             {format(low)}
           </text>
           <text x={x(high)} y={HEIGHT - 5} textAnchor="end">
-            {format(high)} {units}
+            {format(high)} {unit.name}
           </text>
         </g>
         <polyline

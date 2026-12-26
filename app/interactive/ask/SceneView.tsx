@@ -6,7 +6,8 @@ import { ScatterplotLayer, TextLayer } from "@deck.gl/layers"
 import { LuPause, LuPlay } from "react-icons/lu"
 import { RxCross2 } from "react-icons/rx"
 
-import { FEET, signedFeet, tideAt, tideTrend } from "@/lib/ocean/tide"
+import { tideAt, tideTrend } from "@/lib/ocean/tide"
+import { shownUnit, signedLevel, type UnitSystem } from "@/lib/units"
 import ColorLegend from "@/components/charts/color-legend"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import {
@@ -26,6 +27,7 @@ import {
 import { fieldLayer } from "@/components/map/deck/field-layer"
 import { heightLayer } from "@/components/map/deck/height-layer"
 import { MapPanel } from "@/components/map/map-panel"
+import { useUnitSystem } from "@/components/settings/unit-system"
 import PanelButton from "@/app/interactive/ocean/_shared/PanelButton"
 import TimeDock from "@/app/interactive/ocean/_shared/TimeDock"
 import {
@@ -59,7 +61,7 @@ export const LIT: [number, number, number] = [245, 158, 11]
 const SAMPLE: [number, number, number] = [245, 158, 11]
 
 /** What a scene shows, for its legend: "Salinity, river plume" */
-export function titleOf(scene: Scene): string {
+export function titleOf(scene: Scene, system: UnitSystem): string {
   if (scene.layer === "tide") return "Water height"
   if (scene.layer === "depth") return "Depth of the sea floor"
   if (scene.layer === "plumes") return "River plume: surface salinity"
@@ -75,7 +77,7 @@ export function titleOf(scene: Scene): string {
   return `${variableById(scene.layer).label}, ${
     level === "surface" || level === "bottom"
       ? `at the ${level}`
-      : `${levelLabel(level)} deep`
+      : `${levelLabel(level, system)} deep`
   }`
 }
 
@@ -221,22 +223,26 @@ export function sampleLayers(
   ]
 }
 
-/** The sea level at a scene's water now, "+6.3 ft, rising", if it is known */
-export function levelNow({ tide }: Scene, { time }: Stage): string | null {
+/** The sea level at a scene's water now, "+1.92 m, rising", if it is known */
+export function levelNow(
+  { tide }: Scene,
+  { time }: Stage,
+  system: UnitSystem
+): string | null {
   if (!tide || time === null) return null
   const metres = tide.metres.map((level) => level ?? NaN)
   const hour = (time - Date.parse(tide.start)) / HOUR_MS
   const level = tideAt(metres, hour)
   return Number.isNaN(level)
     ? null
-    : signedFeet(level * FEET) + tideTrend(metres, hour)
+    : signedLevel(level, system) + tideTrend(metres, hour)
 }
 
-/** "about 270 m (870 ft)", as the assistant is told it: no more is known */
-export const roughDepth = (metres: number) => {
-  const rough = (value: number) =>
-    Number(value.toPrecision(2)).toLocaleString("en-US")
-  return `about ${rough(metres)} m (${rough(metres * FEET)} ft)`
+/** "about 270 m" or "about 870 ft", as the assistant is told it: no more is known */
+export const roughDepth = (metres: number, system: UnitSystem) => {
+  const { name, toShown } = shownUnit("m", system)
+  const rough = Number(toShown(metres).toPrecision(2)).toLocaleString("en-US")
+  return `about ${rough} ${name}`
 }
 
 /** Rivers' mouths, named: over the land, where they come from */
@@ -312,12 +318,16 @@ export function SceneLegend({
   isSmall?: boolean
 }) {
   const field = fieldOf(scene)
+  const system = useUnitSystem()
+  // Told in whole or half km: as they are, or to a tenth of a mile
+  const kmText = (km: number) =>
+    system === "metric" ? `${km} km` : shownUnit("km", system).text(km, 1)
   return (
     <div data-testid="scene-legend" className="space-y-1">
       <p
         className={`${isSmall ? "pr-5 text-xs" : "text-sm"} leading-tight font-semibold`}
       >
-        {titleOf(scene)}
+        {titleOf(scene, system)}
       </p>
       {scene.layer !== "place" && scene.layer !== "tide" && !isSmall && (
         <p className="opacity-80">{scene.water}</p>
@@ -325,15 +335,17 @@ export function SceneLegend({
       {field && stage.colours && !stage.heights && (
         <ColorLegend
           scale={stage.colours}
-          units={variableById(field.variable).units}
-          format={(value) => value.toFixed(variableById(field.variable).digits)}
+          unit={shownUnit(variableById(field.variable).units, system)}
+          format={(value, digits = variableById(field.variable).digits) =>
+            value.toFixed(digits)
+          }
           marks={scene.edge === undefined ? undefined : [scene.edge]}
         />
       )}
       {scene.layer === "depth" && stage.colours && (
         <ColorLegend
           scale={stage.colours}
-          units="m"
+          unit={shownUnit("m", system)}
           format={(value) => Math.round(value).toLocaleString("en-US")}
         />
       )}
@@ -344,7 +356,7 @@ export function SceneLegend({
                 <>
                   {scene.water}
                   <span className="block tabular-nums">
-                    {levelNow(scene, stage)}
+                    {levelNow(scene, stage, system)}
                   </span>
                 </>
               )
@@ -354,7 +366,7 @@ export function SceneLegend({
       {scene.edge !== undefined && (
         <p>
           {hasEdge(scene, stage) ? "Inside the line: fresher" : "Fresher"} than{" "}
-          {formatValue(variableById("salt"), scene.edge)}
+          {formatValue(variableById("salt"), scene.edge, system)}
           {!isSmall && `, probably from the ${scene.river}`}
         </p>
       )}
@@ -374,7 +386,8 @@ export function SceneLegend({
             {scene.km ? (
               scene.km.map(([path, straight], i) => (
                 <p key={i}>
-                  {path} km along its path, {straight} km as the crow flies
+                  {kmText(path)} along its path, {kmText(straight)} as the crow
+                  flies
                 </p>
               ))
             ) : isSmall ? null : (
@@ -485,6 +498,7 @@ export function SceneDock({
 }) {
   const { from, span } = stage
   const { tide } = scene
+  const system = useUnitSystem()
   const isPart = isPartOfForecast(scene)
   const strip = useMemo(() => {
     if (from === null || !tide) return null
@@ -502,9 +516,8 @@ export function SceneDock({
         { length: count },
         (_, i) => first + (i / PER_HOUR) * HOUR_MS
       ),
-      feet: Array.from(
-        { length: count },
-        (_, i) => tideAt(metres, offset + i / PER_HOUR) * FEET
+      levels: Array.from({ length: count }, (_, i) =>
+        tideAt(metres, offset + i / PER_HOUR)
       ),
     }
   }, [from, span, tide, isPart])
@@ -544,7 +557,7 @@ export function SceneDock({
         <TimelineStrip
           label={`Time, on the tide at ${tide!.where}`}
           times={strip.times}
-          values={strip.feet}
+          values={strip.levels}
           selectedIndex={skipped + Math.round(stage.hour * PER_HOUR)}
           onSelectIndex={(i) => stage.setHour((i - skipped) / PER_HOUR)}
           clip={
@@ -559,7 +572,7 @@ export function SceneDock({
                 }
               : undefined
           }
-          formatValue={(feet) => `sea level ${signedFeet(feet)}`}
+          formatValue={(level) => `sea level ${signedLevel(level, system)}`}
           formatTime={(time) => clock.format(time)}
           ticks={ticksOf(strip.times[0], strip.times.at(-1)!)}
         />

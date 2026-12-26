@@ -43,14 +43,16 @@ import {
 import { hold } from "@/lib/ocean/held"
 import { cellsIn } from "@/lib/ocean/model-check"
 import { nights } from "@/lib/ocean/sun"
-import { FEET, signedFeet, tideTrend } from "@/lib/ocean/tide"
+import { tideTrend } from "@/lib/ocean/tide"
 import { KNOTS, windAt, windText } from "@/lib/ocean/wind"
+import { shownUnit, signedLevel, wordedMeasure } from "@/lib/units"
 import ColorLegend from "@/components/charts/color-legend"
 import HoverStrip from "@/components/charts/hover-strip"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import type { MapPosition } from "@/components/map/deck/field-map"
 import { MapPanel } from "@/components/map/map-panel"
 import { ModelCheckNote, useModelCheck } from "@/components/map/model-check"
+import { useUnitSystem } from "@/components/settings/unit-system"
 import {
   checkSpec,
   DRIFT_CHECK,
@@ -195,6 +197,8 @@ function useFrames(
  * mooring underneath as the time slider, as in the movies.
  */
 export default function MovieView({ spec }: { spec: MovieSpec }) {
+  const system = useUnitSystem()
+  const speedUnit = shownUnit("m/s", system)
   const reducedMotion = useReducedMotion()
   const figureRef = useRef<HTMLElement>(null)
   const [figureWidth, setFigureWidth] = useState(0)
@@ -515,9 +519,9 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
       if (v === null) return null
       return (
         <>
-          <strong>{formatValue(variable, v)}</strong>
+          <strong>{formatValue(variable, v, system)}</strong>
           <span className="block opacity-75">
-            {levelLabel(spec.level)} {variable.label.toLowerCase()},{" "}
+            {levelLabel(spec.level, system)} {variable.label.toLowerCase()},{" "}
             {formatLatLng(at.lat, at.lng)}
           </span>
         </>
@@ -530,12 +534,13 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
     return (
       <>
         <strong>
-          {best.speed.toFixed(2)} m/s ({(best.speed * KNOTS).toFixed(1)} knots)
+          {speedUnit.text(best.speed, 2)} ({(best.speed * KNOTS).toFixed(1)}{" "}
+          knots)
         </strong>
         <span className="block opacity-75">
           Drifter heading {headingOf(best.u, best.v)}
           {travelled
-            ? `, ${(travelled / 1000).toFixed(1)} km since release`
+            ? `, ${shownUnit("km", system).text(travelled / 1000, 1)} since release`
             : ""}
         </span>
       </>
@@ -570,28 +575,29 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [times, sun[0], sun[1]]
   )
-  const feet = useMemo(() => series?.zeta.map((z) => z * FEET), [series])
 
   // ------------------------------------------------------------- display
 
   const scale = isField ? fieldScale : speedScale
   const legendTitle = variable
-    ? `${levelLabel(spec.level)} ${variable.label.toLowerCase()}`
+    ? `${levelLabel(spec.level, system)} ${variable.label.toLowerCase()}`
     : "Surface current speed"
-  const units = variable ? variable.units : "m/s"
+  const unit = shownUnit(variable ? variable.units : "m/s", system)
   const pointedValue = pointed
   const legend = scale && (
     <>
       <p className="mb-1 leading-tight font-semibold">{legendTitle}</p>
       <ColorLegend
         scale={scale}
-        units={units}
-        format={(v) =>
-          variable
-            ? v.toFixed(
-                Math.max(0, variable.digits - (Math.abs(v) >= 100 ? 1 : 0))
-              )
-            : v.toFixed(2)
+        unit={unit}
+        format={(v, digits) =>
+          digits !== undefined
+            ? v.toFixed(digits)
+            : variable
+              ? v.toFixed(
+                  Math.max(0, variable.digits - (Math.abs(v) >= 100 ? 1 : 0))
+                )
+              : v.toFixed(2)
         }
         marker={pointedValue}
         marks={variable?.threshold ? [variable.threshold.value] : undefined}
@@ -725,7 +731,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
 
   // Only rendered in the browser (ForecastMovie), so there is a window
   const [more] = useState(() =>
-    explorerLink(spec, { width: innerWidth, height: innerHeight })
+    explorerLink(spec, { width: innerWidth, height: innerHeight }, system)
   )
 
   const main = (
@@ -823,7 +829,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
             className="flex flex-1 flex-col"
             range={[first, final]}
             describe={(i) => {
-              const z = feet?.[i]
+              const z = series?.zeta[i]
               const w = series ? windAt(series.wind, i) : null
               return (
                 <>
@@ -831,7 +837,9 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
                     {longFormat.format(times[i])}
                   </strong>
                   {z !== undefined && z === z && (
-                    <span className="block">Sea level {signedFeet(z)}</span>
+                    <span className="block">
+                      Sea level {signedLevel(z, system)}
+                    </span>
                   )}
                   {w && <span className="block">Wind {windText(w)}</span>}
                 </>
@@ -841,7 +849,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
             <TimelineStrip
               fill
               times={times.length > 1 ? times : [0, 1]}
-              values={feet}
+              values={series?.zeta}
               range={[first, final]}
               selectedIndex={Math.round(hour)}
               onSelectIndex={goTo}
@@ -853,7 +861,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
               bands={bands}
               ticks={ticks}
               label="Hour of the forecast"
-              formatValue={(v) => `${v.toFixed(1)} ft`}
+              formatValue={(v) => signedLevel(v, system)}
               formatTime={(t) => longFormat.format(t)}
             />
           </HoverStrip>
@@ -866,7 +874,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
         <dt className="text-muted-foreground">Sea level</dt>
         <dd className="tabular-nums">
           {seaLevel !== undefined && seaLevel === seaLevel
-            ? `${signedFeet(seaLevel * FEET)}${tideTrend(series?.zeta, Math.round(hour))}`
+            ? `${signedLevel(seaLevel, system)}${tideTrend(series?.zeta, Math.round(hour))}`
             : "–"}
         </dd>
         <dt className="text-muted-foreground">Wind</dt>
@@ -874,10 +882,10 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
         {variable && (
           <>
             <dt className="text-muted-foreground">
-              {levelLabel(spec.level)} {variable.label.toLowerCase()}
+              {levelLabel(spec.level, system)} {variable.label.toLowerCase()}
             </dt>
             <dd className="tabular-nums">
-              {here !== null ? formatValue(variable, here) : "–"}
+              {here !== null ? formatValue(variable, here, system) : "–"}
             </dd>
           </>
         )}
@@ -895,7 +903,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
   )
 
   const pointTitle = variable
-    ? `${levelLabel(spec.level)} ${variable.label.toLowerCase()} ${
+    ? `${levelLabel(spec.level, system)} ${variable.label.toLowerCase()} ${
         picked
           ? `at ${formatLatLng(picked.lat, picked.lng)}`
           : mooring
@@ -922,7 +930,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
             variable ? (variable.range[1] - variable.range[0]) / 10 : 0.2
           }
           formatValue={(v) =>
-            variable ? formatValue(variable, v) : `${v.toFixed(2)} m/s`
+            variable ? formatValue(variable, v, system) : speedUnit.text(v, 2)
           }
           formatTime={(t) => longFormat.format(t)}
         />
@@ -987,7 +995,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
         : " (National Weather Service forecast)"}
       .
       {spec.isobaths?.length
-        ? ` The black line${spec.isobaths.length > 1 ? "s are" : " is"} the ${spec.isobaths.join(" and ")} m depth contour${spec.isobaths.length > 1 ? "s" : ""}.`
+        ? ` The black line${spec.isobaths.length > 1 ? "s are" : " is"} the ${wordedMeasure(spec.isobaths, "m", system, false, "and")} depth contour${spec.isobaths.length > 1 ? "s" : ""}.`
         : ""}
       {contour ? " Hypoxic water (under 2 mg/L) is outlined." : ""}
       {spec.note ? ` ${spec.note}` : ""}

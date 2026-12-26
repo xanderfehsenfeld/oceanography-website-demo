@@ -1,6 +1,7 @@
 import type { Viewport } from "next"
 
 import { toMetadata } from "@/lib/search/metadata"
+import { Measure } from "@/components/settings/measure"
 import ExplorerPage from "@/app/interactive/ocean/_shared/ExplorerPage"
 
 import AskExplorer from "./AskExplorer"
@@ -42,7 +43,8 @@ export default function Ask() {
           river&apos;s mouth. Each is put down to the nearest river by water.
           That is an estimate, as the model does not mark each river&apos;s
           water. The bays and straits are OpenStreetMap&apos;s. The divisions of
-          the open sea are ours, at 200 m deep and by coast.
+          the open sea are ours, at <Measure of={200} unit="m" /> deep and by
+          coast.
         </p>
         <p>
           Google&apos;s Gemini chooses what to look up and words the answer;

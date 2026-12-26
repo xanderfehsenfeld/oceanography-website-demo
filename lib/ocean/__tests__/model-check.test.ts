@@ -54,7 +54,9 @@ describe("checkCells", () => {
       half: 0,
     })
     expect(r.bias).toBeCloseTo(-2)
-    expect(errorPhrase("oxygen", r)).toBe("2.0 mg/L too low on average")
+    expect(errorPhrase("oxygen", r, "metric")).toBe(
+      "2.0 mg/L too low on average"
+    )
     expect(evidence(check, r)).toBe("30 casts, Apr–Sep 2013–2023 (WA Ecology)")
   })
 
@@ -83,7 +85,7 @@ describe("checkCells", () => {
       field: "oxygen",
       band: "bottom",
     })!
-    expect(errorPhrase("oxygen", r)).toBe(
+    expect(errorPhrase("oxygen", r, "metric")).toBe(
       "typically off by 2.0 mg/L, either way"
     )
   })
