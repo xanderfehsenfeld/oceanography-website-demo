@@ -9,6 +9,8 @@ const PLOT_TOP = 4
 const LABELS = 18
 /** Width of the handles of a clip */
 const HANDLE = 12
+/** About half the width of a label along the bottom (10 px type) */
+const halfOf = (label: string) => label.length * 3.1
 const SEASONS = ["Winter", "Spring", "Summer", "Fall"]
 
 /**
@@ -366,16 +368,13 @@ export default function TimelineStrip({
             : ticks.map((t) => (
                 <text
                   key={t.time}
-                  x={x(t.time)}
-                  y={height - 4}
                   // A label at either end is kept inside the strip
-                  textAnchor={
-                    x(t.time) < 14
-                      ? "start"
-                      : x(t.time) > width - 14
-                        ? "end"
-                        : "middle"
-                  }
+                  x={Math.min(
+                    width - halfOf(t.label),
+                    Math.max(halfOf(t.label), x(t.time))
+                  )}
+                  y={height - 4}
+                  textAnchor="middle"
                   className="fill-map-panel-foreground/65 text-[10px] tabular-nums"
                 >
                   {t.label}
@@ -385,23 +384,30 @@ export default function TimelineStrip({
       )}
     </div>
   )
-  if (!clip) return strip
-
   /** Where a handle may go to, the other staying where it is */
   const movedTo = (isEnd: boolean, i: number): [number, number] => {
+    if (!clip) return [c0, c1]
     const at = i0 + Math.round((i - i0) / clip.step) * clip.step
     return isEnd
       ? [c0, Math.min(i1, Math.max(c0 + clip.least, at))]
       : [Math.max(i0, Math.min(c1 - clip.least, at)), c1]
   }
   return (
-    // Room at the ends for the handles, which are outside of what they hold
+    // Room at the ends for the handles, which are outside of what they hold.
+    // Without a clip it is there too, but takes no part in the layout: the
+    // strip must stay the same element, as its width is watched
     <div
-      className="relative"
-      style={{ paddingInline: HANDLE, height: fillParent ? "100%" : undefined }}
+      className={clip ? "relative" : "contents"}
+      style={
+        clip && {
+          paddingInline: HANDLE,
+          height: fillParent ? "100%" : undefined,
+        }
+      }
     >
       {strip}
-      {width > 0 &&
+      {clip &&
+        width > 0 &&
         [false, true].map((isEnd) => {
           const at = isEnd ? c1 : c0
           return (

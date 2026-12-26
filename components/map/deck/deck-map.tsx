@@ -193,7 +193,9 @@ const LIGHTING = {
 const TERRAIN_MATERIAL = {
   ambient: 1,
   diffuse: 1,
-  shininess: 0,
+  // Not 0, though there is no gloss: the shader takes pow(x, shininess), and
+  // pow(0, 0) is NaN on some GPUs, which drew steep slopes in black
+  shininess: 1,
   specularColor: [0, 0, 0] as [number, number, number],
 }
 

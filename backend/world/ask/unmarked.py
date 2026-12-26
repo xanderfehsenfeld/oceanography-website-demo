@@ -1,6 +1,6 @@
 """Marks for the sentences that the model forgot to mark: one that gives a
 value of the forecast, or speaks of the model's grid, can always be shown on
-the map."""
+the map. A mark that it wrote after its words is put round them here."""
 
 import re
 from collections.abc import Iterator
@@ -8,7 +8,8 @@ from collections.abc import Iterator
 from django.utils import timezone
 
 from .cited import DECIMAL, Cited
-from .scenes import FIELDS, at_level, at_time, level_said, scene_of
+from .scenes import (FIELDS, WORD, at_level, at_time, last_words, level_said, scene_of,
+                     tells_of_past)
 from .waters import named_in, namesakes
 from .when import time_told
 
@@ -37,8 +38,10 @@ NOT_FORECAST = re.compile(
 LINK = r"\[[^\[\]\n]*\]\(#\d+\)"
 SENTENCE = re.compile(rf"(?:{LINK}|(?!{LINK}).)*?(?:[.!?](?=\s)|\n)", re.DOTALL)
 BOLD = re.compile(r"\*\*.*?\*\*")
-# Up to so many words, without the punctuation or signs between them
-WORD = r"(?:[^\s,.;:!?()\[\]*—]|[.,](?=\d))+"
+# An id is for a mark only, with the brackets that were round one
+ID_SAID = re.compile(r" ?\((?:v\d+(?:,? (?:and )?v\d+)*)?\)|"
+                     r" ?(?<![\w/.])v\d+\b(?:,? (?:and )?v\d+\b)*")
+WITHOUT_WORDS = re.compile(r"\[\](\(#\d+\))")
 WORDS = re.compile(rf"{WORD}(?:[ ]{WORD}){{0,8}}")
 # A phrase does not end with these
 LOOSE_END = re.compile(r"(?: (?:is|are|was|the|a|an|in|at|of|to|and|by|from|with|on|currently|now))+$",
@@ -84,6 +87,12 @@ class Unmarked:
             yield from self._marked(rest)
 
     def _marked(self, sentence) -> Iterator[dict]:
+        sentence = ID_SAID.sub("", sentence)
+        while link := WITHOUT_WORDS.search(sentence):
+            before, start = sentence[:link.start()], last_words(sentence[:link.start()])
+            if start is not None:
+                before = f"{before[:start]}[{before[start:]}]{link[1]}"
+            sentence = before + sentence[link.end():]
         scene, where = self._scene(sentence)
         if scene:
             if scene not in self.scenes:
@@ -94,7 +103,7 @@ class Unmarked:
         yield {"text": sentence}
 
     def _scene(self, sentence):
-        if "](" in sentence or NOT_FORECAST.search(sentence):
+        if "](" in sentence or NOT_FORECAST.search(sentence) or tells_of_past(sentence):
             return None, None
         # Once is enough. Of the model in general it is all of the grid, whatever
         # water is named beside it: how uneven it is shows only there
@@ -139,6 +148,8 @@ class Unmarked:
         return None
 
     def _new(self, asked, where, sentence):
+        if self.cited.is_of_the_record and re.split("[@;]", asked)[0] in FIELDS:
+            return None, None
         when = time_told(sentence, "", self.when, timezone.now())
         scene = scene_of(at_time(asked, when))
         if not scene:

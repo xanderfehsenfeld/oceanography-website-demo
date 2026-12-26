@@ -31,6 +31,7 @@ import {
   type AskTool,
 } from "./askApi"
 import { feedbackUrl, type AnswerToReport } from "./feedback"
+import { inText } from "./places"
 import QuestionInput from "./QuestionInput"
 import { useShownScene } from "./SceneContext"
 import type { Scene } from "./scenes"
@@ -48,16 +49,17 @@ const EXAMPLES = [
   "What goes into the oxygen on the map?",
 ]
 /** Suggestions: first about the water picked, the rest general */
-const examplesFor = (water: string | null) =>
-  water
-    ? [
-        `What is ${water} like right now?`,
-        `Where does the water in ${water} go today?`,
-        `Is there a river plume in ${water}?`,
-        `How does the model handle ${water}?`,
-        ...EXAMPLES,
-      ]
-    : EXAMPLES
+const examplesFor = (water: string | null) => {
+  if (!water) return EXAMPLES
+  const name = inText(water)
+  return [
+    `What is ${name} like right now?`,
+    `Where does the water in ${name} go today?`,
+    `Is there a river plume in ${name}?`,
+    `How does the model handle ${name}?`,
+    ...EXAMPLES,
+  ]
+}
 
 /** Of the suggestions, the first ones that are about the water picked */
 const ABOUT_WATER = 3
@@ -269,7 +271,7 @@ export function AskDock({
             !isSmall
               ? "Ask anything about these waters"
               : water
-                ? `Ask about ${water}`
+                ? `Ask about ${inText(water)}`
                 : "Ask about these waters"
           }
         />
@@ -450,6 +452,14 @@ function FeedbackLink({
   )
 }
 
+const TryAgain = () => (
+  <ActionBarPrimitive.Reload asChild>
+    <Button variant="outline" size="sm">
+      Try again
+    </Button>
+  </ActionBarPrimitive.Reload>
+)
+
 function AssistantMessage() {
   const tools = useAuiState(
     ({ message }) => message.metadata.custom.tools as AskTool[] | undefined
@@ -467,6 +477,10 @@ function AssistantMessage() {
   )
   const isRunning = useAuiState(
     ({ message }) => message.status?.type === "running"
+  )
+  const isStopped = useAuiState(
+    ({ message: { status } }) =>
+      status?.type === "incomplete" && status.reason === "cancelled"
   )
   const isLast = useAuiState(({ message }) => message.isLast)
   const choices = useChoices()
@@ -506,13 +520,15 @@ function AssistantMessage() {
       <MessagePrimitive.Error>
         <ErrorPrimitive.Root className="mt-2 flex items-center gap-3 text-destructive">
           <ErrorPrimitive.Message />
-          <ActionBarPrimitive.Reload asChild>
-            <Button variant="outline" size="sm">
-              Try again
-            </Button>
-          </ActionBarPrimitive.Reload>
+          <TryAgain />
         </ErrorPrimitive.Root>
       </MessagePrimitive.Error>
+      {isStopped && !text && (
+        <div className="mt-2 flex items-center gap-3 text-muted-foreground">
+          Stopped.
+          <TryAgain />
+        </div>
+      )}
       {!isRunning && (
         <FeedbackLink tools={tools ?? []} scenes={scenes ?? NO_SCENES} />
       )}

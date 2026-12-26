@@ -196,13 +196,17 @@ test("the camera waits for the answer where only that says where to look", () =>
 test("it goes on to an answer that is out of view, and to a phrase clicked", () => {
   const wider = { ...BAY, km: 13 }
   const temp = { key: "1", layer: "temp" } as const
-  const [asked, arrived, clicked, away] = flights(
+  // It reaches into what is seen, but most of it is beside the map
+  const beside = { lat: 47.7, lng: -122.4, km: 50 }
+  const [asked, arrived, clicked, away, further] = flights(
     { scene: question, area: BAY },
     { scene: temp, area: wider, isArriving: true },
     { scene: temp, area: wider },
-    { scene: { key: "2", layer: "temp" }, area: SEA, isArriving: true }
+    { scene: { key: "2", layer: "temp" }, area: SEA, isArriving: true },
+    { scene: { key: "3", layer: "temp" }, area: beside, isArriving: true }
   )
   expect(arrived).toEqual(asked)
   expect(clicked?.key).not.toBe(asked?.key)
   expect(away?.key).not.toBe(clicked?.key)
+  expect(further?.key).not.toBe(away?.key)
 })

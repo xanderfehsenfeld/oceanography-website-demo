@@ -268,6 +268,9 @@ describe("drifters", () => {
   test("are those of the coast for Willapa Bay, else Puget Sound's", () => {
     expect(drifterSetAt({ lat: 46.6, lng: -124, km: 20 })).toBe("wgh0")
     expect(drifterSetAt({ lat: 47.6, lng: -122.4, km: 5 })).toBe("PS")
+    // The Washington shelf, and the Strait of Juan de Fuca
+    expect(drifterSetAt({ lat: 47.35, lng: -125, km: 130 })).toBe("wgh0")
+    expect(drifterSetAt({ lat: 48.35, lng: -123.7, km: 80 })).toBe("PS")
   })
 })
 
