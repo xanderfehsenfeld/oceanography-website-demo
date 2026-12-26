@@ -36,6 +36,7 @@ import { withGridIn } from "./gridCells"
 import { placeFinder, sceneOfPlace, type Place } from "./places"
 import { SceneContext } from "./SceneContext"
 import {
+  isAboutAnother,
   meansThePick,
   tideIn,
   wantsDrifters,
@@ -137,11 +138,22 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
   const namedIn = (question: string) =>
     waters.data ? watersNamedIn(question, waters.data, pickedId) : []
 
+  const letGo = () => {
+    setPick(null)
+    setGridIn(null)
+    // The grid is all there again: not a reason to go anywhere
+    if (scene?.layer === "grid") setIsHere(true)
+  }
+
+  const leavesThePick = (question: string) =>
+    !!pick &&
+    !!waters.data &&
+    isAboutAnother(question, waters.data, pick.water.id, rivers)
+
   // Not told when the question is about another water, or the answer may be
   // about the one picked
-  const contextFor = (question: string) => {
-    const named = namedIn(question)
-    return pick && (!named.length || named.includes(pick.water.id))
+  const contextFor = (question: string) =>
+    pick && !leavesThePick(question)
       ? `The reader picked ${pick.water.name} on the map${
           pick.at
             ? `, at latitude ${pick.at.lat.toFixed(3)}, longitude ${pick.at.lng.toFixed(3)}${
@@ -153,7 +165,6 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
             : ""
         }.`
       : ""
-  }
 
   // Off to the water a question names while the answer is being worked out.
   // To the one picked only when that is meant: the question may be about a
@@ -163,7 +174,8 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
     const ids =
       !named.length && pick && meansThePick(question) ? [pick.water.id] : named
     const water = waters.data?.byId.get(ids[0])
-    if (pick && named.length && !named.includes(pick.water.id)) setPick(null)
+    // Nor is it "here" for the questions after this one
+    if (leavesThePick(question)) letGo()
     if (!water) return
     // The answer to which one is meant: from now on it is that one
     if (question.trim() === water.name) setPick({ water })
@@ -242,12 +254,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
             setGridIn([...before.filter(({ id }) => id !== water.id), water])
             setIsHere(true)
           }}
-          onClear={() => {
-            setPick(null)
-            setGridIn(null)
-            // The grid is all there again: not a reason to go anywhere
-            if (scene?.layer === "grid") setIsHere(true)
-          }}
+          onClear={letGo}
         >
           {children}
         </AskMap>

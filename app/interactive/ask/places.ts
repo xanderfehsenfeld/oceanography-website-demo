@@ -1,6 +1,12 @@
-import { regionAt } from "@/lib/places/regions"
-
-import { meantBy, namesOf, type River, type Scene } from "./scenes"
+import {
+  meantBy,
+  namesOf,
+  namesOfRiver,
+  plainName,
+  waterAtMouth,
+  type River,
+  type Scene,
+} from "./scenes"
 import type { OceanWaters } from "./waters"
 
 /** A place that an answer names: waters, or a river by its mouth */
@@ -14,14 +20,7 @@ export interface Piece {
   place: Place | null
 }
 
-/** A mouth is put on the map by hand: the water it is in may be this far off,
- * in the region grid's cells of about 100 m */
-const MOUTH_CELLS = 30
-
 const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-
-/** "Skagit River (north fork)" is the Skagit River */
-export const plainName = (river: string) => river.replace(/ \(.*\)/, "")
 
 /** With "the" where a sentence needs it: "the Strait of Georgia", "the
  * Washington shelf", but "Hood Canal" and "North Bay near Washington shelf" */
@@ -43,11 +42,7 @@ export function placeFinder(
   for (const [name, ids] of namesOf(waters))
     places.set(name, { waters: meantBy(name, ids, waters, picked), rivers: [] })
   for (const river of rivers) {
-    const [name] = river
-    // "Duwamish River (Green River)": by either name
-    const other = /\(([^()]+ River)\)/.exec(name)?.[1]
-    for (const known of [plainName(name), other]) {
-      if (!known) continue
+    for (const known of namesOfRiver(river[0])) {
       const place = places.get(known.toLowerCase())
       places.set(known.toLowerCase(), {
         waters: place?.waters ?? [],
@@ -84,11 +79,9 @@ export function placeFinder(
 export function sceneOfPlace(
   name: string,
   { waters: ids, rivers }: Place,
-  { grid }: OceanWaters
+  all: OceanWaters
 ): Scene {
-  const mouths = rivers.flatMap(
-    ([, lat, lng]) => regionAt(grid, lng, lat, MOUTH_CELLS)?.id ?? []
-  )
+  const mouths = rivers.flatMap((river) => waterAtMouth(river, all)?.id ?? [])
   return {
     key: `place-${name}`,
     id: 0,
