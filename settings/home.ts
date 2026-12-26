@@ -18,6 +18,7 @@ import {
   LuMapPinned,
   LuMessageCircleQuestion,
   LuMoon,
+  LuMountain,
   LuRepeat2,
   LuRoute,
   LuShell,
@@ -274,6 +275,7 @@ export const READING = (
       links: [
         { href: "/docs/aboutthemodel/how_it_works", icon: LuWaves },
         { href: "/docs/aboutthemodel/how_we_test_it", icon: LuFlaskConical },
+        { href: "/docs/aboutthemodel/about_the_map", icon: LuMountain },
         { href: "/docs/aboutthemodel/data_access", icon: LuDatabase },
         { href: "/docs/aboutthemodel/references", icon: LuLibrary },
       ],

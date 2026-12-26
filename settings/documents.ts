@@ -189,6 +189,10 @@ export const Documents: Paths[] = [
         href: "/how_we_test_it",
       },
       {
+        title: "About the Map",
+        href: "/about_the_map",
+      },
+      {
         title: "References",
         href: "/references",
       },

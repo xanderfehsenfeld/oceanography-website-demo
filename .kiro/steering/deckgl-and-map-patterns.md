@@ -47,6 +47,7 @@ page.tsx (server)
 - Data that arrives, plays, or is cleared never moves the camera, and neither does a panel or card that opens or closes. Fit the view when the reader acts, not again when the data comes.
 - If where to look is only known with the data, wait and fly once then. Do not fly to a guess and correct it.
 - Tilting counts as a move. Tilt in the same flight.
+- The one exception is the figure in "About the Map" (`TerrainMap`), whose camera circles (`isOrbiting`, `use-orbit.ts`) until the reader takes hold of it. It has a button to stop it, stands still with reduced motion, and is not for maps with data.
 - Until the reader has moved a map, it may be fitted again without a transition when its size changes (`fillBounds`).
 
 In Ask the Data (`WaterMap.tsx`, `scenes.ts`) one question and its answer are one thing:
