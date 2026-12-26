@@ -35,9 +35,11 @@ export default function Ask() {
           The map follows the answer. Point at or click an underlined phrase to
           see what it says: a map of the forecast, a river plume, drifters on
           their way or where samples were taken. Asked how the model works, it
-          shows the lines of the model&rsquo;s own grid. The curve under the map
-          is the tide there, and dragging along it moves through time. River
-          mouths are placed by hand and named where fresh water is the subject.
+          shows the lines of the model&rsquo;s own grid, only in the waters you
+          have clicked if there are any, with its layers of depth where they are
+          cut from the rest of the sea. The curve under the map is the tide
+          there, and dragging along it moves through time. River mouths are
+          placed by hand and named where fresh water is the subject.
         </p>
         <p>
           The green patches are river plumes in the forecast now: surface water

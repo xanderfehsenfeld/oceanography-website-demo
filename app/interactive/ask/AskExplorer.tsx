@@ -31,6 +31,7 @@ import {
   useChoices,
   useHasConversation,
 } from "./AskChat"
+import { withGridIn } from "./gridCells"
 import { placeFinder, sceneOfPlace, type Place } from "./places"
 import { SceneContext } from "./SceneContext"
 import {
@@ -109,7 +110,10 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
   /** Come with an answer, not asked for by a click: the camera has gone to
    * the water of the question and moves again only if it must */
   const [isArriving, setIsArriving] = useState(false)
+  /** Clicked while the map shows the model's grid, which is then there too */
+  const [gridIn, setGridIn] = useState<Water[] | null>(null)
   const setScene = (scene: Scene | null) => {
+    setGridIn(null)
     setSceneShown(scene)
     setPeeked(null)
     setIsHere(false)
@@ -173,6 +177,18 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
     })
   }
 
+  // The whole model's grid is only shown where a water is picked, if one is
+  const pickedWater = pick?.water
+  const shown = useMemo(() => {
+    const asked = peeked ?? scene
+    if (asked?.layer !== "grid") return asked
+    const isWhole = !asked.waters.length
+    return withGridIn(
+      asked,
+      (!peeked && gridIn) || (isWhole && pickedWater ? [pickedWater] : [])
+    )
+  }, [peeked, scene, gridIn, pickedWater])
+
   return (
     <AskProvider
       water={pick?.water.name ?? null}
@@ -207,7 +223,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
           waters={waters}
           plumes={plumes.data?.plumes}
           pointed={pointed}
-          scene={peeked ?? scene}
+          scene={shown}
           isPointedAt={peeked !== null}
           isPeek={peeked !== null || isHere}
           isArriving={isArriving}
@@ -218,8 +234,18 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
             // The tide of one water gives way to that of the one picked
             const tide = scene && tideIn(scene, water)
             if (tide) setSceneHere(tide)
+            if (scene?.layer !== "grid") return
+            const before =
+              gridIn ?? (pick && !scene.waters.length ? [pick.water] : [])
+            setGridIn([...before.filter(({ id }) => id !== water.id), water])
+            setIsHere(true)
           }}
-          onClear={() => setPick(null)}
+          onClear={() => {
+            setPick(null)
+            setGridIn(null)
+            // The grid is all there again: not a reason to go anywhere
+            if (scene?.layer === "grid") setIsHere(true)
+          }}
         >
           {children}
         </AskMap>

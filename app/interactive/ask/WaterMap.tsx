@@ -235,18 +235,23 @@ export default function WaterMap({
   const { depth: level, seaFloor } = stage
   const hasFloor = useSeaFloorShown()
   const isBelow = level !== null && hasFloor
+  /** The grid is cut open along its edge, down to the floor */
+  const isCut = scene?.layer === "grid" && scene.waters.length > 0
+  const needsFloor = level !== null || isCut
 
   // An answer about what is below the surface switches the floor on: without
   // it that would lie on the surface. It can be switched off again, and is once
   // a phrase that was only pointed at is let go
   const [wantsFloor, toggleFloor] = useSeaFloorChoice()
-  const pickedScene = useRef<string | undefined>(undefined)
+  const pickedScene = useRef<string | null>(null)
   const isFloorLent = useRef(false)
+  // The grid can be cut open later, by a click
+  const floorKey = scene && `${scene.key} ${needsFloor}`
   const showFloor = useEffectEvent(() => {
     // Not again for the one that is gone back to
-    const isNew = isPointedAt || pickedScene.current !== scene?.key
-    if (!isPointedAt) pickedScene.current = scene?.key
-    if (level !== null && isNew) {
+    const isNew = isPointedAt || pickedScene.current !== floorKey
+    if (!isPointedAt) pickedScene.current = floorKey
+    if (needsFloor && isNew) {
       if (!wantsFloor) {
         toggleFloor()
         isFloorLent.current = isPointedAt
@@ -256,7 +261,7 @@ export default function WaterMap({
       if (wantsFloor) toggleFloor()
     }
   })
-  useEffect(() => showFloor(), [scene?.key, isPointedAt])
+  useEffect(() => showFloor(), [floorKey, isPointedAt])
 
   const under = ({ coordinate, viewport, x, y }: PickingInfo) => {
     if (!coordinate || !waters) return null
@@ -326,7 +331,7 @@ export default function WaterMap({
   // Samples hang below the surface: from above they are only dots
   const needsTilt = Boolean(
     scene &&
-    (scene.layer === "tide" || level !== null || scene.depths || scene.isTilted)
+    (scene.layer === "tide" || needsFloor || scene.depths || scene.isTilted)
   )
   const focus: MapFocus | null =
     scene && area
@@ -491,7 +496,9 @@ export default function WaterMap({
         isPlace ? { color: [...WATER[theme], 255], width: 1.5 } : undefined
       }
       overlayLayers={({ isDark, viewState }) => [
-        ...(scene ? modelGridLayers(scene, stage, isDark, viewState.zoom) : []),
+        ...(scene
+          ? modelGridLayers(scene, stage, isDark, viewState.zoom, hasFloor)
+          : []),
         ...(scene ? sampleLayers(scene, hasFloor, viewState.zoom) : []),
         ...riverLayers(
           rivers,

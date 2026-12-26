@@ -32,6 +32,7 @@ import {
   variableById,
 } from "@/app/interactive/ocean/forecast/variables"
 
+import { gridCellsIn } from "./gridCells"
 import { reachKm, weightsRound } from "./reach"
 import {
   boundsOf,
@@ -365,6 +366,13 @@ export function useScene(
     fetchSeaFloor,
     ONCE
   )
+  const gridCells = useMemo(
+    () =>
+      isGrid && scene && seaFloor.data && waters
+        ? gridCellsIn(seaFloor.data, waters, scene.waters)
+        : null,
+    [isGrid, scene, seaFloor.data, waters]
+  )
   // Fitted to the water shown, so that differences within it can be seen
   const encoded = field && manifest.data?.variables[field.variable].encoding
   const whole = useMemo(
@@ -616,7 +624,8 @@ export function useScene(
       scene &&
       !error &&
       ((field && !(pair && grid.data)) ||
-        ((isDepth || isGrid) && !seaFloor.data) ||
+        (isDepth && !seaFloor.data) ||
+        (isGrid && !gridCells) ||
         (isDrift && !drifts))
     ),
     error,
@@ -656,6 +665,7 @@ export function useScene(
     tide,
     depth,
     seaFloor: seaFloor.data ?? null,
+    gridCells,
     colours,
     drifts,
     driftHours,

@@ -6,7 +6,15 @@ import { LineLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers"
 import { LuPause, LuPlay } from "react-icons/lu"
 import { RxCross2 } from "react-icons/rx"
 
-import { everyNthLine, gridLines, type GridLine } from "@/lib/ocean/grid-lines"
+import {
+  everyNthLine,
+  gridLines,
+  gridWalls,
+  layerDepth,
+  LAYERS,
+  type GridLine,
+  type WallPost,
+} from "@/lib/ocean/grid-lines"
 import { tideAt, tideTrend } from "@/lib/ocean/tide"
 import {
   shownUnit,
@@ -32,6 +40,7 @@ import {
 } from "@/components/map/deck/drifter-style"
 import { fieldLayer } from "@/components/map/deck/field-layer"
 import { heightLayer } from "@/components/map/deck/height-layer"
+import { depthZ } from "@/components/map/deck/terrain"
 import { MapPanel } from "@/components/map/map-panel"
 import { useUnitSystem } from "@/components/settings/unit-system"
 import PanelButton from "@/app/interactive/ocean/_shared/PanelButton"
@@ -42,6 +51,7 @@ import {
   variableById,
 } from "@/app/interactive/ocean/forecast/variables"
 
+import type { GridCells } from "./gridCells"
 import SampleProfile from "./SampleProfile"
 import { SAMPLED, type River, type Scene } from "./scenes"
 import type { SeaFloor } from "./seaFloor"
@@ -233,49 +243,135 @@ export function sampleLayers(
 
 /** The lines are nowhere closer together than this */
 const LINE_GAP_PX = 7
-const linesOf = new WeakMap<SeaFloor, Map<number, GridLine[]>>()
-/** Every so many of the grid's lines: the same list each time */
-function linesOfGrid(seaFloor: SeaFloor, every: number) {
-  const found = linesOf.get(seaFloor) ?? new Map<number, GridLine[]>()
-  linesOf.set(seaFloor, found)
-  let lines = found.get(every)
+/** …nor, about, are those between the layers of depth */
+const LAYER_GAP_PX = 4
+const METRES_PER_PX = 78_271.5 * Math.cos((47.7 * Math.PI) / 180)
+/** Every so many of the layers: what goes into all of them */
+const LAYER_STEPS = [1, 2, 3, 5, 6, 10, 15, 30]
+
+interface GridDrawn {
+  lines: GridLine[]
+  walls: ReturnType<typeof gridWalls>
+  deepest: number
+  /** By every how many layers */
+  layers: Map<number, [WallPost, WallPost][]>
+}
+const drawnOf = new WeakMap<GridCells, Map<number, GridDrawn>>()
+/** Every so many of the grid's lines: the same lists each time */
+function gridDrawn(seaFloor: SeaFloor, cells: GridCells, every: number) {
+  const found = drawnOf.get(cells) ?? new Map<number, GridDrawn>()
+  drawnOf.set(cells, found)
+  let drawn = found.get(every)
+  if (!drawn) {
+    const shown = cells.shown.array
+    const isShown = (cell: number) => shown[cell] === 1
+    const walls = cells.isCut
+      ? gridWalls(seaFloor.grid, seaFloor.depths.array, isShown, every)
+      : { sides: [], posts: [] }
+    drawn = {
+      lines: gridLines(seaFloor.grid, isShown, every),
+      walls,
+      deepest: walls.posts.reduce((most, [, , z]) => Math.max(most, z), 0),
+      layers: new Map(),
+    }
+    found.set(every, drawn)
+  }
+  return drawn
+}
+
+/** The lines between layers along the cut, from the surface to the floor */
+function layersOf({ walls, deepest, layers }: GridDrawn, zoom: number) {
+  const tallPx = (-depthZ(deepest, zoom) * 2 ** zoom) / METRES_PER_PX
+  const step =
+    LAYER_STEPS.find((step) => (tallPx * step) / LAYERS >= LAYER_GAP_PX) ??
+    LAYERS
+  let lines = layers.get(step)
   if (!lines) {
-    const { array } = seaFloor.depths
-    lines = gridLines(
-      seaFloor.grid,
-      (cell) => !Number.isNaN(array[cell]),
-      every
+    const levels = Array.from({ length: LAYERS / step + 1 }, (_, i) => i * step)
+    const at = ([lng, lat, depth]: WallPost, layer: number): WallPost => [
+      lng,
+      lat,
+      layerDepth(depth, layer),
+    ]
+    lines = levels.flatMap((layer) =>
+      walls.sides.map(([a, b]): [WallPost, WallPost] => [
+        at(a, layer),
+        at(b, layer),
+      ])
     )
-    found.set(every, lines)
+    layers.set(step, lines)
   }
   return lines
 }
 
 /**
  * The model's grid, for the map's `overlayLayers`: it is not cut along the
- * coast, as the model's own coast goes in steps.
+ * coast, as the model's own coast goes in steps. Where the sea goes on past
+ * the waters shown it does not fade as a field does (weightsRound): the grid's
+ * cross-section is there, down to the floor if the map has one.
  */
 export function modelGridLayers(
   scene: Scene,
-  { seaFloor }: Pick<Stage, "seaFloor">,
+  { seaFloor, gridCells }: Pick<Stage, "seaFloor" | "gridCells">,
   isDark: boolean,
-  zoom: number
+  zoom: number,
+  hasFloor: boolean
 ): LayersList {
-  if (scene.layer !== "grid" || !seaFloor) return []
+  if (scene.layer !== "grid" || !seaFloor || !gridCells) return []
+  const drawn = gridDrawn(
+    seaFloor,
+    gridCells,
+    everyNthLine(seaFloor.grid, zoom, LINE_GAP_PX)
+  )
+  const shared = {
+    getColor: (isDark ? [186, 230, 253, 150] : [3, 60, 100, 150]) as [
+      number,
+      number,
+      number,
+      number,
+    ],
+    getWidth: 1,
+    widthUnits: "pixels",
+    parameters: { depthCompare: "always", depthWriteEnabled: false },
+  } as const
+  const z = depthZ(1000, zoom)
+  const below = ([lng, lat, depth]: WallPost): WallPost => [
+    lng,
+    lat,
+    depth && depthZ(depth, zoom),
+  ]
   return [
+    ...(hasFloor && gridCells.isCut
+      ? [
+          new LineLayer<[WallPost, WallPost]>({
+            ...shared,
+            id: "scene-grid-layers",
+            data: layersOf(drawn, zoom),
+            getSourcePosition: ([from]) => below(from),
+            getTargetPosition: ([, to]) => below(to),
+            updateTriggers: {
+              getColor: isDark,
+              getSourcePosition: z,
+              getTargetPosition: z,
+            },
+          }),
+          new LineLayer<WallPost>({
+            ...shared,
+            id: "scene-grid-posts",
+            data: drawn.walls.posts,
+            getSourcePosition: ([lng, lat]) => [lng, lat, 0],
+            getTargetPosition: below,
+            updateTriggers: { getColor: isDark, getTargetPosition: z },
+          }),
+        ]
+      : []),
     new LineLayer<GridLine>({
+      ...shared,
       id: "scene-grid",
-      data: linesOfGrid(
-        seaFloor,
-        everyNthLine(seaFloor.grid, zoom, LINE_GAP_PX)
-      ),
+      data: drawn.lines,
       getSourcePosition: ([from]) => from,
       getTargetPosition: ([, to]) => to,
-      getColor: isDark ? [186, 230, 253, 150] : [3, 60, 100, 150],
-      getWidth: 1,
-      widthUnits: "pixels",
       updateTriggers: { getColor: isDark },
-      parameters: { depthCompare: "always", depthWriteEnabled: false },
     }),
   ]
 }
@@ -375,6 +471,7 @@ export function SceneLegend({
   isSmall?: boolean
 }) {
   const field = fieldOf(scene)
+  const cells = scene.cells ?? stage.gridCells?.size
   const system = useUnitSystem()
   // Told in whole or half km: as they are, or to a tenth of a mile
   const kmText = (km: number) =>
@@ -462,12 +559,12 @@ export function SceneLegend({
           <p>No simulated drifter does this in these hours.</p>
         ))}
       {scene.sample && <SampleProfile sample={scene.sample} />}
-      {scene.cells && (
+      {cells && (
         <p>
-          {scene.cells.across
-            ? `${scene.cells.count.toLocaleString("en-US")} cells, ${wordedMeasure(
+          {cells.across
+            ? `${cells.count.toLocaleString("en-US")} cells, ${wordedMeasure(
                 // One size, where they are as good as the same
-                [...new Set(scene.cells.across.map((m) => +m.toPrecision(2)))],
+                [...new Set(cells.across.map((m) => +m.toPrecision(2)))],
                 "m",
                 system
               )} across`
@@ -478,6 +575,8 @@ export function SceneLegend({
         <p className="opacity-80">
           The model has one value for each cell and layer of depth. Zoomed out,
           only every few lines are drawn.
+          {stage.gridCells?.isCut &&
+            ` Where the sea goes on, the tilted map has its ${LAYERS} layers from the side. Click another water to add its grid.`}
         </p>
       )}
       {scene.casts !== undefined && (
