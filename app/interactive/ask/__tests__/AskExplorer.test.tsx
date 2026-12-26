@@ -26,11 +26,13 @@ vi.mock("next/dynamic", () => ({
       scene,
       picked,
       onPick,
+      sidePanel,
       footer,
     }: {
       scene: Scene | null
       picked: Water | null
       onPick: (water: Water, at: object) => void
+      sidePanel?: ReactNode
       footer?: ReactNode
     }) => (
       <>
@@ -44,6 +46,7 @@ vi.mock("next/dynamic", () => ({
             Tap {water.name}
           </button>
         ))}
+        {sidePanel}
         {footer}
       </>
     ),
@@ -55,6 +58,7 @@ vi.mock("../waters", async (original) => ({
   ...(await original<object>()),
   fetchWaters: () =>
     Promise.resolve({
+      lands: [],
       grid: { regions: [] },
       byId: new Map([bay, sound].map((water) => [water.id, water])),
       shapes: [],
@@ -72,7 +76,7 @@ const answerWith = (layer: string) =>
     HttpResponse.text(
       [
         { scene: { id: 1, layer, water: bay.name, waters: [bay.id] } },
-        { text: "[Here](#1)." },
+        { text: `[Here](#1), in ${bay.name}.` },
         { done: true },
       ]
         .map((event) => JSON.stringify(event))
@@ -141,6 +145,29 @@ test.each([
   expect(screen.getByTestId("picked").textContent).toBe(sound.name)
   tap(bay)
   shows("tide: Elliott Bay")
+})
+
+test("a water named in an answer is picked by a click on its name", async () => {
+  isWide = true
+  await askAbout("temp")
+  const name = await screen.findByRole("button", { name: bay.name })
+  tap(sound)
+  fireEvent.click(name)
+  shows("place: Elliott Bay")
+  expect(screen.getByTestId("picked").textContent).toBe(bay.name)
+  // So the next question is about it
+  let context: unknown
+  server.use(
+    http.post("/api/ask", async ({ request }) => {
+      context = ((await request.json()) as { context: unknown }).context
+      return HttpResponse.json({ error: "Enough" }, { status: 500 })
+    })
+  )
+  fireEvent.change(screen.getByLabelText("Your question"), {
+    target: { value: "How warm is it here?" },
+  })
+  fireEvent.click(screen.getByRole("button", { name: "Ask" }))
+  await waitFor(() => expect(context).toContain(`picked ${bay.name}`))
 })
 
 test("other data stays when a water is picked", async () => {

@@ -95,7 +95,7 @@ class FieldTests(SimpleTestCase):
                   "usual": {"salt": {"percentile": [20, 21, 22]}}}
         with patch("world.ask.fields.daily", return_value=(days[0], values)), \
                 patch("world.ask.tools.timezone.now", return_value=NOW), \
-                patch("world.ask.digest.of_water", return_value=report):
+                patch("world.ask.digest.read", return_value={"waters": {"Elliott Bay": report}}):
             result = tools.run("how_usual", {
                 "water": "Elliott Bay", "variable": "salt", "below": 15})
         # Nothing of July; both ends of the year
@@ -223,15 +223,14 @@ class FieldTests(SimpleTestCase):
                          ["WA Department of Ecology"])
         self.assertIn("no archived forecast", report["drifters_next_24_hours"]["error"])
 
-    def test_report_without_a_digest(self):
+    def test_what_the_pipeline_has_not_written_is_an_error(self):
         digest._of.cache_clear()
-        self.salt(1, np.full((SIZE, SIZE), 200))
-        with patch("world.ask.tools.LIVE", [("salt", "surface")]):
-            report = self.report()
-        self.assertEqual(report["forecast"], {
-            "only_now": {"salt at the surface, psu": 20},
-            "river_plumes_percent_of_it_covered_now": "none"})
-        self.assertIn("no tides", report["tide"]["error"])
+        self.addCleanup(digest._of.cache_clear)
+        path = f"{BASE}/forecast/d/digest.json"
+        self.get(path, status=404)
+        self.assertEqual(self.report(), {"error": "the data could not be read just now"})
+        self.get(path, json={"notable": [], "waters": {}})
+        self.assertIn("pipeline has to run again", self.report()["error"])
 
 
 class DataTests(SimpleTestCase):

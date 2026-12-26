@@ -11,25 +11,29 @@ relation["natural"~"^(bay|strait)$"]["name"](${bounds}););
 out geom;`
 
 export interface OsmElement {
-  type: "way" | "relation"
+  type: "node" | "way" | "relation"
   id: number
-  tags: { name: string; "name:en"?: string }
+  tags: {
+    name: string
+    "name:en"?: string
+    place?: string
+    population?: string
+  }
+  /** Of a node */
+  lat?: number
+  lon?: number
   geometry?: { lat: number; lon: number }[]
   members?: { type: string; geometry?: { lat: number; lon: number }[] }[]
 }
 
-/** The named bays and straits, from the cache if they are there. */
-export async function loadOutlines(
-  /** South, west, north, east */
-  bounds: string,
-  cache: string
-): Promise<OsmElement[]> {
+/** What a query finds, from the cache if it is there. */
+export async function overpass<T>(data: string, cache: string): Promise<T[]> {
   if (!existsSync(cache)) {
     const response = await fetch(OVERPASS_URL, {
       method: "POST",
       // Overpass turns away clients that do not name themselves
       headers: { "User-Agent": "water-regions-build" },
-      body: new URLSearchParams({ data: query(bounds) }),
+      body: new URLSearchParams({ data }),
     })
     if (!response.ok)
       throw new Error(`Overpass: HTTP ${response.status} (busy? try again)`)
@@ -42,6 +46,13 @@ export async function loadOutlines(
   }
   return JSON.parse(await fs.readFile(cache, "utf-8")).elements
 }
+
+/** The named bays and straits. */
+export const loadOutlines = (
+  /** South, west, north, east */
+  bounds: string,
+  cache: string
+) => overpass<OsmElement>(query(bounds), cache)
 
 /** Joins a relation's ways end to end into closed rings. */
 export function closedRings(element: OsmElement): LngLat[][] | null {

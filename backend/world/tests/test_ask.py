@@ -15,7 +15,7 @@ from world.ask.ocean import BASE
 from world.ask.places import places
 from world.ask.regions import water_name
 from world.ask.unmarked import Unmarked
-from world.ask.waters import meant_in, named_in, which
+from world.ask.waters import find_water, lands, lands_in, meant_in, named_in, waters_round, which
 from world.ask.when import time_asked
 
 GEMINI = URL.format("test-model")
@@ -189,6 +189,26 @@ class ToolTests(SimpleTestCase):
         self.assertEqual(named_in("Drifters in hale passage", meant), [one])
         self.assertEqual(meant_in([one, f"{one} or {other}?"]), {})
 
+    def test_a_place_on_land_stands_for_the_waters_round_it(self):
+        orcas = waters_round(lands()["orcas island"])
+        self.assertIn("East Sound", orcas)
+        for asked in ("Orcas Island", "orcas", "the waters around Orcas Island"):
+            name, is_in = find_water(asked)
+            self.assertEqual(name, "Orcas Island")
+            self.assertTrue(is_in({"id": lands()["orcas island"]["waters"][0]}))
+        self.assertEqual(find_water("the San Juans")[0], "San Juan Islands")
+        # Every one of them is somewhere, and has a name of its own
+        for land in lands().values():
+            self.assertTrue(waters_round(land), land["name"])
+            self.assertEqual(find_water(land["name"])[0], land["name"])
+
+    def test_finds_the_places_on_land_in_a_question(self):
+        self.assertEqual(lands_in("Is it warm near seattle or Orcas Island?"),
+                         ["Seattle", "Orcas Island"])
+        # Waters' own names, and ordinary words
+        for text in ("The Vancouver Island shelf", "How is Port Townsend?", "Along the shoreline"):
+            self.assertEqual(lands_in(text), [], text)
+
     def test_suggests_waters_with_a_similar_name(self):
         result = tools.run("drifters_released_in", {"water": "dabob", "area": "puget_sound"})
         self.assertIn("Dabob Bay", result["error"])
@@ -224,6 +244,9 @@ class ToolTests(SimpleTestCase):
         names = [p["name"] for p in tools.run("find_place", {"name": "hood canal"})["places"]]
         self.assertIn("Hood Canal", names)
         self.assertGreater(len(places()), 100)
+        [island] = tools.run("find_place", {"name": "Orcas"})["on_land"]
+        self.assertIn("East Sound", island["waters_around_it"])
+        self.assertIn("error", tools.run("find_place", {"name": "Atlantis"}))
 
 
 @override_settings(GEMINI_API_KEY="key", GEMINI_MODELS=["test-model"], ASK_DAILY_LIMIT=2)
@@ -347,6 +370,13 @@ class AskViewTests(TestCase):
         sent = json.loads(responses.calls[0].request.body)
         self.assertIn("Already looked up", sent["contents"][-1]["parts"][1]["text"])
         self.assertEqual(sent["toolConfig"]["functionCallingConfig"]["mode"], "AUTO")
+
+    @responses.activate
+    def test_the_model_is_told_which_waters_are_round_a_place_on_land(self):
+        self.reply({"text": "Fast."})
+        self.stream("What are the currents around Orcas Island?")
+        sent = json.loads(responses.calls[0].request.body)["contents"]
+        self.assertIn("East Sound", sent[-1]["parts"][1]["text"])
 
     @responses.activate
     @patch("world.ask.scenes._rivers", return_value={})

@@ -18,7 +18,7 @@ from django.utils import timezone
 from . import tools
 from .scenes import DRIFTERS, FIELDS, OTHERS, Marks, at_time, level_asked, scene_of
 from .unmarked import Unmarked
-from .waters import meant_in, named_in, namesakes, which
+from .waters import (lands, lands_in, meant_in, named_in, namesakes, waters_round, which)
 from .when import time_asked
 from .wording import in_full
 
@@ -37,6 +37,8 @@ PATIENCE_SECONDS = 25
 STILL_HERE_SECONDS = 10
 MAX_ROUNDS = 8
 MAX_CHOICES = 6
+# The waters round a place on land that are named to the model
+MAX_ROUND = 8
 # The model thinking aloud, which it now and then does in its answer: about its
 # tools by their names, about "the user", or correcting itself
 THINKING_ALOUD = re.compile(
@@ -140,6 +142,13 @@ What to say
 - What the page shows is a hint for words such as "here" and "this water", and
   no more. A question that names another place, compares places or is general is
   not about it: use the tools, and never answer that the page does not show it.
+- An island, a town or another place on land stands for the waters around it: "San Juan
+  Islands" or "Seattle" can be given as the water, to tools and in marks. If a tool does not
+  know such a place, call find_place, or use the waters you know to be beside it. Never answer
+  that there is no such water, and never ask the reader for a more precise one: answer for all
+  of it, and name the one or two waters in it where most is going on.
+- For currents call water_speed and tide_forecast. Where no drifters go, say what
+  monthly_history has of the surface_current, as the mean flow without the tides.
 - For anything about safety, spills or rescue, add that this is not an official
   forecast.
 - Which river a plume comes from is an estimate: say "probably".
@@ -342,6 +351,8 @@ def answer(messages, context="") -> Iterator[dict]:
     # The one picked is what is meant, whatever was named before
     meant = meant_in([*(m["text"] for m in messages), context])
     waters = named_in(question, meant)
+    # A place on land stands for the waters round it
+    on_land = lands_in(question)
     # "Hale Passage near Carr Inlet", after being asked which one
     is_choice = len(messages) > 1 and waters == [question.strip()]
     if is_choice:
@@ -353,6 +364,12 @@ def answer(messages, context="") -> Iterator[dict]:
                 f"[Several waters are called {name.title()}: {'; '.join(namesakes()[name])}. "
                 "If the reader's words tell which, such as by a town or water beside it, "
                 "use that one. If not, call ask_reader first.]")})
+    for land in on_land:
+        contents[-1]["parts"].append({"text": (
+            f"[{land} is on land. The waters around it: "
+            f"{', '.join(waters_round(lands()[land.lower()])[:MAX_ROUND])}. For all of these "
+            f"together, give {land} as the water, to tools and in marks. Do not ask which is meant.]")})
+    waters = waters or on_land
     if (len(waters) == 1 and not is_choice and waters[0].lower() not in namesakes()
             and not OTHER_SUBJECTS.search(question)):
         water = {"water": waters[0]}

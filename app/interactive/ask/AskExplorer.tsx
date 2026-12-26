@@ -84,7 +84,8 @@ interface Pick {
   at?: { lng: number; lat: number; depth: number | null }
 }
 
-/** Ask anything about the data; a water picked on the map is "here" */
+/** Ask anything about the data; a water picked on the map, or by its name in
+ * an answer, is "here" */
 export default function AskExplorer({ children }: { children: ReactNode }) {
   const [pick, setPick] = useState<Pick | null>(null)
   const waters = useSWR("ocean-waters", fetchWaters, {
@@ -166,8 +167,17 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
           },
           point: setPointed,
           find,
-          visit: (name, place) =>
-            waters.data && setScene(sceneOfPlace(name, place, waters.data)),
+          visit: (name, place) => {
+            if (!waters.data) return
+            const there = sceneOfPlace(name, place, waters.data)
+            setScene(there)
+            // One water is picked too: the next question can be about it. The
+            // one picked before is let go when the map leaves it
+            const [id, ...others] = place.waters
+            const water = others.length ? undefined : waters.data.byId.get(id)
+            if (water) setPick({ water })
+            else if (pickedId && !there.waters.includes(pickedId)) setPick(null)
+          },
         }}
       >
         <AskMap
