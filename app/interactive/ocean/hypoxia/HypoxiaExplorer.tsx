@@ -30,10 +30,13 @@ import ClientFieldMap from "@/components/map/client-field-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 
+import { shownUnit } from "@/lib/units"
+import { useUnitSystem } from "@/components/settings/unit-system"
 import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
 import { useStartCamera } from "../_shared/useStartCamera"
+import { checkSpec } from "../_shared/modelCheck"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins"
 import { placeRegions } from "../_shared/regionPlaces"
@@ -43,7 +46,7 @@ import { formatMonthTime, monthLabel, useOcean } from "../_shared/useOcean"
 import { useReducedMotion } from "../_shared/useReducedMotion"
 import { useYearFiles } from "../_shared/useYearFiles"
 import BiasNote from "./BiasNote"
-import { formatKm2, monthIndex, monthKey } from "./months"
+import { formatArea, monthIndex, monthKey } from "./months"
 
 const THRESHOLDS = ["2", "3", "5"] as const
 type Threshold = (typeof THRESHOLDS)[number]
@@ -72,6 +75,8 @@ const FIELD_CACHE = 6
 const STRIP_REGION = "shelf"
 const STRIP_REGION_NAME = "Washington and Oregon shelf"
 
+/** Oxygen is in mg/L in either system */
+const OXYGEN_UNIT = shownUnit("mg/L", "metric")
 const fmtOxygen = (v: number) => `${v.toFixed(2)} mg/L`
 
 export default function HypoxiaExplorer({
@@ -83,6 +88,7 @@ export default function HypoxiaExplorer({
 }) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
+  const system = useUnitSystem()
 
   const { values: url, set, record, ready } = useUrlState(URL_STATE)
   const reducedMotion = useReducedMotion()
@@ -248,7 +254,7 @@ export default function HypoxiaExplorer({
     <MapLegend title="Oxygen at the sea floor">
       <ColorLegend
         scale={scale}
-        units="mg/L"
+        unit={OXYGEN_UNIT}
         format={(v) => v.toFixed(0)}
         marker={hoverValue}
         marks={[thresholdValue]}
@@ -278,7 +284,6 @@ export default function HypoxiaExplorer({
         </ToggleGroup>
         mg/L
       </div>
-      <BiasNote short />
     </MapLegend>
   )
 
@@ -305,7 +310,7 @@ export default function HypoxiaExplorer({
         selectedIndex={shownMonth}
         onSelectIndex={goTo}
         label={`Month, with the area of the ${STRIP_REGION_NAME} below ${threshold} mg/L`}
-        formatValue={formatKm2}
+        formatValue={(v) => formatArea(v, system)}
         formatTime={formatMonthTime}
       />
     </TimeDock>
@@ -323,7 +328,7 @@ export default function HypoxiaExplorer({
         <br />
         {monthLabel(startYear, shownMonth)}
         {hoverDepth !== null && hoverDepth === hoverDepth && (
-          <>, sea floor {Math.round(hoverDepth)} m down</>
+          <>, sea floor {shownUnit("m", system).text(hoverDepth, 0)} down</>
         )}
         <br />
         <Where lat={hover.lat} lng={hover.lng} />
@@ -339,10 +344,10 @@ export default function HypoxiaExplorer({
         if (!region || low === undefined) return null
         return {
           value: `${Math.round((100 * low) / region.totalKm2)}% low`,
-          note: formatKm2(low),
+          note: formatArea(low, system),
         }
       }),
-    [regions, areas, threshold, shownMonth]
+    [regions, areas, threshold, shownMonth, system]
   )
 
   // On the map, or on a phone in the panel under it
@@ -374,6 +379,7 @@ export default function HypoxiaExplorer({
           values: s.values,
         })),
       ]}
+      unit={OXYGEN_UNIT}
       selectedIndex={shownMonth}
       onSelectIndex={goTo}
       formatValue={(v) => v.toFixed(2)}
@@ -460,6 +466,11 @@ export default function HypoxiaExplorer({
               onCameraChange={(at) => record({ camera: camera.toLink(at) })}
               regions={mapRegions}
               legend={legend}
+              check={checkSpec({
+                variable: "oxygen",
+                level: "bottom",
+                month: (shownMonth % 12) + 1,
+              })}
               landPanels={landPanels}
               readout={readout}
               controls={controls}

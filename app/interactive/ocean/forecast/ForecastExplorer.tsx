@@ -25,11 +25,13 @@ import {
 } from "@/lib/ocean/forecast"
 import { mooringInView } from "@/lib/ocean/forecast-timeline"
 import { cellIndex, formatLatLng, type Cell } from "@/lib/ocean/grid"
+import { exaggerationAt } from "@/lib/ocean/height-surface"
 import { hold } from "@/lib/ocean/held"
+import { cellsIn, checkCells, type CheckResult } from "@/lib/ocean/model-check"
 import { nights } from "@/lib/ocean/sun"
-import { FEET, signedFeet } from "@/lib/ocean/tide"
 import type { Box } from "@/lib/ocean/types"
 import { windAt, windText } from "@/lib/ocean/wind"
+import { shownUnit, signedLevel } from "@/lib/units"
 import { useUrlState } from "@/lib/url-state"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
@@ -43,6 +45,8 @@ import ClientFieldMap from "@/components/map/client-field-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 import { fillingCamera } from "@/components/map/deck/land/map-frame"
+import { useModelCheck } from "@/components/map/model-check"
+import { useUnitSystem } from "@/components/settings/unit-system"
 
 import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, {
@@ -50,6 +54,7 @@ import ExplorerLayout, {
   type PageAbout,
 } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
+import { checkSpec } from "../_shared/modelCheck"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins"
 import { placeRegions } from "../_shared/regionPlaces"
@@ -61,6 +66,12 @@ import {
   useTideAndWind,
 } from "../_shared/useTideAndWind"
 import { playRange } from "./auto-range"
+import {
+  changeOfNote,
+  tideSentence,
+  trustSentence,
+  windSentence,
+} from "./briefing"
 import { blurbsFor, seasonOf, summaryOf } from "./outlook-text"
 import OutlookPanel from "./OutlookPanel"
 import { FORECAST_URL_STATE } from "./url-state"
@@ -75,6 +86,12 @@ import {
 } from "./variables"
 
 const HOUR_MS = 3_600_000
+/**
+ * The raised water stands on this much of the forecast's range below zero:
+ * the range leaves out the lowest hundredth, which is the ebb in the far
+ * south of Puget Sound
+ */
+const LOWEST_WATER = 1.3
 /** Where the whole coast opens on a phone */
 const NARROW_CAMERA = [47.4, -123.4, 7.5]
 const PACIFIC = "America/Los_Angeles"
@@ -162,6 +179,7 @@ export default function ForecastExplorer({
 }) {
   const { resolvedTheme } = useTheme()
   const mapIsDark = resolvedTheme === "dark"
+  const system = useUnitSystem()
 
   // What is shown is in the address, so a link can ask for it
   const {
@@ -198,6 +216,7 @@ export default function ForecastExplorer({
       ? variableId
       : (variables[0]?.id ?? "salt")
   )
+  const unit = shownUnit(variable.units, system)
   const levels = region
     ? region.levels
         .filter((l) => region.series[variable.id]?.[l])
@@ -302,6 +321,10 @@ export default function ForecastExplorer({
   // The colours fit the water in view, over every hour that plays, once the
   // map has come to rest; aragonite keeps 0-2, so that corrosive water (below
   // 1) always has the same colours
+  const title = variable.raised
+    ? variable.label
+    : `${levelLabel(level, system)} ${variable.label.toLowerCase()}`
+  const hasFixedRange = variable.id === "ARAG" || !!variable.raised
   const [colourView, setColourView] = useState<Box | null>(null)
   const framesIn = loaded === 0 ? 0 : loaded < (hours?.length ?? 0) ? 1 : 2
   // Counted when the browser is idle, never while it draws a frame
@@ -311,7 +334,7 @@ export default function ForecastExplorer({
   } | null>(null)
   useEffect(() => {
     if (!manifest || !hours || !grid || !encoding || !colourView) return
-    if (variable.id === "ARAG" || framesIn === 0) return
+    if (hasFixedRange || framesIn === 0) return
     return whenIdle(() => {
       const frames = hours
         .map((_, step) => peekFrame(manifest, { ...sel, step }))
@@ -324,7 +347,7 @@ export default function ForecastExplorer({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- recounted when the frames are first in, and all in
   }, [manifest, hours, grid, encoding, colourView, selKey, framesIn])
   const range =
-    (variable.id !== "ARAG" && fitted?.key === selKey && fitted.range) ||
+    (!hasFixedRange && fitted?.key === selKey && fitted.range) ||
     defaultRange(variable, series?.range)
   const scale = useMemo(
     () => makeColorScale(variable.ramp(), range, variable.transform),
@@ -452,7 +475,6 @@ export default function ForecastExplorer({
     viewBox
   )
   const showWind = level === "surface"
-  const seaLevel = useMemo(() => mooring?.zeta.map((z) => z * FEET), [mooring])
   const tideHour = tideAndWind ? hourOfSeries(tideAndWind, shownTime) : 0
   const mapWind =
     mooring && showWind
@@ -516,14 +538,15 @@ export default function ForecastExplorer({
     <div className="space-y-2">
       <PinList pins={pins} onRemove={remove} />
       <div className="text-sm font-medium in-data-[land-panel]:text-xs">
-        {levelLabel(level)} {variable.label.toLowerCase()}
-        {variable.units ? ` (${variable.units})` : ""},{" "}
+        {title}
+        {unit.name ? ` (${unit.name})` : ""},{" "}
         {hourly ? "hourly" : "every 4 hours"}
         {loaded < hours.length && " · loading…"}
       </div>
       <TimeSeriesChart
         times={chartTimes}
         series={chartSeries}
+        unit={unit}
         selectedIndex={Math.round(
           bracket(hours, shownHour).step + bracket(hours, shownHour).blend
         )}
@@ -531,7 +554,7 @@ export default function ForecastExplorer({
           setPlaying(false)
           setHourClamped(hours[i])
         }}
-        formatValue={(x) => x.toFixed(variable.digits)}
+        formatValue={(x) => x.toFixed(unit.digits(variable.digits))}
         formatTime={(t) => dayHourFormat.format(t)}
         height={200}
         label={`${variable.label} over the three days of the forecast`}
@@ -544,20 +567,47 @@ export default function ForecastExplorer({
     </div>
   )
 
+  const camera = useStartCamera(
+    urlRead,
+    url.camera,
+    settings.camera ?? NARROW_CAMERA,
+    () => settings.camera ?? fillingCamera(),
+    regionId
+  )
+  const [mapZoom, setMapZoom] = useState<number | null>(null)
+
   // ---------------------------------------------------------------- legend
+  // Changes only when the rounded number does, not at every step of a zoom
+  const exaggeration = Number(
+    exaggerationAt(
+      // deck.gl's zoom is one less than the site's
+      (mapZoom ?? camera?.initial[2] ?? 8) - 1
+    ).toPrecision(1)
+  )
   const legend = (
-    <MapLegend title={`${levelLabel(level)} ${variable.label.toLowerCase()}`}>
-      <ColorLegend
-        scale={scale}
-        units={variable.units}
-        format={(v) =>
-          v.toFixed(
-            range[1] - range[0] < 2 ? 2 : range[1] - range[0] < 10 ? 1 : 0
-          )
-        }
-        marker={hoverKnown ? hoverValue : null}
-        marks={variable.threshold ? [variable.threshold.value] : undefined}
-      />
+    <MapLegend title={title}>
+      {variable.raised ? (
+        <p className="text-xs">
+          The water stands as high as the tide, drawn about{" "}
+          <strong>{exaggeration.toLocaleString("en-US")} times</strong> taller
+          than life.
+        </p>
+      ) : (
+        <ColorLegend
+          scale={scale}
+          unit={unit}
+          format={(
+            v,
+            digits = range[1] - range[0] < 2
+              ? 2
+              : range[1] - range[0] < 10
+                ? 1
+                : 0
+          ) => v.toFixed(digits)}
+          marker={hoverKnown ? hoverValue : null}
+          marks={variable.threshold ? [variable.threshold.value] : undefined}
+        />
+      )}
       <p className="mt-0.5 text-[11px] opacity-75">
         {
           // The hints are for the surface: say which depth this is instead
@@ -565,7 +615,9 @@ export default function ForecastExplorer({
             ? variable.hint
             : variable.hint.replace(
                 "at the surface",
-                level === "bottom" ? "at the bottom" : `at ${level} m`
+                level === "bottom"
+                  ? "at the bottom"
+                  : `at ${levelLabel(level, system)}`
               )
         }
         {variable.threshold &&
@@ -609,7 +661,7 @@ export default function ForecastExplorer({
                 value={l}
                 className="flex-auto basis-[30%] px-1 @[15rem]:basis-auto"
               >
-                {levelLabel(l)}
+                {levelLabel(l, system)}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
@@ -660,13 +712,15 @@ export default function ForecastExplorer({
       <HoverStrip
         range={[0, times.length - 1]}
         describe={(i) => {
-          const z = seaLevel?.[i]
+          const z = mooring?.zeta[i]
           const w = mooring && showWind ? windAt(mooring.wind, i) : null
           return (
             <>
               <strong className="block">{longFormat.format(times[i])}</strong>
               {z !== undefined && z === z && (
-                <span className="block">Sea level {signedFeet(z)}</span>
+                <span className="block">
+                  Sea level {signedLevel(z, system)}
+                </span>
               )}
               {w && <span className="block">Wind {windText(w)}</span>}
             </>
@@ -675,7 +729,7 @@ export default function ForecastExplorer({
       >
         <TimelineStrip
           times={times.length > 1 ? times : [0, 1]}
-          values={seaLevel}
+          values={mooring?.zeta}
           selectedIndex={Math.round(shownHour)}
           onSelectIndex={(i) => {
             setPlaying(false)
@@ -689,7 +743,7 @@ export default function ForecastExplorer({
           bands={nightBands}
           ticks={ticks}
           label="Hour of the forecast"
-          formatValue={(v) => `sea level ${signedFeet(v)}`}
+          formatValue={(v) => `sea level ${signedLevel(v, system)}`}
           formatTime={(t) => longFormat.format(t)}
         />
       </HoverStrip>
@@ -709,6 +763,7 @@ export default function ForecastExplorer({
     dayName: (d: number) =>
       dayNameFormat.format(outlook.dayStarts[d] + 12 * HOUR_MS),
     focus: focusDay,
+    system,
     season: seasonOf(outlook.dayStarts[focusDay] + 12 * HOUR_MS),
   }
   const blurbs =
@@ -732,8 +787,44 @@ export default function ForecastExplorer({
       set({ variable: v, level: FORECAST_URL_STATE.level.parse(l) })
     }
   }
+  // --------------------------------------------------------------- briefing
+  // The days to come in words, from now or the start of an old forecast
+  const measured = useModelCheck(true)
+  const from = nowHour >= 0 && nowHour <= lastHour ? now : start
+  const seasonMonth = new Date(from).getUTCMonth() + 1
+  const trust =
+    measured && viewBox
+      ? (["temp", "salt", "oxygen", "NO3"] as const).map(
+          (field): [typeof field, CheckResult | null] => [
+            field,
+            checkCells(measured, cellsIn(measured, viewBox), {
+              field,
+              band: "surface",
+              month: seasonMonth,
+            }),
+          ]
+        )
+      : []
+  const briefing = [
+    mooring?.wind &&
+      tideAndWind &&
+      windSentence(
+        mooring.label,
+        { start: tideAndWind.start, u: mooring.wind.u, v: mooring.wind.v },
+        from
+      ),
+    mooring &&
+      tideAndWind &&
+      tideSentence(mooring.zeta, tideAndWind.start, from, system),
+    summary,
+    outlook &&
+      blurbContext &&
+      changeOfNote(outlook, focusDay, blurbContext.dayName, system),
+    trustSentence(trust, system),
+  ].filter((s): s is string => !!s)
   const outlookPanel = manifest?.daily && (
     <OutlookPanel
+      briefing={briefing}
       summary={summary}
       blurbs={blurbs}
       selected={selectedBlurb?.id ?? null}
@@ -771,21 +862,13 @@ export default function ForecastExplorer({
     </section>
   )
 
-  const camera = useStartCamera(
-    urlRead,
-    url.camera,
-    settings.camera ?? NARROW_CAMERA,
-    () => settings.camera ?? fillingCamera(),
-    regionId
-  )
-
   const regionValue = (id: string) => {
     const values = series?.regions[id]
     if (!values || !hours) return null
     const v = interpolateAt(hours, values, shownHour)
     return v === v
       ? {
-          value: `${v.toFixed(variable.digits)}${variable.units ? ` ${variable.units}` : ""}`,
+          value: unit.text(v, variable.digits),
         }
       : null
   }
@@ -808,7 +891,7 @@ export default function ForecastExplorer({
       ? [
           {
             id: "outlook",
-            title: "Is this unusual?",
+            title: "Forecast in words",
             // what the page is for: on the map, like the legend
             priority: 1,
             content: outlookPanel,
@@ -855,10 +938,19 @@ export default function ForecastExplorer({
               onViewChange={(view) => {
                 followView(view)
               }}
-              onCameraChange={(at) => record({ camera: camera.toLink(at) })}
+              onCameraChange={(at) => {
+                record({ camera: camera.toLink(at) })
+                setMapZoom(Math.round(at.zoom * 10) / 10)
+              }}
               wind={mapWind}
               regions={placeRegions(grid?.regions, regionValue)}
               legend={legend}
+              check={checkSpec({
+                variable: variable.id,
+                level,
+                month: new Date(shownTime).getUTCMonth() + 1,
+                isForecast: true,
+              })}
               landPanels={landPanels}
               readout={
                 hover && hoverKnown
@@ -867,7 +959,9 @@ export default function ForecastExplorer({
                       lng: hover.lng,
                       content: (
                         <>
-                          <strong>{formatValue(variable, hoverValue)}</strong>
+                          <strong>
+                            {formatValue(variable, hoverValue, system)}
+                          </strong>
                           <br />
                           {dayHourFormat.format(shownTime)}
                           <br />
@@ -880,10 +974,15 @@ export default function ForecastExplorer({
                   : null
               }
               controls={controls}
-              // A depth below the surface, like the bottom, is drawn on the
-              // sea floor, and only where the floor is deeper than it
+              // The bottom is drawn on the sea floor's relief, a depth as a
+              // level sheet above it
               surface={level === "surface" ? "sea-level" : "sea-floor"}
               depth={Number(level) || undefined}
+              heights={
+                variable.raised
+                  ? { base: range[0] * LOWEST_WATER, color: variable.raised }
+                  : null
+              }
             />
           ) : (
             <ClientMapViewLoadingSkeleton />
