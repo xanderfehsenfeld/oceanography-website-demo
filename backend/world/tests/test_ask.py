@@ -10,6 +10,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from world.archive import archive_forecast
 from world.ask.wording import in_full, is_whole
 from world.ask import fields, gemini, samples, scenes, tools
+from world.ask.cited import Cited
 from world.ask.gemini import URL
 from world.ask.ocean import BASE
 from world.ask.places import places
@@ -363,7 +364,11 @@ class AskViewTests(TestCase):
     @responses.activate
     def test_a_named_water_is_looked_up_before_the_model_is_asked(self):
         self.reply({"text": "Fresh."})
-        with patch("world.ask.tools.run", return_value={"water": "Dabob Bay"}):
+        with patch("world.ask.tools.run", return_value={
+                "water": "Dabob Bay", "forecast": {
+                    "daily_means_by_level": {},
+                    "first_day_surface_extremes_as_value_lat_lon": {}}, "tide": {}, "depth": {},
+                "drifters_next_24_hours": {}}):
             events = self.stream("How is dabob bay?")
         self.assertEqual(events[0], {
             "tool": {"name": "water_report", "arguments": {"water": "Dabob Bay"}}})
@@ -646,6 +651,94 @@ class SceneTests(SimpleTestCase):
         found = self.marked("While the surface salinity is 25 psu, the bottom water has 31 psu.",
                             ["Elliott Bay"], "bottom")[1]
         self.assertEqual([level for _, level, _ in found], ["surface"])
+
+    def test_a_sentence_about_deep_water_is_shown_there(self, *_):
+        """Whatever the question was about, and whether the model marked it"""
+        said = "While the surface is well-oxygenated, the deep water below remains much "
+        text, [found] = self.marked(f"{said}saltier at around 30.87 psu.")
+        self.assertEqual(text, f"{said}[saltier at around 30.87 psu](#1).")
+        self.assertEqual(found, ("salt", "bottom", "Elliott Bay"))
+        for mark in ("salt", "salt@surface"):
+            _, [scene] = scenes.Marks().feed(f"{said}[saltier](show: {mark}; Elliott Bay)")
+            # The model's own depth comes before its wording
+            self.assertEqual(scene["level"], "surface" if "@" in mark else "bottom")
+
+    def test_the_depth_that_is_said(self, *_):
+        for text, level in (
+            ("the deep water below is salty", "deep"), ("deeper down it is colder", "deep"),
+            ("below the surface it is colder", "deep"), ("just below the surface", None),
+            ("at 30 m it is 9 °C", "30"), ("100 m deep it is 9 °C", "100"),
+            ("at a depth of about 90 metres", "100"), ("at 100 feet deep", "30"),
+            ("near the sea floor", "bottom"), ("falls to 220 near the bottom", "bottom"),
+            ("the surface is fresher than the deep water", "surface"),
+            ("fresher than the water at the bottom", None), ("saltier than at the surface", None),
+            ("Deep Bay is 9 °C", None), ("with waves 2 m high and wind of 5 m/s", None),
+            ("the surface is fresh and the bottom salty", "bottom"), ("it is 9 °C", None)):
+            self.assertEqual(scenes.level_said(text), level, text)
+        self.assertEqual(scenes.level_said("It is 9 °C", " at the surface, 10 °C deeper"), "surface")
+
+    def cited(self):
+        days = {"salt": {"units": "psu", "surface": [29.45, 29.54], "100": [30.78, 30.75],
+                         "bottom": [30.87, 30.84]},
+                "temp": {"units": "°C", "surface": [8.62, 8.73], "bottom": [10.31, 10.3]}}
+        cited = Cited()
+        tagged = cited.tag("water_report", {}, {
+            "water": "Elliott Bay", "tide": {}, "depth": {}, "drifters_next_24_hours": {},
+            "forecast": {"daily_means_by_level": days,
+                         "first_day_surface_extremes_as_value_lat_lon": {}}})
+        return cited, tagged["forecast"]["daily_means_by_level"]
+
+    def test_values_come_with_the_id_of_their_own_map(self, *_):
+        cited, days = self.cited()
+        self.assertEqual(list(days["salt"]), ["units", "surface [v1]", "100 [v2]", "bottom [v3]"])
+        for asked, level in (("v3", "bottom"), ("v1", "surface"), (" v2, v3", "100")):
+            # However the sentence is worded
+            _, [scene] = scenes.Marks(cited=cited).feed(f"Down there [it is salty](show: {asked})")
+            self.assertEqual((scene["layer"], scene["level"], scene["water"]),
+                             ("salt", level, "Elliott Bay"))
+        text, found = scenes.Marks(cited=cited).feed("[It is salty](show: v99).")
+        self.assertEqual((text, found), ("It is salty.", []))
+        # An id in brackets of its own is not to be read
+        self.assertEqual(scenes.Marks(cited=cited).feed("It is salty [v3].")[0], "It is salty .")
+        # The same thing found again has the same id
+        again = cited.tag("forecast_conditions", {"variable": "salt", "level": "bottom"}, {
+            "water": "Elliott Bay", "average": {"now": 30.9},
+            "highest_now": {"value": 31.2}, "lowest_now": {"value": 30.1}})
+        self.assertEqual(again["show"], "v3")
+
+    def test_the_numbers_tell_when_an_id_is_the_wrong_one(self, *_):
+        cited, _ = self.cited()
+        for phrase, level in (("30.87 psu", "bottom"), ("30.9 psu", "bottom"), ("29.5 psu", "surface"),
+                              ("saltier", "surface"), ("12.34 psu", "surface")):
+            _, [scene] = scenes.Marks(cited=cited).feed(f"[{phrase}](show: v1)")
+            self.assertEqual(scene["level"], level, phrase)
+
+    def test_a_forgotten_mark_is_found_by_its_number(self, *_):
+        cited, _ = self.cited()
+        for text, layer, level in (
+            ("It is saltier, 30.78 psu.", "salt", "100"),
+            ("It is saltier, 30.87 psu.", "salt", "bottom"),
+            ("The water is cold but salty, with 30.84 psu.", "salt", "bottom")):
+            unmarked = Unmarked([], {}, ["Hood Canal"], cited=cited)
+            [scene] = [e["scene"] for e in [*unmarked.feed(text), *unmarked.finish()] if "scene" in e]
+            self.assertEqual((scene["layer"], scene["level"], scene["water"]),
+                             (layer, level, "Elliott Bay"), text)
+
+    def test_a_mark_in_words_gets_what_is_known(self, *_):
+        cited, _ = self.cited()
+        cited.tag("river_plumes", {}, {"plumes": [
+            {"river": "Willapa River", "mostly_in": ["Willapa Bay", "Washington shelf"]}]})
+        for mark, shown in (("plumes; Willapa River", (None, "Willapa Bay and Washington shelf")),
+                            ("salt; Elliott Bay", ("100", "Elliott Bay")),
+                            ("salt@surface; Elliott Bay", ("surface", "Elliott Bay"))):
+            _, [scene] = scenes.Marks(cited=cited).feed(f"[now 30.78](show: {mark})")
+            self.assertEqual((scene.get("level"), scene["water"]), shown)
+
+    def test_hours_can_follow_an_id(self, *_):
+        cited, _ = self.cited()
+        _, [scene] = scenes.Marks(cited=cited).feed(
+            "[x](show: v1; 2026-12-23T12:00 to 2026-12-23T18:00)")
+        self.assertEqual(scene["from"][:13], "2026-12-23T20")
 
     def test_a_mark_round_no_words_is_shown_when_there_is_no_other(self, *_):
         for mark in ("[place; Elliott Bay]", "(show: place; Elliott Bay)", "[(show: place; Elliott Bay)]"):

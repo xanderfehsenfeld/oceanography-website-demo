@@ -35,6 +35,11 @@ export interface Scene {
   level?: string
   /** Of a question that is not answered yet */
   isAsked?: boolean
+  /** Of a question: its answer is likely to need the map tilted */
+  isTilted?: boolean
+  /** Of a question: where to look is only known with its answer, so the camera
+   * waits for that */
+  isWaiting?: boolean
   /** The hours to play, ISO times */
   from?: string
   to?: string
@@ -195,7 +200,9 @@ export const KM_PER_DEGREE = 111.2
 const MIN_RADIUS_KM = 4
 /** Larger than this an area is seen flat: a tilted sea is mostly horizon */
 const TILTED_KM = 60
-const PITCH = 42
+/** The map's own (DEFAULT_3D_PITCH), so that no scene is a few degrees off
+ * another */
+const PITCH = 45
 
 export interface Circle {
   lat: number
@@ -242,6 +249,24 @@ const NEARER = 1.3
 /** What the camera fits to look at a circle */
 export const viewRound = (circle: Circle): MapBounds =>
   boundsRound({ ...circle, km: circle.km / NEARER })
+
+/** An answer may go this much further out than what the camera went to… */
+const FURTHER = 1.5
+/** …or be this small a part of it, and still be seen well enough */
+const SMALLEST_PART = 1 / 8
+
+/** Whether a circle can be seen from where the camera went for another */
+export function isInView(circle: Circle, seen: Circle) {
+  const north = (circle.lat - seen.lat) * KM_PER_DEGREE
+  const east =
+    (circle.lng - seen.lng) *
+    KM_PER_DEGREE *
+    Math.cos((seen.lat * Math.PI) / 180)
+  return (
+    Math.hypot(north, east) + circle.km <= seen.km * FURTHER &&
+    circle.km >= seen.km * SMALLEST_PART
+  )
+}
 
 export const pitchFor = ({ km }: Circle) => (km <= TILTED_KM ? PITCH : 0)
 
@@ -308,6 +333,19 @@ export function namesOf({ grid, byId }: OceanWaters): [string, string[]][] {
 /** "here", "this bay": the water picked on the map */
 export const meansThePick = (question: string) =>
   /\bhere\b|\bth(is|ese) (water|bay|area|place|spot|region|inlet|canal|strait|sound)s?\b/i.test(
+    question
+  )
+
+/** Its answer is likely about the sea's height or what is below the surface,
+ * which are seen on a tilted map */
+export const wantsTilt = (question: string) =>
+  /\b(tid(e|es|al)|sea ?levels?|(high|low) water|bottom|sea ?floor|deep(er|est)?|depths?|samples?)\b/i.test(
+    question
+  )
+
+/** Its answer is likely drifters, which leave the water that is named */
+export const wantsDrifters = (question: string) =>
+  /\bdrift|\bwhere\b.*\b(go|goes|going|end up|ends up|carried)\b/i.test(
     question
   )
 

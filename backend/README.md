@@ -125,6 +125,12 @@ here; the page only draws and asks:
   or the lands, run the forecast job again with `--force`.
 - `ask/samples.py` has the bottle and CTD casts of 2013-2023, in
   `world/data/samples.json.gz`, written by `pnpm run samples:build`.
+- `ask/cited.py` gives an id to each thing that the tools find and the map can
+  show, `"bottom [v5]": [30.87, 30.84]`. Gemini marks a phrase with that id,
+  `[phrase](show: v5)`, so the variable, depth and water shown are those of the
+  value itself. If the number in the phrase is not one of the id's, but of one
+  other, that one is shown. For what has no id, or when Gemini uses none, there
+  are the marks in words below.
 - `ask/scenes.py` is what the map shows for a phrase. Gemini marks phrases as
   `[phrase](show: layer@level; Water; from to until)`; a mark that makes sense
   becomes `[phrase](#1)` and a scene, any other becomes plain words.

@@ -42,9 +42,11 @@ import { plainName, type Place } from "./places"
 import {
   boundsRound,
   INLAND_REGION,
+  isInView,
   pitchFor,
   viewRound,
   WHOLE_REGION,
+  type Circle,
   type River,
   type Scene,
 } from "./scenes"
@@ -73,6 +75,11 @@ import {
 
 /** No deeper than this in the model, m */
 const DEEPEST_M = 4000
+/**
+ * The model's waters, a little inside their edges at sea: from the open ocean
+ * to the east of Puget Sound. The map opens on them, and on nothing beyond.
+ */
+const MODEL_WATERS = { west: -127.2, south: 44.3, east: -122.1, north: 50.9 }
 /** The cells are about 100 m; one of grace at the shore */
 const NEAR_CELLS = 1
 type RGB = [number, number, number]
@@ -136,6 +143,8 @@ export default function WaterMap({
   switches,
   scene,
   isPeek,
+  isArriving,
+  staysPut,
   stage,
   onLook,
   sidePanel,
@@ -158,8 +167,12 @@ export default function WaterMap({
   switches: MapSwitch[]
   /** What an answer says, shown in place of the waters */
   scene: Scene | null
-  /** It is only pointed at: the camera does not go there */
+  /** The camera does not go there: it is only pointed at, or picked here */
   isPeek: boolean
+  /** It came with an answer: the camera stays if it can be seen from there */
+  isArriving: boolean
+  /** Closing what is shown leaves the camera where it is */
+  staysPut: boolean
   stage: ReturnType<typeof useScene>
   /** Where the pointer is, when there are drifters to look for; null once it
    * has left */
@@ -271,48 +284,60 @@ export default function WaterMap({
   }
 
   // The camera goes where the scene is, once for each place: a phrase about
-  // the same place only changes what is seen there, and may tilt it
+  // the same place only changes what is seen there, and may tilt it. It moves
+  // once for a question and its answer (.kiro/steering/deckgl-and-map-patterns.md,
+  // "When the camera moves")
   const isWide = useWideWindow()
   const isWhole = stage.area === WHOLE_REGION
   const area = isWhole && !isWide ? INLAND_REGION : stage.area
+  // Samples hang below the surface: from above they are only dots
+  const needsTilt = Boolean(
+    scene &&
+    (scene.layer === "tide" || level !== null || scene.depths || scene.isTilted)
+  )
   const focus: MapFocus | null =
     scene && area
       ? {
           key: [area.lat, area.lng, area.km].map((x) => x.toFixed(3)).join(),
           bounds: isWhole ? boundsRound(area) : viewRound(area),
-          pitch:
-            // Samples hang below the surface: from above they are only dots
-            scene.layer === "tide" || level !== null || scene.depths
-              ? DEFAULT_3D_PITCH
-              : pitchFor(area),
+          pitch: needsTilt ? DEFAULT_3D_PITCH : pitchFor(area),
           // Close enough to tell the bottles of one sample apart
           ...(scene.sample && { maxZoom: SAMPLE_ZOOM }),
         }
       : null
   // Until it is known where that is, the camera stays where it is
   const [lastFocus, setLastFocus] = useState<MapFocus | null>(null)
-  const [wentTo, setWentTo] = useState({
-    scene: "",
-    place: "",
-    hasMoved: false,
-  })
+  const [wentTo, setWentTo] = useState<{
+    scene: string
+    place: string
+    area: Circle | null
+    hasMoved: boolean
+  }>({ scene: "", place: "", area: null, hasMoved: false })
   const place = scene ? placeOf(scene) : ""
   // Not again for more hours of the same scene, nor where the reader has moved
-  // the map since or asks more about
+  // the map since or asks more about, nor for an answer that is in view
   const isThere =
     lastFocus !== null &&
     (wentTo.scene === scene?.key ||
+      (isArriving &&
+        area !== null &&
+        wentTo.area !== null &&
+        isInView(area, wentTo.area)) ||
       (wentTo.place === place && (wentTo.hasMoved || Boolean(scene?.isAsked))))
-  if (scene && isPeek) {
-    // The camera is the reader's until they click
+  // Only a click levels the map again: an answer or a question would tilt it
+  // back and forth
+  const mayTurn =
+    (!isArriving && !scene?.isAsked) || (needsTilt && !lastFocus?.pitch)
+  if (scene && (isPeek || scene.isWaiting)) {
+    // The camera is the reader's until they click, or the answer is there
   } else if (
     scene ? focus && focus.key !== lastFocus?.key && !isThere : lastFocus
   ) {
     setLastFocus(focus)
-    setWentTo({ scene: scene?.key ?? "", place, hasMoved: false })
+    setWentTo({ scene: scene?.key ?? "", place, area, hasMoved: false })
     // The map moves away under a pointer that is still
     setHover(null)
-  } else if (focus && lastFocus && focus.pitch !== lastFocus.pitch)
+  } else if (focus && lastFocus && focus.pitch !== lastFocus.pitch && mayTurn)
     setLastFocus({ ...lastFocus, pitch: focus.pitch })
   // One thing at a time: the waters give way to what is shown in them, but can
   // still be pointed at and picked
@@ -399,6 +424,7 @@ export default function WaterMap({
       initialLat={47.95}
       initialLong={-124.3}
       zoom={7.3}
+      fillBounds={MODEL_WATERS}
       initialPitch={0}
       showScale={false}
       compactAttribution
@@ -406,6 +432,7 @@ export default function WaterMap({
       landPanels={landPanels}
       switches={switches}
       focus={lastFocus}
+      staysPut={staysPut}
       sidePanel={sidePanel}
       footer={footer}
       heightClassName={heightClassName}

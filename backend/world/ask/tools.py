@@ -398,7 +398,7 @@ def find_drifters(released_in=None, passes_through=None, ends_in=None, order="lo
             f"{order}_along_the_path": first_by(0),
             f"{order}_as_the_crow_flies": first_by(1),
             "note": "The path counts every turn with the tide; as the crow flies is from the "
-                    "start straight to the end. To show one on the map mark: drifter; its id"}
+                    "start straight to the end."}
 
 
 def drifter_paths(ids) -> dict:

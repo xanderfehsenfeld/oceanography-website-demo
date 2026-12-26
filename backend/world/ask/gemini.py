@@ -16,6 +16,7 @@ from django.db import connections
 from django.utils import timezone
 
 from . import tools
+from .cited import Cited
 from .scenes import DRIFTERS, FIELDS, OTHERS, Marks, at_time, level_asked, scene_of
 from .unmarked import Unmarked
 from .waters import (lands, lands_in, meant_in, named_in, namesakes, waters_round, which)
@@ -134,8 +135,8 @@ What to say
   find_drifters, not averages. Begin with it: "The longest path I found is 85 km". Say
   where and when it starts and ends, and how far that is as the crow flies. If another
   one goes further as the crow flies, name it too. Mark each with its own id. An
-  id, of a drifter or a sample, is only for the mark: never write one in the text. Right:
-  [The longest path I found is 85 km](show: drifter; 12-345). Wrong: drifter 12-345.
+  id is only for the mark: never write one in the text. Right:
+  [The longest path I found is 85 km](show: v7). Wrong: drifter v7.
 - Drifters are simulated particles that follow the surface water. A drifter's track
   length is how far it travels. There are only drifters in Puget Sound and in Willapa
   Bay with Grays Harbor.
@@ -161,9 +162,15 @@ How long
 - Plain words. **Bold** and "- " lists are allowed where they help; no headings, no tables.
 
 Show it on the map
-- The page has a map beside your answer. Mark the phrases that it can show, like this:
+- The page has a map beside your answer. Mark the phrases that it can show with the id
+  of what they are about: [much saltier near the bottom](show: v5)
+- The tools give the ids: "bottom [v5]": [30.87, 30.84] or "show": "v5" beside what it is. Each
+  stands for one variable, depth and water, so use the one beside the very value that you tell:
+  for a sentence about the bottom never that of the surface.
+  Whatever has an id is marked with it, tides, plumes and drifters too.
+- Only for what has no id say in words what to show; the water; and, if need be, the Pacific time:
   [most of it drifts out past West Point](show: drifters; Elliott Bay; {today}T12:00 to {today}T18:00)
-- That is: what to show; the water; and the Pacific time it is about, which must be
+- A time can follow an id too: (show: v5; {today}T12:00 to {today}T18:00). It must be
   within the three-day forecast. Give a time when the question or the words you mark name
   one ("tonight", "over the next 24 hours", "until 6 PM"): exactly those hours are played.
   Without it the whole forecast is played.
@@ -172,10 +179,9 @@ Show it on the map
   over the whole region for Everywhere:
   for sentences about the tide or how high the water is; depth is the sea floor itself, its
   relief in 3D with the deepest point marked: for how deep it is, sills, basins and canyons; drifters are those in the
-  water, arriving those that come into it; drifter is single ones, by the id
-  that find_drifters gives instead of a water: (show: drifter; 12-345); plumes is salinity with the plume's edge;
-  samples is where bottles were taken; sample is a single one beside the model, by its id
-  from samples_against_model, with the variable: (show: sample@salt; 1234); place is only where it is. The first seven can
+  water, arriving those that come into it; plumes is salinity with the plume's edge;
+  samples is where bottles were taken; place is only where it is. A single drifter or sample
+  is shown by its id only. The first seven can
   have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom). Bottom values are
   drawn on the sea floor and those of a depth as a level sheet above it. Always give the depth
   when the sentence is about water below the surface, and @surface when the question was about
@@ -231,7 +237,7 @@ def _generate(model, contents, seconds_left, mode) -> Iterator[dict]:
     body = {
         "systemInstruction": {"parts": [{"text": INSTRUCTIONS.format(
             today=f"{now:%Y-%m-%d}",
-            layers=", ".join(FIELDS + OTHERS))}]},
+            layers=", ".join(FIELDS + [other for other in OTHERS if other not in ("drifter", "sample")]))}]},
         # The time is said last: Gemini is quicker with a beginning that it has
         # seen before, which it has not if that changes every minute
         "contents": [*contents[:-1], {**contents[-1], "parts": [
@@ -347,6 +353,7 @@ def answer(messages, context="") -> Iterator[dict]:
     # What it would look up first is looked up before it is asked, which saves
     # its first reply
     is_ready = False
+    cited = Cited()
     question = messages[-1]["text"]
     asked = [m["text"] for m in messages if m["role"] == "user"]
     # The one picked is what is meant, whatever was named before
@@ -385,13 +392,14 @@ def answer(messages, context="") -> Iterator[dict]:
                  in zip(calls, results) if "error" not in result]
         is_ready = bool(found)
         contents[-1]["parts"] += [
-            {"text": f"[Already looked up: {name} {json.dumps(arguments)}: {json.dumps(result)}]"}
+            {"text": f"[Already looked up: {name} {json.dumps(arguments)}: "
+                     f"{json.dumps(cited.tag(name, arguments, result))}]"}
             for name, arguments, result in found]
     if EVERYTHING.search(question):
         contents[-1]["parts"].append({"text": LEAVE_NOTHING_OUT})
     level, when = level_asked(question), time_asked(question, timezone.now())
     about = waters or named_in(context, meant)
-    asking = contents, question, meant, about, level, when
+    asking = contents, question, meant, about, level, when, cited
     *others, last = settings.GEMINI_MODELS
     for model in others:
         try:
@@ -438,14 +446,14 @@ def _question_back(arguments) -> Iterator[dict]:
         yield {"choices": list(dict.fromkeys(choices))[:MAX_CHOICES]}
 
 
-def _converse(model, contents, question, meant, about, level, when, deadline,
+def _converse(model, contents, question, meant, about, level, when, cited, deadline,
               patience, is_ready) -> Iterator[dict]:
     # Its own copy: a model starts afresh, without another's thought signatures
     contents = list(contents)
     lead, looked_up = None, []
     for round_number in range(MAX_ROUNDS):
-        marks = Marks(meant, level, when)
-        unmarked = Unmarked(marks.scenes, meant, about, level, when)
+        marks = Marks(meant, level, when, cited)
+        unmarked = Unmarked(marks.scenes, meant, about, level, when, cited)
         seconds_left = deadline - time.monotonic()
         if seconds_left <= 0:
             raise AskError("That took too long. Try a simpler question.", 504)
@@ -511,10 +519,10 @@ def _converse(model, contents, question, meant, about, level, when, deadline,
         # For the reader, to check: links are of no use to the model
         if sources := [source for result in found for source in result.pop("sources", [])]:
             yield {"sources": sources}
-        for call, result in zip(calls, found):
+        for call, (name, arguments), result in zip(calls, asked, found):
             lead = result.get(tools.MARK, lead)
             results.append({"functionResponse": {
-                "name": call["name"], "response": result,
+                "name": call["name"], "response": cited.tag(name, arguments, result),
                 **({"id": call["id"]} if "id" in call else {})}})
         contents.append({"role": "user", "parts": results})
     raise AskError("The assistant could not work that out. Try a simpler question.")

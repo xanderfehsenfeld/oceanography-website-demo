@@ -24,6 +24,8 @@ page.tsx (server)
 | `initialLat`, `initialLong`, `zoom` | Initial camera. `zoom` is in the **site (Leaflet) scale** |
 | `initialPitch` | Default `DEFAULT_3D_PITCH` (45). `PathwaysMap` passes `0` |
 | `layers` | `(ctx: { isDark, viewState }) => LayersList` — called every render, drawn on top of the basemap |
+| `fillBounds` | Opens filled with this area instead of at `initialLong` and `zoom`, whatever the map's size |
+| `focus`, `staysPut` | What to fly to when its `key` changes. When it becomes `null` the map goes back to where it opened, or with `staysPut` stays (see "When the camera moves") |
 | `onHover`, `onClick` | deck.gl `PickingInfo` callbacks |
 | `overlayLayers` | Same signature as `layers`, drawn last and not clipped to water: reticule, outlines, lines that cross land |
 | `hoverTarget` | `"none"` (default) or `"clickable"`: what the pointer is over, from the page's own hover state. `DeckMap` turns it into the cursor (`grab` / `pointer` / `grabbing`) |
@@ -37,6 +39,22 @@ page.tsx (server)
 | `fixedBounds` | Locks the map flat to an area, as a figure in an article: no pan, zoom, tilt or buttons (`BasinsMap`). Hover and tap still work |
 | `zoomable` | With `fixedBounds`: zoom in up to 8 times and pan, flat, never past the whole view (`hold-view.ts`; the forecast movies). The plain wheel still scrolls the page; Ctrl/Cmd + wheel zooms |
 | `landPanels` | `LandPanel[]`: legend, switches, charts. Drawn on the land when the view (flat or tilted) has room, at their home otherwise (see "Land panels") |
+
+### When the camera moves
+
+**The camera is the reader's. It moves at most once for each thing they do**, because every further flight loses them their place. This holds for every map:
+
+- Data that arrives, plays, or is cleared never moves the camera, and neither does a panel or card that opens or closes. Fit the view when the reader acts, not again when the data comes.
+- If where to look is only known with the data, wait and fly once then. Do not fly to a guess and correct it.
+- Tilting counts as a move. Tilt in the same flight.
+- Until the reader has moved a map, it may be fitted again without a transition when its size changes (`fillBounds`).
+
+In Ask the Data (`WaterMap.tsx`, `scenes.ts`) one question and its answer are one thing:
+
+- The camera flies to the water the question names while the answer is worked out, already tilted if the answer is likely to need it (`wantsTilt`). If it will likely be drifters, which leave that water, it waits for the answer (`wantsDrifters`).
+- What comes with the answer (`isArriving`) is shown from there. The camera moves a second time only if the answer cannot be seen from where it is: out of view or a speck (`isInView`), or needing a tilt on a flat map.
+- Pointing at a phrase moves nothing. A click on one may fly to it, once.
+- The × clears the data and leaves the camera (`staysPut`). "Clear" starts the page over, and goes back to the opening view.
 
 ### Zoom scale
 
