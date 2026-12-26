@@ -87,11 +87,10 @@ else:
 # [END cloudrun_django_csrf]
 
 # The assistant (world/ask/). Off without a key of either.
-# Claude is asked first, until this many dollars are spent in 31 days. The key is
-# not called ANTHROPIC_API_KEY, as Claude Code would then spend its credits too
+# Claude is asked first, and Gemini when its credits are used up. The key is not
+# called ANTHROPIC_API_KEY, as Claude Code would then spend its credits too
 CLAUDE_API_KEY = env("CLAUDE_API_KEY", default="")
 CLAUDE_MODEL = env("CLAUDE_MODEL", default="claude-opus-5-6")
-CLAUDE_BUDGET_DOLLARS = env.float("CLAUDE_BUDGET_DOLLARS", default=100)
 GEMINI_API_KEY = env("GEMINI_API_KEY", default="")
 # In order: the next is asked when one is busy or out of free requests
 GEMINI_MODELS = env.list("GEMINI_MODELS", default=[

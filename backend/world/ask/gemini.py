@@ -241,19 +241,12 @@ def _reply(model, contents, seconds_left, mode, now) -> Iterator[dict | None]:
         today=f"{now:%Y-%m-%d}",
         layers=", ".join(FIELDS + [other for other in OTHERS if other not in ("drifter", "sample")]))
     clock = f"[It is now {now:%A %Y-%m-%d %H:%M} Pacific time.]"
-    if model != settings.CLAUDE_MODEL:
-        yield from _with_signs_of_life(
-            _generate(model, instructions, contents, clock, seconds_left, mode))
-        return
-    if not claude.is_affordable():
-        raise Busy("The assistant has reached its limit. Try again later.", 429)
-    bill = claude.Bill()
-    try:
-        yield from _with_signs_of_life(claude.generate(
-            model, instructions, contents, clock, seconds_left, WRITING_SECONDS, mode, bill))
-    finally:
-        # Also when the reader has gone
-        claude.pay(bill)
+    if model == settings.CLAUDE_MODEL:
+        pieces = claude.generate(
+            model, instructions, contents, clock, seconds_left, WRITING_SECONDS, mode)
+    else:
+        pieces = _generate(model, instructions, contents, clock, seconds_left, mode)
+    yield from _with_signs_of_life(pieces)
 
 
 def _generate(model, instructions, contents, clock, seconds_left, mode) -> Iterator[dict]:
@@ -352,7 +345,7 @@ def _look_up(calls) -> Iterator[dict]:
 
 def models() -> list[str]:
     """Those that can be asked, in order"""
-    return [*([settings.CLAUDE_MODEL] if claude.is_affordable() else []),
+    return [*([settings.CLAUDE_MODEL] if settings.CLAUDE_API_KEY else []),
             *(settings.GEMINI_MODELS if settings.GEMINI_API_KEY else [])]
 
 

@@ -21,7 +21,6 @@ from world.ask.regions import water_name
 from world.ask.unmarked import Unmarked
 from world.ask.waters import find_water, lands, lands_in, meant_in, named_in, waters_round, which
 from world.ask.when import time_asked
-from world.models import AskUsage
 
 GEMINI = URL.format("test-model")
 START = datetime(2026, 12, 21, 16)
@@ -270,7 +269,7 @@ class ToolTests(SimpleTestCase):
 
 
 @override_settings(GEMINI_API_KEY="key", GEMINI_MODELS=["test-model"], CLAUDE_API_KEY="",
-                   CLAUDE_MODEL="claude-opus-5-6", CLAUDE_BUDGET_DOLLARS=100, ASK_DAILY_LIMIT=2)
+                   CLAUDE_MODEL="claude-opus-5-6", ASK_DAILY_LIMIT=2)
 class AskViewTests(TestCase):
     def ask(self, text="Where is Hood Canal?"):
         return self.client.post("/api/ask", json.dumps(
@@ -571,7 +570,7 @@ class AskViewTests(TestCase):
         return sent
 
     @override_settings(CLAUDE_API_KEY="key")
-    def test_claude_is_asked_first_and_paid_for(self):
+    def test_claude_is_asked_first(self):
         thought = {"type": "thinking", "thinking": "", "signature": "s"}
         use = {"type": "tool_use", "id": "1", "name": "find_place", "input": {"name": "Hood Canal"}}
         sent = self.claude([thought, use], [{"type": "text", "text": "West of Seattle."}])
@@ -586,22 +585,15 @@ class AskViewTests(TestCase):
                          ["thinking", "tool_use"])
         [result] = second["messages"][2]["content"]
         self.assertEqual((result["type"], result["tool_use_id"]), ("tool_result", "1"))
-        # Twice 100,000 tokens read at $4 a million and 5000 written at $20
-        self.assertEqual(float(AskUsage.objects.get().claude_dollars), 1.0)
 
     @responses.activate
     @override_settings(CLAUDE_API_KEY="key")
     def test_gemini_is_asked_when_the_credits_are_used_up(self):
-        sent = self.claude(400)
+        sent = self.claude(400, 429)
         self.reply({"text": "Yes."})
-        self.assertEqual(self.ask().json()["answer"], "Yes.")
-        # Those of 31 days count, and then it is not even tried
-        today = timezone.now().date()
-        AskUsage.objects.create(day=today - timedelta(days=30), claude_dollars=99.5)
-        self.assertEqual(self.ask().json()["answer"], "Yes.")
-        self.assertEqual(len(sent), 1)
-        AskUsage.objects.filter(day__lt=today).update(day=today - timedelta(days=31))
-        self.assertEqual(gemini.models(), ["claude-opus-5-6", "test-model"])
+        for _ in range(2):
+            self.assertEqual(self.ask().json()["answer"], "Yes.")
+        self.assertEqual(len(sent), 2)
 
     def test_refuses_what_is_not_a_question(self):
         self.assertEqual(self.ask("x" * 1001).status_code, 400)
