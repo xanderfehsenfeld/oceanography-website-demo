@@ -49,7 +49,7 @@ def in_full(messages, context) -> str | None:
     """The last message as a whole question; None when it is one, or when it
     is not clear what it would be"""
     typed = messages[-1]["text"].strip()
-    if is_whole(typed) or len(typed) > MAX_LENGTH:
+    if not settings.GEMINI_API_KEY or is_whole(typed) or len(typed) > MAX_LENGTH:
         return None
     before = [f"{m['role']}: {m['text'][:MAX_MESSAGE]}" for m in messages[:-1][-MESSAGES:]]
     said = "\n".join(["Conversation so far:", *(before or ["(none)"]),

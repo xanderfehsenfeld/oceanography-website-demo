@@ -69,10 +69,11 @@ class DrifterTrack(models.Model):
 
 class AskUsage(models.Model):
     """How many questions the assistant has answered on a day (UTC), for its
-    daily limit."""
+    daily limit, and what Claude cost, for its budget."""
 
     day = models.DateField(primary_key=True)
     questions = models.PositiveIntegerField(default=0)
+    claude_dollars = models.DecimalField(max_digits=10, decimal_places=6, default=0, db_default=0)
 
 
 class ModelNote(models.Model):

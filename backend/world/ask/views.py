@@ -12,7 +12,7 @@ from django.views.decorators.http import require_http_methods
 
 from world.models import AskUsage
 
-from .gemini import AskError, answer
+from .gemini import AskError, answer, models
 from .outlines import plumes_json
 from .rivers import RIVERS
 from .scenes import without_marks
@@ -80,7 +80,7 @@ def _whole(events) -> dict:
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
 def ask(request):
-    enabled = bool(settings.GEMINI_API_KEY)
+    enabled = bool(models())
     if request.method == "GET":
         return JsonResponse({"enabled": enabled})
     if not enabled:

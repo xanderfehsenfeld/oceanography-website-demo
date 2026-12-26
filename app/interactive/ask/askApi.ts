@@ -43,7 +43,7 @@ export interface AnswerSoFar {
   choices?: string[]
   /** What it answers, in full, when only a few words were typed */
   question?: string
-  /** Which of Gemini's models writes it */
+  /** Which model of Claude or Gemini writes it */
   model?: string
 }
 

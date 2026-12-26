@@ -92,18 +92,27 @@ deploying. `archive_drifters --from-cache` archives the past forecasts that
 ## The assistant
 
 `/api/ask` answers questions about the data, for the website's page
-`/interactive/ask`. Google's Gemini picks from the
+`/interactive/ask`. Anthropic's Claude, or Google's Gemini, picks from the
 read-only tools in `world/ask/tools.py`, we run them, and it words the answer;
 it never sees the database. To let it answer something new, add a tool there.
 
-It is off until there is a key. Settings, in `.env` locally and in the
+It is off until there is a key of either. Claude is asked first; Gemini when
+Claude has no credits left, has spent its budget, or does not work. Settings, in `.env` locally and in the
 `django_settings` secret in production:
 
 | Setting | Default | |
 |---|---|---|
+| `CLAUDE_API_KEY` | none | from the [Claude Console](https://platform.claude.com/keys/api-keys) |
+| `CLAUDE_MODEL` | `claude-opus-5-6` | or `claude-sonnet-5-6`, `claude-haiku-5-5`; another needs its price in `ask/claude.py` |
+| `CLAUDE_BUDGET_DOLLARS` | 100 | Claude is not asked once this much, less $1, was spent in the last 31 days |
 | `GEMINI_API_KEY` | none | from [AI Studio](https://aistudio.google.com/apikey) |
 | `GEMINI_MODELS` | `gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3.8-flash` | the next is asked when one is busy or out of free requests |
-| `ASK_DAILY_LIMIT` | 100 | questions a day over all visitors; each takes about 2 to 4 requests to Gemini |
+| `ASK_DAILY_LIMIT` | 100 | questions a day over all visitors; each takes about 2 to 4 requests to the model |
+
+What Claude costs is worked out from each reply's tokens and added up by day in
+`AskUsage.claude_dollars`. It covers this site only, and a reply that is broken off
+is an estimate. The limit that always holds is the Console's: give the key a
+workspace of its own with a spend limit, and leave auto-reload off.
 
 The page sends the water picked on its map as `context` (up to 3000
 characters). It goes only into that reader's own question. All analysis is
@@ -126,12 +135,12 @@ here; the page only draws and asks:
 - `ask/samples.py` has the bottle and CTD casts of 2013-2023, in
   `world/data/samples.json.gz`, written by `pnpm run samples:build`.
 - `ask/cited.py` gives an id to each thing that the tools find and the map can
-  show, `"bottom [v5]": [30.87, 30.84]`. Gemini marks a phrase with that id,
+  show, `"bottom [v5]": [30.87, 30.84]`. The model marks a phrase with that id,
   `[phrase](show: v5)`, so the variable, depth and water shown are those of the
   value itself. If the number in the phrase is not one of the id's, but of one
-  other, that one is shown. For what has no id, or when Gemini uses none, there
+  other, that one is shown. For what has no id, or when the model uses none, there
   are the marks in words below.
-- `ask/scenes.py` is what the map shows for a phrase. Gemini marks phrases as
+- `ask/scenes.py` is what the map shows for a phrase. The model marks phrases as
   `[phrase](show: layer@level; Water; from to until)`; a mark that makes sense
   becomes `[phrase](#1)` and a scene, any other becomes plain words.
 

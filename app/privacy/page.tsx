@@ -52,8 +52,9 @@ export default function Privacy() {
       </p>
       <h2>The assistant</h2>
       <p>
-        Whatever you choose here, questions in Ask the Data go to Google&rsquo;s
-        Gemini to be answered, and Google may read and keep them.
+        Whatever you choose here, questions in Ask the Data go to
+        Anthropic&rsquo;s Claude or Google&rsquo;s Gemini to be answered, and
+        Anthropic, Google or both may read and keep them.
       </p>
     </article>
   )
