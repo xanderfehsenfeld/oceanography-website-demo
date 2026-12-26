@@ -1,8 +1,10 @@
+import { seaFloorHeight, SHORE_HEIGHT_M } from "../bathymetry"
 import { describe, expect, test } from "vitest"
 
 import { Martini } from "../martini"
 import {
   buildMesh,
+  landHeight,
   cornerGrid,
   decodeTerrarium,
   despike,
@@ -142,12 +144,12 @@ describe("buildMesh", () => {
   const hills = () =>
     grid(TILE_PX, (x, y) => (x < 100 ? -40 : 60 + 30 * Math.sin(x / 9) * Math.cos(y / 11)))
 
-  test("water and low ground are flat at the water level; land keeps its height", () => {
+  test("water and low ground are flat at the water level; land rises on its curve", () => {
     const mesh = buildMesh(hills(), job)
     expect(mesh.inland).toBe(false)
     expect(mesh.minZ).toBe(WATER_LEVEL_M * TERRAIN_EXAGGERATION)
-    expect(mesh.maxZ).toBeGreaterThan(60 * TERRAIN_EXAGGERATION)
-    expect(mesh.maxZ).toBeLessThan(91 * TERRAIN_EXAGGERATION)
+    expect(mesh.maxZ).toBeGreaterThan(landHeight(60) * TERRAIN_EXAGGERATION)
+    expect(mesh.maxZ).toBeLessThan(landHeight(91) * TERRAIN_EXAGGERATION)
   })
 
   test("positions stay inside the tile's bounds and normals point up on water", () => {
@@ -164,6 +166,13 @@ describe("buildMesh", () => {
       (i) => mesh.positions[i * 3] === minX && mesh.positions[i * 3 + 1] === maxY
     )!
     expect(Array.from(mesh.normals.slice(corner * 3, corner * 3 + 3))).toEqual([-0, -0, 1])
+  })
+
+  test("land rises as steeply as the sea floor falls", () => {
+    for (const metres of [10, 100, 1000])
+      expect(landHeight(WATER_LEVEL_M + metres) - WATER_LEVEL_M).toBeCloseTo(
+        SHORE_HEIGHT_M - seaFloorHeight(metres)
+      )
   })
 
   test("a skirt hangs below every edge, so neighbouring tiles cannot gap", () => {
@@ -202,7 +211,10 @@ describe("buildMesh", () => {
 
   test("only the first tile set is despiked", () => {
     const spiked = () => grid(TILE_PX, (x, y) => (x === 128 && y === 128 ? 900 : 50))
-    expect(buildMesh(spiked(), { ...job, legacy: true }).maxZ).toBe(50 * TERRAIN_EXAGGERATION)
+    expect(buildMesh(spiked(), { ...job, legacy: true }).maxZ).toBeCloseTo(
+      landHeight(50) * TERRAIN_EXAGGERATION,
+      2
+    )
     // version 2 is cleaned when it is built: what it says is the ground
     expect(buildMesh(spiked(), job).maxZ).toBeGreaterThan(400)
   })

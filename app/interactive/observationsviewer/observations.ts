@@ -90,6 +90,8 @@ export interface CastData {
   source: string
   /** depth of the deepest bottle, m */
   maxDepth: number
+  /** where its bottles were closed, m, shallowest first */
+  depths: number[]
   profiles: Partial<Record<FieldKey, Profile>>
 }
 
@@ -170,6 +172,7 @@ export function parseBottles(
     casts.set(id, {
       source: table.source[rows[0]],
       maxDepth: -table.z[rows[rows.length - 1]],
+      depths: [...new Set(rows.map((row) => -table.z[row]))],
       profiles,
     })
   }
