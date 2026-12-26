@@ -119,6 +119,19 @@ they exist, and whole days where they do not.
 | `BACKEND_URL` | the deployed Cloud Run service | Backend that `/api/forecast/drifters/…` is proxied to |
 | `NEXT_PUBLIC_OCEAN_DATA_BASE` | the `oceanography-gis-ocean-data` bucket | Where the ocean pipeline's output is read from; `/data/ocean` for output generated locally |
 | `NEXT_PUBLIC_TERRAIN_TILES_URL` | self-hosted bare-earth tiles | Another copy of our own elevation tiles (`…/{z}/{x}/{y}.bin`; the tile set's `manifest.json` names its real files), such as a local build from `tiles/terrain`; a production build ignores other hosts |
+| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` | none: nothing is recorded | PostHog's public project token (`phc_…`). With it, visitors are asked whether their visit may be recorded |
+| `NEXT_PUBLIC_POSTHOG_HOST` | `https://us.i.posthog.com` | `https://eu.i.posthog.com` for a project in the EU |
+
+### Visitor analytics
+
+PostHog (`lib/analytics/`) records visits, with replays that include the maps,
+only of visitors who allow it in the banner or in Settings; its code is not
+loaded for others. Session replay must also be switched on in the PostHog
+project. All typing is masked in replays but the question in Ask the Data. That
+page also sends `ask_question`, then `ask_answer`, `ask_failed` or `ask_stopped`,
+and `ask_scene_opened`, `ask_place_opened` and `ask_feedback`
+(`app/interactive/ask/askEvents.ts`). What is recorded is told on `/privacy`:
+keep that page true when you change this.
 
 ### Tests
 

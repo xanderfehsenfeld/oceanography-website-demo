@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest"
 
 import type { Scene } from "../scenes"
-import { levelNow, roughDepth } from "../SceneView"
+import { forecastRound, levelNow, roughDepth } from "../SceneView"
 import type { useScene } from "../useScene"
 
 const START = "2026-01-01T00:00:00Z"
@@ -35,4 +35,21 @@ test("roughDepth has no more digits than are known", () => {
   expect(roughDepth(3080, "imperial")).toBe("about 10,000 ft")
   expect(roughDepth(266, "metric")).toBe("about 270 m")
   expect(roughDepth(266, "imperial")).toBe("about 870 ft")
+})
+
+test("forecastRound is the drifters' own forecast, past the end of the tide's", () => {
+  const start = Date.parse(START)
+  const hour = (n: number) => new Date(start + n * 3_600_000).toISOString()
+  const times = [2, 6].map((n) => start + n * 3_600_000)
+  const stage = { driftHours: { set: { times } } } as ReturnType<
+    typeof useScene
+  >
+  const drifters = { ...scene, layer: "drifters" } as Scene
+  const played = (from: number, to: number) => ({
+    ...drifters,
+    from: hour(from),
+    to: hour(to),
+  })
+  expect(forecastRound(played(3, 6), stage)).toEqual(times)
+  expect(forecastRound(played(2, 6), stage)).toBeNull()
 })

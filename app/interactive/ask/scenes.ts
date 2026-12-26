@@ -259,7 +259,10 @@ const FURTHER = 1.5
 /** …or be this small a part of it, and still be seen well enough */
 const SMALLEST_PART = 1 / 8
 
-/** Whether a circle can be seen from where the camera went for another */
+/**
+ * Whether a circle can be seen from where the camera went for another. Its
+ * middle must be on the map: else most of it is not, however large that is.
+ */
 export function isInView(circle: Circle, seen: Circle) {
   const north = (circle.lat - seen.lat) * KM_PER_DEGREE
   const east =
@@ -267,6 +270,7 @@ export function isInView(circle: Circle, seen: Circle) {
     KM_PER_DEGREE *
     Math.cos((seen.lat * Math.PI) / 180)
   return (
+    Math.max(Math.abs(north), Math.abs(east)) <= seen.km / NEARER &&
     Math.hypot(north, east) + circle.km <= seen.km * FURTHER &&
     circle.km >= seen.km * SMALLEST_PART
   )

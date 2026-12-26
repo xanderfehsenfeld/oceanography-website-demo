@@ -4,6 +4,7 @@ and never writes a query."""
 
 import json
 import math
+from calendar import month_name
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -156,8 +157,9 @@ def _forecasts(area, first_date, last_date):
     there are dates."""
     kept = DriftForecast.objects.filter(
         tracks_filename=AREAS[_one_of(area, "area", AREAS)])
+    newest = list(kept[:1])
     if not first_date and not last_date:
-        chosen = list(kept[:1])
+        chosen = newest
     else:
         first = _day(first_date or last_date, "first_date")
         last = _day(last_date or first_date, "last_date")
@@ -165,6 +167,11 @@ def _forecasts(area, first_date, last_date):
                                   start__date__lte=last)[:MAX_FORECASTS + 1])
         if len(chosen) > MAX_FORECASTS:
             raise ToolError(f"at most {MAX_FORECASTS} forecasts at a time: narrow the dates")
+        if not chosen and newest and last > newest[0].start.date():
+            raise ToolError(
+                "the dates are those of release, not the days asked about, and none are released "
+                "then yet. Leave both dates out: the latest forecast covers from "
+                f"{_pacific(newest[0].start)} to {_pacific(newest[0].times[-1])}")
     if not chosen:
         raise ToolError("no archived forecast for those dates: see list_data")
     return chosen
@@ -362,11 +369,12 @@ def find_drifters(released_in=None, passes_through=None, ends_in=None, order="lo
     asked = {key: _water(water) for key, water in (
         ("released_in", released_in), ("passes_through", passes_through),
         ("ends_in", ends_in)) if water}
-    found = []
+    found, missing = [], []
     for area in AREAS:
         try:
             forecasts = _forecasts(area, first_date, last_date)
-        except ToolError:
+        except ToolError as error:
+            missing.append(error)
             continue  # the other area may have some
         for forecast in forecasts:
             for number, (path, where) in enumerate(_paths(forecast)):
@@ -374,6 +382,8 @@ def find_drifters(released_in=None, passes_through=None, ends_in=None, order="lo
                          "ends_in": where[-1:]}
                 if all(any(map(is_in, parts[key])) for key, (_, is_in) in asked.items()):
                     found.append((_length(path), _straight(path), forecast, number, path, where))
+    if len(missing) == len(AREAS):
+        raise missing[0]
     if not found:
         raise ToolError("no drifter does that: ask for less, or about a larger water")
 
@@ -1035,7 +1045,9 @@ def samples_against_model(water, variable="salt", year=None, calendar_month=None
                 "samples_then": "none", "samples_in_all": len(ever),
                 "nearest_in_time": samples.against_model(near, variable),
                 "note": "Say that there are none from then, and give the nearest one instead."}
-    which = "those asked for"
+    which = " ".join(str(part) for part in (
+        calendar_month and month_name[int(calendar_month)],
+        year and int(year) or "in 2013-2023") if part)
     chosen = can_compare
     if not year and not calendar_month:
         month = timezone.now().astimezone(PACIFIC).month
@@ -1126,7 +1138,14 @@ def _drifter_area(inside):
     """The drifter forecast that covers a water"""
     g = fields.grid()
     lat, lon = float(g["lat"][inside].mean()), float(g["lon"][inside].mean())
-    return "willapa_grays_harbor" if lat < 47.2 and lon < -123.5 else "puget_sound"
+    return "willapa_grays_harbor" if _on_coast(lat, lon) else "puget_sound"
+
+
+def drifter_hours(inside=None):
+    """When the drifters that the page shows for a water start and end; for
+    the whole map they are Puget Sound's"""
+    [forecast] = _forecasts("puget_sound" if inside is None else _drifter_area(inside), None, None)
+    return forecast.start, forecast.times[-1]
 
 
 def water_report(water):
@@ -1233,7 +1252,8 @@ _CIRCLE = {
     "radius_km": {"type": "NUMBER", "description": "0.1 to 50, default 3"},
     "area": {"type": "STRING", "enum": list(AREAS)},
     "first_date": {"type": "STRING", "description":
-                   "YYYY-MM-DD (UTC) of release. Leave out both dates for the latest forecast"},
+                   "YYYY-MM-DD (UTC) of release. Leave out both dates for the latest forecast, "
+                   "also for the days to come"},
     "last_date": {"type": "STRING", "description": "YYYY-MM-DD (UTC)"},
 }
 _WATER = {
@@ -1454,8 +1474,8 @@ def run_all(calls) -> list[dict]:
 
 def _on_coast(lat, lon):
     """Whether the coast's forecast of drifters is the one for a place, as on
-    the page (drifterSetAt in useScene.ts)"""
-    return (lat < 47.2) & (lon < -123.5)
+    the page (drifterSetAt in useScene.ts): south of the Strait of Juan de Fuca"""
+    return (lat < 48) & (lon < -123.5)
 
 
 def _area_of(asked) -> str | None:

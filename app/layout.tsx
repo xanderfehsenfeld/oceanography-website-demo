@@ -1,9 +1,9 @@
 import type { Metadata } from "next"
 import { Gelasio, Inter } from "next/font/google"
 import { Providers } from "@/providers"
-import { GoogleTagManager } from "@next/third-parties/google"
 
 import { Settings } from "@/types/settings"
+import { Analytics } from "@/components/analytics/analytics"
 import { Footer } from "@/components/navigation/footer"
 import { Navbar } from "@/components/navigation/navbar"
 import { SidebarFrame } from "@/components/sidebar/frame"
@@ -53,10 +53,10 @@ export default async function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      {Settings.gtmconnected && <GoogleTagManager gtmId={Settings.gtm} />}
       <body className={`${inter.variable} ${gelasio.variable} font-regular`}>
         <Providers>
           <Navbar />
+          <Analytics />
           <main className="h-auto px-5 sm:px-8 has-[[data-full-width]]:px-0 md:has-[[data-map-frame]]:px-0">
             <SidebarFrame>{children}</SidebarFrame>
           </main>

@@ -546,15 +546,28 @@ export function SceneCard({
   )
 }
 
-/** Whether an answer plays only some of the forecast's hours. Not of single
- * drifters: their paths come with it, for just the hours they have */
-export function isPartOfForecast({ from, to, tide, paths }: Scene): boolean {
-  if (!from || !to || !tide || paths) return false
+/**
+ * The first and last hour of the whole forecast, UTC ms, where an answer plays
+ * only some of it: else null. Drifters have a forecast of their own, which can
+ * go on after the tide's. Not of single ones: their paths come with the
+ * answer, for just the hours they have.
+ */
+export function forecastRound(
+  { layer, from, to, tide, paths }: Scene,
+  { driftHours }: Pick<Stage, "driftHours">
+): [first: number, last: number] | null {
+  if (!from || !to || !tide || paths) return null
+  const isDrift = layer === "drifters" || layer === "arriving"
+  // Not known until they are loaded
+  if (isDrift && !driftHours) return null
   const start = Date.parse(tide.start)
-  return (
-    Date.parse(from) > start ||
-    Date.parse(to) < start + (tide.metres.length - 1) * HOUR_MS
-  )
+  const [first, last] = driftHours
+    ? [driftHours.set.times[0], driftHours.set.times.at(-1)!]
+    : [start, start + (tide.metres.length - 1) * HOUR_MS]
+  const [begin, end] = [Date.parse(from), Date.parse(to)]
+  return begin > first || end < last
+    ? [Math.min(first, begin), Math.max(last, end)]
+    : null
 }
 
 /**
@@ -574,28 +587,30 @@ export function SceneDock({
   const { from, span } = stage
   const { tide } = scene
   const system = useUnitSystem()
-  const isPart = isPartOfForecast(scene)
+  const [first, last] = forecastRound(scene, stage) ?? [null, null]
+  const isPart = first !== null
   const strip = useMemo(() => {
     if (from === null || !tide) return null
     const metres = tide.metres.map((level) => level ?? NaN)
     const start = Date.parse(tide.start)
     // Of a part of the forecast, the rest is there too: to play more of it
-    const [first, hours] = isPart ? [start, metres.length - 1] : [from, span]
-    const offset = (first - start) / HOUR_MS
+    const begin = first ?? from
+    const hours = last === null ? span : (last - begin) / HOUR_MS
+    const offset = (begin - start) / HOUR_MS
     const count = Math.round(hours * PER_HOUR) + 1
     return {
       metres,
       start,
-      first,
+      first: begin,
       times: Array.from(
         { length: count },
-        (_, i) => first + (i / PER_HOUR) * HOUR_MS
+        (_, i) => begin + (i / PER_HOUR) * HOUR_MS
       ),
       levels: Array.from({ length: count }, (_, i) =>
         tideAt(metres, offset + i / PER_HOUR)
       ),
     }
-  }, [from, span, tide, isPart])
+  }, [from, span, tide, first, last])
   /** Where the scene's hour 0 is on the strip */
   const skipped =
     strip && from !== null
