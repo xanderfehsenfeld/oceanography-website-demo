@@ -368,8 +368,7 @@ export function AskAnswers() {
             components={{ UserMessage, AssistantMessage }}
           />
         </div>
-        {/* With room to bring the newest question to the top */}
-        <div className="min-h-[40%] shrink-0 border-t pt-2">
+        <div className="shrink-0 border-t pt-2">
           <Disclaimer />
         </div>
       </div>
