@@ -12,6 +12,7 @@ import {
   tideIn,
   upTo,
   wantsDrifters,
+  wantsSection,
   wantsTilt,
   watersNamedIn,
   withoutLinks,
@@ -300,6 +301,18 @@ describe("the tide in another water", () => {
     expect(tideIn({ ...tide, waters: [] }, sound)).toBeNull()
     expect(tideIn({ ...tide, layer: "temp" }, sound)).toBeNull()
   })
+})
+
+test("a question tells whether its answer is a cross-section", () => {
+  for (const question of [
+    "Is Hood Canal layered?",
+    "Show a cross section of the strait",
+    "How deep does the fresh water go in Bellingham Bay?",
+    "How does oxygen change with depth?",
+  ])
+    expect(wantsSection(question), question).toBe(true)
+  for (const question of ["How deep is Hood Canal?", "How warm is it?"])
+    expect(wantsSection(question), question).toBe(false)
 })
 
 test("a question tells whether its answer is seen tilted, or is of drifters", () => {

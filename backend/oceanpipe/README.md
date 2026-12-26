@@ -164,7 +164,7 @@ between about 14:30 and 17:30 UTC. The bucket can't be listed and sends no
 CORS headers, so the browser could not read it even if the files were small.
 
 ```bash
-# The newest complete forecast (~2 min, ~1.2 GB streamed, writes ~75 MB)
+# The newest complete forecast (~2 min, ~1.2 GB streamed, writes ~100 MB)
 uv run --group pipeline python -m oceanpipe.forecast
 
 # A quick test: two times of two variables, somewhere else
@@ -172,10 +172,17 @@ uv run --group pipeline python -m oceanpipe.forecast --steps 2 --vars temp,PH --
 ```
 
 It writes full-resolution frames, one per region, variable, level and time
-(1,378 files of 10-200 KB), into `forecast/<YYYY-MM-DD>/`, then that
+(about 2,600 files of 10-200 KB), into `forecast/<YYYY-MM-DD>/`, then that
 forecast's `manifest.json`, then `forecast/latest.json`. A forecast with a
 manifest is complete and is not written again, so the job can run twice a
 day. Forecasts more than 4 days older than the newest are deleted.
+
+The page's cross-sections need more depths than its map can show. Those
+(`Region.between`: 20 and 50 m, and 500 to 2500 m on the whole coast) are
+written as frames like the others, about 29 MB of a forecast. They are not in
+the manifest's `series`, which is what a reader can pick, but in the region's
+`sections`: `levels` (from the surface down), `hours`, and `depth`, the file
+with the model's sea floor (`<region>/depth.bin.gz`, 16 bits).
 
 In the cloud it is the `ocean-forecast` job, started by Cloud Scheduler at
 18:30 and 22:00 UTC. `oceanpipe/schedule-forecast.sh` sets up both (run it

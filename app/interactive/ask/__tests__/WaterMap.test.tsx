@@ -210,3 +210,25 @@ test("it goes on to an answer that is out of view, and to a phrase clicked", () 
   expect(away?.key).not.toBe(clicked?.key)
   expect(further?.key).not.toBe(away?.key)
 })
+
+test("the camera looks at a cross-section from its side, with north behind", () => {
+  const line: [number, number][] = [
+    [0.5, -0.5],
+    [0.5, 0.5],
+  ]
+  const [flight] = flights({
+    scene: { layer: "section", line, ends: ["West", "East"] },
+    area: { lat: 0.5, lng: 0, km: 60 },
+    isArriving: true,
+  })
+  expect(flight).toMatchObject({
+    points: [
+      [-0.5, 0.5],
+      [0.5, 0.5],
+    ],
+    pitch: 58,
+  })
+  expect(
+    Math.abs((flight as unknown as { bearing: number }).bearing)
+  ).toBeLessThan(1)
+})

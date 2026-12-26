@@ -50,6 +50,15 @@ def time_asked(question, now) -> str | None:
     return _hours(midnight + timedelta(hours=first), midnight + timedelta(hours=last))
 
 
+def is_now(when, now) -> bool:
+    """Whether the hours a question is about, as time_asked gives them, have now
+    in them. A question that names no time is about now."""
+    if when is None:
+        return True
+    begin, _, until = when.partition(" to ")
+    return begin <= f"{now.astimezone(PACIFIC):%Y-%m-%dT%H:%M}" <= until
+
+
 # Which day is meant is known without the question
 SURE = re.compile(r"\b(tonight|overnight)\b")
 

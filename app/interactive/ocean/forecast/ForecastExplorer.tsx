@@ -14,6 +14,11 @@ import useSWR from "swr"
 import { whenIdle } from "@/lib/idle"
 import { makeColorScale } from "@/lib/ocean/colormap"
 import {
+  bearingFacing,
+  leftToRight,
+  type LinePoint,
+} from "@/lib/ocean/draw-section"
+import {
   bracket,
   cellValue,
   decodeFrame,
@@ -36,6 +41,7 @@ import { useUrlState } from "@/lib/url-state"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import ColorLegend from "@/components/charts/color-legend"
 import HoverStrip from "@/components/charts/hover-strip"
+import type { SectionHover } from "@/components/charts/section-plot"
 import TideLine from "@/components/charts/tide-line"
 import TimeSeriesChart, {
   type ChartSeries,
@@ -43,8 +49,12 @@ import TimeSeriesChart, {
 import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientFieldMap from "@/components/map/client-field-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
+import type { MapFocus } from "@/components/map/deck/deck-map"
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
-import { fillingCamera } from "@/components/map/deck/land/map-frame"
+import {
+  fillingCamera,
+  useWideWindow,
+} from "@/components/map/deck/land/map-frame"
 import { useModelCheck } from "@/components/map/model-check"
 import { useUnitSystem } from "@/components/settings/unit-system"
 
@@ -55,6 +65,7 @@ import ExplorerLayout, {
 } from "../_shared/ExplorerLayout"
 import MapLegend from "../_shared/MapLegend"
 import { checkSpec } from "../_shared/modelCheck"
+import PanelButton from "../_shared/PanelButton"
 import PinList from "../_shared/PinList"
 import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins"
 import { placeRegions } from "../_shared/regionPlaces"
@@ -74,9 +85,11 @@ import {
 } from "./briefing"
 import { blurbsFor, seasonOf, summaryOf } from "./outlook-text"
 import OutlookPanel from "./OutlookPanel"
+import SectionDock, { SectionPrompt } from "./SectionDock"
 import { FORECAST_URL_STATE } from "./url-state"
 import { useForecastClock, useForecastFrames } from "./useForecastPlayback"
 import { useOutlook, type OutlookTarget } from "./useOutlook"
+import { useSection } from "./useSection"
 import {
   defaultRange,
   FORECAST_VARIABLES,
@@ -92,6 +105,14 @@ const HOUR_MS = 3_600_000
  * south of Puget Sound
  */
 const LOWEST_WATER = 1.3
+/** How far the map tilts to face a cross-section: low, as it stands upright */
+const SECTION_PITCH = 58
+/**
+ * On a phone the chart and the map are in one frame, which has to be taller,
+ * and the legend covers this much of the map's top, px
+ */
+const NARROW_SECTION_HEIGHT = "min-h-[54rem] max-h-[54rem]"
+const NARROW_LEGEND = 150
 /** Where the whole coast opens on a phone */
 const NARROW_CAMERA = [47.4, -123.4, 7.5]
 const PACIFIC = "America/Los_Angeles"
@@ -205,16 +226,29 @@ export default function ForecastExplorer({
     () => fetchForecastGrid(manifest!, regionId)
   )
 
+  // --------------------------------------------------------- cross-section
+  // Its line is in the address; before it has both ends it is only drawn
+  const [firstEnd, setFirstEnd] = useState<LinePoint | null>(null)
+  const [isPlacing, setIsPlacing] = useState(false)
+  const isWide = useWideWindow()
+  const linePoints = url.section as LinePoint[]
+  const hasSection = linePoints.length > 1
+  const isDrawing = isPlacing && !hasSection
+
   // What there is to show in this region: variables in the page's order, and
-  // the levels each has
+  // the levels each has. The height of the water has no depths to cut through
   const variables = FORECAST_VARIABLES.filter(
-    (v) => !region || region.series[v.id]
+    (v) =>
+      (!region || region.series[v.id]) &&
+      !(v.raised && (hasSection || isDrawing))
   )
   const variableId = url.variable
   const variable = variableById(
     variables.some((v) => v.id === variableId)
       ? variableId
-      : (variables[0]?.id ?? "salt")
+      : (variables.find((v) => v.id === "salt")?.id ??
+          variables[0]?.id ??
+          "salt")
   )
   const unit = shownUnit(variable.units, system)
   const levels = region
@@ -265,7 +299,23 @@ export default function ForecastExplorer({
   const [playing, setPlaying] = useState(false)
 
   const sel = { region: regionId, variable: variable.id, level }
-  const { loaded, failed } = useForecastFrames(manifest, sel, hours, shownHour)
+  const { loaded, failed } = useForecastFrames(
+    // A cross-section has frames of its own
+    hasSection ? undefined : manifest,
+    sel,
+    hours,
+    shownHour
+  )
+  const section = useSection({
+    manifest: hasSection ? manifest : undefined,
+    region: regionId,
+    grid,
+    variable: variable.id,
+    points: linePoints,
+    fromHour: shownHour,
+  })
+  const slice = section.at(shownHour)
+  const [sectionHover, setSectionHover] = useState<SectionHover | null>(null)
 
   // The two frames around the hour on the map, decoded, or null while they load
   const framesAt = (h: number) => {
@@ -277,7 +327,8 @@ export default function ForecastExplorer({
       return null
     return { a, b: b instanceof Uint8Array ? b : null, blend }
   }
-  const ready = (h: number) => framesAt(h) !== null
+  const ready = (h: number) =>
+    hasSection ? section.at(h) !== null : framesAt(h) !== null
   const current = framesAt(shownHour)
   const selKey = `${regionId}/${variable.id}/${level}`
   const fresh: Shown | null =
@@ -299,7 +350,9 @@ export default function ForecastExplorer({
   }
   const shown = fresh ?? (held?.key === selKey ? held : null)
   const blend = current?.blend ?? 0
-  const isLoading = !current && !failed
+  const isLoading = hasSection
+    ? !slice && !section.failed && !section.isDry
+    : !current && !failed
 
   const { waiting } = useForecastClock({
     playing,
@@ -313,17 +366,19 @@ export default function ForecastExplorer({
   const reducedMotion = useReducedMotion()
   const autoplayed = useRef(false)
   useEffect(() => {
-    if (autoplayed.current || !shown || reducedMotion) return
+    if (autoplayed.current || !(shown || slice) || reducedMotion) return
     autoplayed.current = true
     setPlaying(true)
-  }, [shown, reducedMotion])
+  }, [shown, slice, reducedMotion])
 
   // The colours fit the water in view, over every hour that plays, once the
   // map has come to rest; aragonite keeps 0-2, so that corrosive water (below
   // 1) always has the same colours
-  const title = variable.raised
-    ? variable.label
-    : `${levelLabel(level, system)} ${variable.label.toLowerCase()}`
+  const title = hasSection
+    ? `Cross-section: ${variable.label.toLowerCase()}`
+    : variable.raised
+      ? variable.label
+      : `${levelLabel(level, system)} ${variable.label.toLowerCase()}`
   const hasFixedRange = variable.id === "ARAG" || !!variable.raised
   const [colourView, setColourView] = useState<Box | null>(null)
   const framesIn = loaded === 0 ? 0 : loaded < (hours?.length ?? 0) ? 1 : 2
@@ -346,9 +401,10 @@ export default function ForecastExplorer({
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- recounted when the frames are first in, and all in
   }, [manifest, hours, grid, encoding, colourView, selKey, framesIn])
-  const range =
-    (!hasFixedRange && fitted?.key === selKey && fitted.range) ||
-    defaultRange(variable, series?.range)
+  const range = hasSection
+    ? defaultRange(variable, section.range ?? series?.range)
+    : (!hasFixedRange && fitted?.key === selKey && fitted.range) ||
+      defaultRange(variable, series?.range)
   const scale = useMemo(
     () => makeColorScale(variable.ramp(), range, variable.transform),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the range's values, not its identity
@@ -425,8 +481,61 @@ export default function ForecastExplorer({
     if (!next || next === regionId) return
     for (const p of pins) remove(p.id)
     // Each region's map opens where that region is
-    set({ region: next, camera: null, pins: [] })
+    set({ region: next, camera: null, pins: [], section: [] })
   }
+
+  // Where the camera went to face the line: once, when the line is placed (or
+  // the page opens with one), not as it is dragged
+  const [facing, setFacing] = useState<MapFocus | null>(null)
+  const face = (points: LinePoint[]) => {
+    const lats = points.map(([lat]) => lat)
+    const lngs = points.map(([, lng]) => lng)
+    setFacing({
+      key: JSON.stringify(points),
+      bounds: {
+        south: Math.min(...lats),
+        north: Math.max(...lats),
+        west: Math.min(...lngs),
+        east: Math.max(...lngs),
+      },
+      points: points.map(([lat, lng]) => [lng, lat]),
+      pitch: SECTION_PITCH,
+      coveredTop: isWide ? 0 : NARROW_LEGEND,
+      bearing: bearingFacing(points),
+    })
+  }
+  if (hasSection && !facing) face(linePoints)
+  if (!hasSection && facing) setFacing(null)
+
+  const placeEnd = ({ lat, lng }: { lat: number; lng: number }) => {
+    if (!firstEnd) return setFirstEnd([lat, lng])
+    if (firstEnd[0] === lat && firstEnd[1] === lng) return
+    setFirstEnd(null)
+    set({ section: leftToRight([firstEnd, [lat, lng]]) })
+  }
+  const startSection = () => {
+    set({ section: [] })
+    setSectionHover(null)
+    setFirstEnd(null)
+    setIsPlacing(true)
+  }
+  const endSection = () => {
+    set({ section: [] })
+    setSectionHover(null)
+    setFirstEnd(null)
+    setIsPlacing(false)
+  }
+  const isCancellable = isDrawing
+  useEffect(() => {
+    if (!isCancellable) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return
+      setFirstEnd(null)
+      setIsPlacing(false)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [isCancellable])
 
   const hoverValue = hover?.cell ? valueAtCell(hover.cell) : null
   const hoverKnown = hoverValue !== null && hoverValue === hoverValue
@@ -608,21 +717,29 @@ export default function ForecastExplorer({
           marks={variable.threshold ? [variable.threshold.value] : undefined}
         />
       )}
-      <p className="mt-0.5 text-[11px] opacity-75">
-        {
-          // The hints are for the surface: say which depth this is instead
-          level === "surface"
-            ? variable.hint
-            : variable.hint.replace(
-                "at the surface",
-                level === "bottom"
-                  ? "at the bottom"
-                  : `at ${levelLabel(level, system)}`
-              )
-        }
-        {variable.threshold &&
-          ` · notch: ${variable.threshold.label.toLowerCase()}`}
-      </p>
+      {hasSection ? (
+        <p className="mt-0.5 text-[11px] opacity-75 max-md:hidden">
+          LiveOcean&rsquo;s values at {section.section?.levels.length ?? 12}{" "}
+          depths, joined up. Every 4 hours. The map draws depths larger than
+          life; the numbers on it are the true ones.
+        </p>
+      ) : (
+        <p className="mt-0.5 text-[11px] opacity-75">
+          {
+            // The hints are for the surface: say which depth this is instead
+            level === "surface"
+              ? variable.hint
+              : variable.hint.replace(
+                  "at the surface",
+                  level === "bottom"
+                    ? "at the bottom"
+                    : `at ${levelLabel(level, system)}`
+                )
+          }
+          {variable.threshold &&
+            ` · notch: ${variable.threshold.label.toLowerCase()}`}
+        </p>
+      )}
       {/* four to a row, or three on a narrow card */}
       <div className="@container mt-1.5">
         <ToggleGroup
@@ -643,7 +760,7 @@ export default function ForecastExplorer({
           ))}
         </ToggleGroup>
       </div>
-      {levels.length > 1 && (
+      {levels.length > 1 && !hasSection && (
         // One row when the card is wide enough, and when it is drawn narrow,
         // three to a row: never wider than the card
         <div className="@container mt-1">
@@ -667,37 +784,72 @@ export default function ForecastExplorer({
           </ToggleGroup>
         </div>
       )}
-      <ToggleGroup
-        className="mt-1 flex w-full min-w-0 flex-wrap"
-        aria-label="Model"
-        value={regionId}
-        onValueChange={changeRegion}
-      >
-        {Object.keys(manifest?.regions ?? REGION_SETTINGS).map((id) => (
-          <ToggleGroupItem
-            key={id}
-            value={id}
-            className="flex-auto px-1"
-            title={manifest?.regions[id]?.label}
-          >
-            {REGION_SETTINGS[id]?.short ?? id}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      {!hasSection && !isDrawing && (
+        <ToggleGroup
+          className="mt-1 flex w-full min-w-0 flex-wrap"
+          aria-label="Model"
+          value={regionId}
+          onValueChange={changeRegion}
+        >
+          {Object.keys(manifest?.regions ?? REGION_SETTINGS).map((id) => (
+            <ToggleGroupItem
+              key={id}
+              value={id}
+              className="flex-auto px-1"
+              title={manifest?.regions[id]?.label}
+            >
+              {REGION_SETTINGS[id]?.short ?? id}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      )}
     </MapLegend>
   )
 
   const status = manifestError
     ? "No forecast to show"
-    : failed && !current
-      ? "Couldn't load this hour"
-      : waiting || isLoading
-        ? "Loading…"
-        : manifest
-          ? `${dockDate.format(shownTime)} · ${relative(shownTime, now).toLowerCase()}`
-          : "Loading…"
+    : hasSection
+      ? section.failed && !slice
+        ? "Couldn't load this hour"
+        : waiting || isLoading
+          ? "Loading…"
+          : `${dockDate.format(shownTime)} · ${relative(shownTime, now).toLowerCase()}`
+      : failed && !current
+        ? "Couldn't load this hour"
+        : waiting || isLoading
+          ? "Loading…"
+          : manifest
+            ? `${dockDate.format(shownTime)} · ${relative(shownTime, now).toLowerCase()}`
+            : "Loading…"
 
-  const controls = (
+  const nowOnStrip = nowHour >= 0 && nowHour <= lastHour ? nowHour : null
+  const controls = hasSection ? (
+    <SectionDock
+      label={manifest ? dockTime.format(shownTime) : "Forecast"}
+      status={status}
+      playing={playing}
+      onTogglePlay={() => setPlaying((p) => !p)}
+      onStep={step}
+      hour={shownHour}
+      lastHour={lastHour}
+      nowHour={nowOnStrip}
+      onHour={(h) => {
+        setPlaying(false)
+        setHourClamped(h)
+      }}
+      hourText={longFormat.format(shownTime)}
+      section={hold(section.section)}
+      slice={slice}
+      failed={section.failed}
+      isDry={section.isDry}
+      scale={scale}
+      variable={variable}
+      hover={sectionHover}
+      onHover={setSectionHover}
+      onNew={startSection}
+      onClose={endSection}
+    />
+  ) : (
     <TimeDock
       label={manifest ? dockTime.format(shownTime) : "Forecast"}
       status={status}
@@ -705,48 +857,66 @@ export default function ForecastExplorer({
       onTogglePlay={() => setPlaying((p) => !p)}
       onStep={(d) => step(d)}
       unit="hour"
+      extra={
+        <PanelButton
+          onClick={isDrawing ? endSection : startSection}
+          aria-pressed={isDrawing}
+          title="Cut through the water along a line you draw"
+          data-testid="section-button"
+        >
+          {isDrawing ? "Cancel" : "Cross-section"}
+        </PanelButton>
+      }
     >
-      {mooring && (
-        <TideLine mooring={mooring} hour={tideHour} withWind={showWind} />
+      {isDrawing ? (
+        <SectionPrompt hasFirst={!!firstEnd} />
+      ) : (
+        <>
+          {mooring && (
+            <TideLine mooring={mooring} hour={tideHour} withWind={showWind} />
+          )}
+          <HoverStrip
+            range={[0, times.length - 1]}
+            describe={(i) => {
+              const z = mooring?.zeta[i]
+              const w = mooring && showWind ? windAt(mooring.wind, i) : null
+              return (
+                <>
+                  <strong className="block">
+                    {longFormat.format(times[i])}
+                  </strong>
+                  {z !== undefined && z === z && (
+                    <span className="block">
+                      Sea level {signedLevel(z, system)}
+                    </span>
+                  )}
+                  {w && <span className="block">Wind {windText(w)}</span>}
+                </>
+              )
+            }}
+          >
+            <TimelineStrip
+              times={times.length > 1 ? times : [0, 1]}
+              values={mooring?.zeta}
+              selectedIndex={Math.round(shownHour)}
+              onSelectIndex={(i) => {
+                setPlaying(false)
+                setHourClamped(i)
+              }}
+              marker={
+                nowHour >= 0 && nowHour <= lastHour
+                  ? { time: now, label: "Now" }
+                  : undefined
+              }
+              bands={nightBands}
+              ticks={ticks}
+              label="Hour of the forecast"
+              formatValue={(v) => `sea level ${signedLevel(v, system)}`}
+              formatTime={(t) => longFormat.format(t)}
+            />
+          </HoverStrip>
+        </>
       )}
-      <HoverStrip
-        range={[0, times.length - 1]}
-        describe={(i) => {
-          const z = mooring?.zeta[i]
-          const w = mooring && showWind ? windAt(mooring.wind, i) : null
-          return (
-            <>
-              <strong className="block">{longFormat.format(times[i])}</strong>
-              {z !== undefined && z === z && (
-                <span className="block">
-                  Sea level {signedLevel(z, system)}
-                </span>
-              )}
-              {w && <span className="block">Wind {windText(w)}</span>}
-            </>
-          )
-        }}
-      >
-        <TimelineStrip
-          times={times.length > 1 ? times : [0, 1]}
-          values={mooring?.zeta}
-          selectedIndex={Math.round(shownHour)}
-          onSelectIndex={(i) => {
-            setPlaying(false)
-            setHourClamped(i)
-          }}
-          marker={
-            nowHour >= 0 && nowHour <= lastHour
-              ? { time: now, label: "Now" }
-              : undefined
-          }
-          bands={nightBands}
-          ticks={ticks}
-          label="Hour of the forecast"
-          formatValue={(v) => `sea level ${signedLevel(v, system)}`}
-          formatTime={(t) => longFormat.format(t)}
-        />
-      </HoverStrip>
     </TimeDock>
   )
 
@@ -873,36 +1043,39 @@ export default function ForecastExplorer({
       : null
   }
 
-  const landPanels: LandPanel[] = [
-    ...(pinChart
-      ? [
-          {
-            id: "pinChart",
-            title: "Pins",
-            priority: 2,
-            content: pinChart,
-            home: chartHome,
-            size: { width: 300, height: 340 },
-            narrow: 246,
-          },
-        ]
-      : []),
-    ...(outlookPanel
-      ? [
-          {
-            id: "outlook",
-            title: "Forecast in words",
-            // what the page is for: on the map, like the legend
-            priority: 1,
-            content: outlookPanel,
-            home: outlookHome,
-            // wide enough for a row's name, bar and longest badge
-            size: { width: 340, height: 330 },
-            narrow: 300,
-          },
-        ]
-      : []),
-  ]
+  // A cross-section needs the map to itself
+  const landPanels: LandPanel[] = hasSection
+    ? []
+    : [
+        ...(pinChart
+          ? [
+              {
+                id: "pinChart",
+                title: "Pins",
+                priority: 2,
+                content: pinChart,
+                home: chartHome,
+                size: { width: 300, height: 340 },
+                narrow: 246,
+              },
+            ]
+          : []),
+        ...(outlookPanel
+          ? [
+              {
+                id: "outlook",
+                title: "Forecast in words",
+                // what the page is for: on the map, like the legend
+                priority: 1,
+                content: outlookPanel,
+                home: outlookHome,
+                // wide enough for a row's name, bar and longest badge
+                size: { width: 340, height: 330 },
+                narrow: 300,
+              },
+            ]
+          : []),
+      ]
 
   return (
     <ExplorerLayout
@@ -924,17 +1097,47 @@ export default function ForecastExplorer({
               initialLat={camera.initial[0]}
               initialLong={camera.initial[1]}
               zoom={camera.initial[2]}
-              heightClassName={EXPLORER_MAP_HEIGHT}
+              heightClassName={
+                hasSection && !isWide
+                  ? NARROW_SECTION_HEIGHT
+                  : EXPLORER_MAP_HEIGHT
+              }
               grid={grid}
               values={hold(shown?.values)}
               valuesNext={hold(shown?.valuesNext)}
               blend={blend}
               scale={scale}
-              pins={toMapPins(pins, mapIsDark)}
+              pins={hasSection ? [] : toMapPins(pins, mapIsDark)}
               onMovePin={move}
               regionBox={null}
               onHover={onHover}
-              onClick={pinAt}
+              onClick={(at) => {
+                if (hasSection) return
+                if (isDrawing) placeEnd(at)
+                else pinAt(at)
+              }}
+              section={
+                hasSection || isDrawing
+                  ? {
+                      points: hasSection
+                        ? linePoints
+                        : firstEnd
+                          ? [firstEnd]
+                          : [],
+                      onPoints: (points) =>
+                        hasSection
+                          ? set({ section: points })
+                          : setFirstEnd(points[0]),
+                      drawn: hold(section.section),
+                      values: hold(slice?.values),
+                      valuesNext: hold(slice?.valuesNext),
+                      blend: slice?.blend ?? 0,
+                      hover: sectionHover,
+                      onHover: setSectionHover,
+                      focus: facing,
+                    }
+                  : null
+              }
               onViewChange={(view) => {
                 followView(view)
               }}
@@ -942,18 +1145,26 @@ export default function ForecastExplorer({
                 record({ camera: camera.toLink(at) })
                 setMapZoom(Math.round(at.zoom * 10) / 10)
               }}
-              wind={mapWind}
-              regions={placeRegions(grid?.regions, regionValue)}
+              wind={hasSection ? null : mapWind}
+              regions={
+                hasSection
+                  ? undefined
+                  : placeRegions(grid?.regions, regionValue)
+              }
               legend={legend}
-              check={checkSpec({
-                variable: variable.id,
-                level,
-                month: new Date(shownTime).getUTCMonth() + 1,
-                isForecast: true,
-              })}
+              check={
+                hasSection
+                  ? undefined
+                  : checkSpec({
+                      variable: variable.id,
+                      level,
+                      month: new Date(shownTime).getUTCMonth() + 1,
+                      isForecast: true,
+                    })
+              }
               landPanels={landPanels}
               readout={
-                hover && hoverKnown
+                hover && hoverKnown && !hasSection && !isDrawing
                   ? {
                       lat: hover.lat,
                       lng: hover.lng,
@@ -979,7 +1190,7 @@ export default function ForecastExplorer({
               surface={level === "surface" ? "sea-level" : "sea-floor"}
               depth={Number(level) || undefined}
               heights={
-                variable.raised
+                variable.raised && !hasSection
                   ? { base: range[0] * LOWEST_WATER, color: variable.raised }
                   : null
               }

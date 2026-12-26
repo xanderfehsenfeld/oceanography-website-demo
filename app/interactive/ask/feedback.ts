@@ -40,7 +40,7 @@ function describeScene(scene: Scene, answer: string, shown: string | null) {
     .filter(([, , id]) => +id === scene.id)
     .map(([, phrase]) => `“${phrase}”`)
   return [
-    `${scene.layer}${scene.level ? `@${scene.level}` : ""}`,
+    `${scene.layer}${(scene.level ?? scene.variable) ? `@${scene.level ?? scene.variable}` : ""}`,
     scene.water,
     scene.from && `${scene.from} to ${scene.to}`,
     phrases.join(", "),
