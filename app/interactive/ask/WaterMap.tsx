@@ -61,7 +61,9 @@ import type { useScene } from "./useScene"
 import {
   isDrawnAt,
   plumeAt,
+  raiseOutline,
   type OceanWaters,
+  type Outline,
   type Plume,
   type Water,
   type WaterBorder,
@@ -85,6 +87,8 @@ const shoreLine = new ShoreLineExtension()
 /** The pointer must move this far for other drifters, screen pixels */
 const LOOK_AGAIN_PX = 4
 const FLAT = { depthWriteEnabled: false } as const
+/** On the raised sea, not half in it */
+const ON_TOP = { ...FLAT, depthCompare: "always" } as const
 
 /** What is drawn of some waters: with all of a group, no lines within it */
 const drawnOf = (waters: OceanWaters | null, ids: readonly string[]) => {
@@ -188,7 +192,7 @@ export default function WaterMap({
   // The raised sea hides what is behind it: things are placed on it, and the
   // pointer is on whatever of it is in front
   const { map: field, heights } = stage
-  const raisedAt = (viewport: Viewport) =>
+  const raisedAt = (viewport: Pick<Viewport, "zoom">) =>
     field && heights
       ? raisedBy(
           {
@@ -349,20 +353,21 @@ export default function WaterMap({
 
   const highlight = (
     id: string,
-    { shapes, borders }: ReturnType<typeof drawnOf>,
+    { shapes, borders }: Outline,
     alpha: number,
-    opacity = 1
+    opacity = 1,
+    parameters: typeof FLAT | typeof ON_TOP = FLAT
   ) => [
-    new SolidPolygonLayer<WaterShape>({
+    new SolidPolygonLayer<Outline["shapes"][number]>({
       id: `water-${id}`,
       data: shapes,
       getPolygon: ({ polygon }) => polygon as never,
       getFillColor: [...LIT, alpha],
       opacity,
       updateTriggers: { getFillColor: alpha },
-      parameters: FLAT,
+      parameters,
     }),
-    new PathLayer<WaterBorder>({
+    new PathLayer<Outline["borders"][number]>({
       id: `water-${id}-border`,
       data: borders,
       getPath: ({ path }) => path,
@@ -370,17 +375,17 @@ export default function WaterMap({
       getWidth: 3,
       widthUnits: "pixels",
       opacity,
-      parameters: FLAT,
+      parameters,
     }),
     // The rest of its outline: the shape goes on inland, and is seen only up
     // to the shore
-    new SolidPolygonLayer<WaterShape, MaskExtensionProps>({
+    new SolidPolygonLayer<Outline["shapes"][number], MaskExtensionProps>({
       id: `water-${id}-shore`,
       data: shapes,
       getPolygon: ({ polygon }) => polygon as never,
       getFillColor: [...LIT, 255],
       opacity,
-      parameters: FLAT,
+      parameters,
       extensions: [shoreLine],
       maskId: SEA_MASK_ID,
       maskByInstance: false,
@@ -465,6 +470,7 @@ export default function WaterMap({
         if (!waters) return []
         // In steps, so that a layer is not made again at every frame of a zoom
         const zoom = Math.floor(viewState.zoom * 4) / 4
+        const raised = picked && raisedAt(viewState)
         return [
           ...(scene ? sceneLayers(scene, stage, isDark) : []),
           new SolidPolygonLayer<WaterShape>({
@@ -506,13 +512,15 @@ export default function WaterMap({
           ...(lit.shapes.length && !isChosenLit && !heights
             ? highlight("hover", lit, isPlace ? 70 : 0)
             : []),
-          // It stays while there is data, as an outline that hides none of it
-          ...(picked && !heights
+          // It stays while there is data, as an outline that hides none of it: on
+          // the raised sea, which would hide it
+          ...(picked
             ? highlight(
                 "picked",
-                chosen,
+                raised ? raiseOutline(chosen, raised.liftAt) : chosen,
                 isPlace ? 130 : 0,
-                reducedMotion ? 1 : pickedOpacity
+                reducedMotion ? 1 : pickedOpacity,
+                raised ? ON_TOP : FLAT
               )
             : []),
         ]

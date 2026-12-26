@@ -8,6 +8,7 @@ import {
   sequential,
   type ColorScale,
 } from "@/lib/ocean/colormap"
+import { decodeTable } from "@/lib/ocean/encoding"
 import {
   bracket,
   decodeFrame,
@@ -17,7 +18,7 @@ import {
   peekFrame,
   type ForecastManifest,
 } from "@/lib/ocean/forecast"
-import type { OceanGrid } from "@/lib/ocean/grid"
+import { cellIndex, nearestDataCell, type OceanGrid } from "@/lib/ocean/grid"
 import { hold } from "@/lib/ocean/held"
 import { regionAt } from "@/lib/places/regions"
 import type { DrifterSet } from "@/components/forecast-movie/drifters"
@@ -58,6 +59,8 @@ const PLAY_MS = 4500
 const MAX_HOURS_PER_S = 10
 /** Deeper than any of the inland waters */
 const ABYSS_M = 800
+/** Cells from the middle of a small water to the nearest that has a tide */
+const TIDE_CELLS = 4
 /** How long the end is held before it starts again */
 const HOLD_MS = 1500
 /** A long gap between animation frames (a hidden tab) must not skip hours */
@@ -398,6 +401,39 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     [isTide, scene, waterBounds, waters, grid.data]
   )
 
+  // An answer comes with the tide at its water. A water picked on the map
+  // instead has it from the frames that play, at its middle
+  const { data: cells } = grid
+  const tide = useMemo((): Scene["tide"] => {
+    if (!isTide || !scene || scene.tide) return scene?.tide
+    if (!spot || !frames.isWhole || !encoded || !cells || !manifest.data)
+      return undefined
+    const metres = decodeTable(encoded)
+    const { bytes, hours } = frames
+    const cell = nearestDataCell(
+      cells,
+      spot.lat,
+      spot.lng,
+      (cell) => !Number.isNaN(metres[bytes[0][cellIndex(cells, cell)]]),
+      TIDE_CELLS
+    )
+    if (!cell) return undefined
+    const levels = Array.from(
+      { length: hours.at(-1)! - hours[0] + 1 },
+      (): number | null => null
+    )
+    hours.forEach((hour, i) => {
+      levels[hour - hours[0]] = metres[bytes[i][cellIndex(cells, cell)]]
+    })
+    return {
+      where: scene.water,
+      start: new Date(
+        Date.parse(manifest.data.start) + hours[0] * HOUR_MS
+      ).toISOString(),
+      metres: levels,
+    }
+  }, [isTide, scene, spot, frames, encoded, cells, manifest.data])
+
   // ── drifters ──────────────────────────────────────────────────────────────
   // Fetched for any scene, such as that of the water a question names: it
   // takes a second or two to keep their paths off the land, and by the time
@@ -578,6 +614,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
           }
         : null,
     spot,
+    tide,
     depth,
     seaFloor: seaFloor.data ?? null,
     colours,
@@ -673,6 +710,8 @@ function useFrames(
     }
     return {
       bytes,
+      /** Those that can be had, from the start of the forecast */
+      hours: keptHours,
       isWhole: kept.length > 0 && bytes.length === kept.length,
       /** None of them can be had */
       isGone: steps.length > 0 && !kept.length,
