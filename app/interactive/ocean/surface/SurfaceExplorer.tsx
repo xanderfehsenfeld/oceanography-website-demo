@@ -315,7 +315,7 @@ export default function SurfaceExplorer({
           }}
         />
       }
-      status={error ? "Couldn't load this day" : isLoading ? "Loading…" : null}
+      status={error ?? (isLoading ? "Loading…" : null)}
       playing={playing}
       onTogglePlay={() => setPlaying((p) => !p)}
       onStep={(d) => step(d)}
