@@ -86,5 +86,12 @@ export default function config(phase) {
   if (phase === PHASE_DEVELOPMENT_SERVER || phase === PHASE_PRODUCTION_BUILD) {
     buildSearchIndex()
   }
+  if (phase === PHASE_PRODUCTION_BUILD) {
+    return {
+      ...nextConfig,
+      // Past Netlify: see app/interactive/ask/askApi.ts
+      env: { NEXT_PUBLIC_ANSWERS_URL: `${BACKEND_URL}/api/ask` },
+    }
+  }
   return nextConfig
 }

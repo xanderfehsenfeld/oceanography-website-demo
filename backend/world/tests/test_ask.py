@@ -600,6 +600,15 @@ class AskViewTests(TestCase):
         self.assertEqual(self.client.post(
             "/api/ask", "[]", content_type="application/json").status_code, 400)
 
+    def test_only_the_website_may_ask_from_a_browser(self):
+        site = "dreamy-dragon-8b4e86.netlify.app"
+        for origin, may in {f"https://{site}": True, f"https://deploy-preview-1--{site}": True,
+                            f"https://{site}.example.com": False}.items():
+            for response in (self.client.options("/api/ask", headers={"origin": origin}),
+                             self.client.get("/api/ask", headers={"origin": origin})):
+                self.assertEqual(
+                    response.get("Access-Control-Allow-Origin"), origin if may else None)
+
     @override_settings(GEMINI_API_KEY="")
     def test_is_off_without_a_key(self):
         self.assertEqual(self.client.get("/api/ask").json(), {"enabled": False})
