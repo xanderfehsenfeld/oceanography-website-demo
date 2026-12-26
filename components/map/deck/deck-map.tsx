@@ -321,6 +321,12 @@ export interface DeckMapProps {
    */
   openingBounds?: MapBounds | null
   /**
+   * The map opens filled with this area, `initialLat` in its middle, in place
+   * of at `initialLong` and `zoom`; again when its size changes, until the
+   * reader moves it or while it `staysPut`. A constant: a new object fits the map again.
+   */
+  fillBounds?: MapBounds
+  /**
    * Draw the latitude/longitude scales over the map in fullscreen. Turn off
    * for maps with their own overlays along the edges (e.g. a colour bar).
    */
@@ -352,9 +358,15 @@ export interface DeckMapProps {
   /**
    * What to fly to: whenever its `key` changes, the camera moves so that
    * `bounds` fill the part of the map that nothing covers. Back to where the
-   * map opened when it becomes null.
+   * map opened when it becomes null, unless `staysPut`.
    */
   focus?: MapFocus | null
+  /**
+   * Without a `focus` the camera stays where it is, whatever opens or closes
+   * on the map. Once this is no longer
+   * so, it goes back to where the map opened.
+   */
+  staysPut?: boolean
   /**
    * A panel over two fifths of the map, on its right. The controls, the credits and the land panels
    * keep clear of it. Only on a map that fills the window.
@@ -453,6 +465,47 @@ export function viewOfBounds(
   return { latitude, longitude, zoom, pitch: 0, bearing: 0 }
 }
 
+/**
+ * The flat camera that fills a map of this size with `bounds`, showing nothing
+ * beyond them to the west, north or south: all of their width, in the part
+ * left by what covers the map's `right` and `bottom`, px, with `latitude` in
+ * its middle. Where that is further out than the map goes, their east.
+ */
+export function viewToFill(
+  { west, south, east, north }: MapBounds,
+  latitude: number,
+  size: { width: number; height: number },
+  covered: { right: number; bottom: number }
+) {
+  // On a small map something must be left
+  const width = Math.max(80, size.width - covered.right)
+  const middle = Math.max(80, size.height - covered.bottom) / 2
+  const at = { ...size, longitude: east, latitude }
+  const widthZoom = Math.log2((width * 360) / (512 * (east - west)))
+  const fitted = new WebMercatorViewport({ ...at, zoom: widthZoom })
+  const [, y] = fitted.project([east, latitude])
+  const toNorth = y - fitted.project([east, north])[1]
+  const toSouth = fitted.project([east, south])[1] - y
+  const zoom = Math.min(
+    MAX_ZOOM,
+    Math.max(
+      MIN_ZOOM,
+      widthZoom + Math.max(0, Math.log2(middle / Math.min(toNorth, toSouth)))
+    )
+  )
+  const view = new WebMercatorViewport({ ...at, zoom }).panByPosition(
+    [east, latitude],
+    [width, middle]
+  )
+  return {
+    longitude: view.longitude ?? east,
+    latitude: view.latitude ?? latitude,
+    zoom,
+    pitch: 0,
+    bearing: 0,
+  }
+}
+
 /** Kept clear round what the map flies to, px; on the left are the buttons */
 const FOCUS_MARGIN = { left: 76, top: 36, right: 36, bottom: 36 }
 /** Closer than this the model's cells are all there is to see */
@@ -543,6 +596,7 @@ function DeckMap({
   placeLabels = true,
   fixedBounds,
   openingBounds,
+  fillBounds,
   zoomable = false,
   compactAttribution = false,
   coastline,
@@ -553,6 +607,7 @@ function DeckMap({
   landPanels: givenPanels,
   switches,
   focus = null,
+  staysPut = false,
   sidePanel,
   footer,
 }: DeckMapProps) {
@@ -671,13 +726,13 @@ function DeckMap({
   const [bottomHeight, setBottomHeight] = useState(0)
   useEffect(() => {
     const bottom = bottomRef.current
-    if (!(fillsWindow || fixedBounds) || !bottom) return
+    if (!(fillsWindow || fixedBounds || fillBounds) || !bottom) return
     const observer = new ResizeObserver(() =>
       setBottomHeight(bottom.offsetHeight)
     )
     observer.observe(bottom)
     return () => observer.disconnect()
-  }, [fillsWindow, fixedBounds])
+  }, [fillsWindow, fixedBounds, fillBounds])
 
   // How much of the map the side panel covers
   const sideRef = useRef<HTMLDivElement>(null)
@@ -692,18 +747,49 @@ function DeckMap({
     return () => observer.disconnect()
   }, [hasSide])
 
+  // ── opening filled with an area ───────────────────────────────────────────
+  // Not from what is on the map at the moment: a card that is closed, or a
+  // side panel that opens, must not move it
+  const columnWidth = fillsWindow ? CARD_WIDTH + SCALE_CLEARANCE : 0
+  const filled = useMemo(
+    () =>
+      fillBounds && size.width && size.height
+        ? viewToFill(fillBounds, initialLat, size, {
+            right: columnWidth,
+            bottom: bottomHeight,
+          })
+        : null,
+    [fillBounds, initialLat, size, columnWidth, bottomHeight]
+  )
+  // The view it was last filled with; false when a link said where to open
+  const [filledWith, setFilledWith] = useState<typeof filled | false>(
+    linked ? false : null
+  )
+  const isUnmoved =
+    filledWith === null ||
+    (filledWith !== false &&
+      camera.longitude === filledWith.longitude &&
+      camera.latitude === filledWith.latitude &&
+      camera.zoom === filledWith.zoom &&
+      camera.pitch === 0 &&
+      camera.bearing === 0)
+  if (filled && filled !== filledWith && isUnmoved && !staysPut) {
+    setFilledWith(filled)
+    setViewState((vs) => ({ ...vs, ...filled, transitionDuration: 0 }))
+  }
+
   // ── flying to what the page points at ─────────────────────────────────────
   const hasFlown = useRef(false)
   const flownAt = useRef(-Infinity)
   const fly = useEffectEvent(() => {
-    if (!focus && !hasFlown.current) return
+    if (!focus && (staysPut || !hasFlown.current)) return
     hasFlown.current = focus !== null
     const to: MapViewState = focus
       ? viewOfFocus(focus, size, {
           right: sideWidth,
           bottom: bottomRef.current?.offsetHeight ?? 0,
         })
-      : {
+      : filled ?? {
           latitude: initialLat,
           longitude: initialLong,
           zoom: toDeckZoom(zoom),
@@ -737,6 +823,10 @@ function DeckMap({
     fly()
     flownAt.current = performance.now()
   }, [focusKey, hasSize, hasSide, isSideMeasured])
+  const goBack = useEffectEvent(() => {
+    if (!focus && !staysPut) fly()
+  })
+  useEffect(() => goBack(), [staysPut])
   const focusPitch = focus?.pitch
   const tiltedFor = useRef(focusKey)
   const tilt = useEffectEvent(() => {

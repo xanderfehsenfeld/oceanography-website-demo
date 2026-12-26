@@ -70,6 +70,7 @@ A feature of a new kind gets its own `"use client"` component. `_tracks/DrifterT
 - Values that belong to the sea floor (bottom oxygen) are drawn on it: `surface="sea-floor"` on `FieldMap`.
 - Pass a field's typed arrays between components held: `values={hold(field)}` (`lib/ocean/held.ts`). A bare typed array as a prop costs React's development build about 250 ms every time it changes.
 - Numbers with a unit follow the reader's units setting: keep data, thresholds and scales metric, and write values through `shownUnit(units, useUnitSystem())` (`lib/units.ts`; its third argument is for a temperature **difference**). In the explanation, `<Measure of={200} unit="m" />` (`components/settings/measure.tsx`).
+- The camera moves at most once for each thing the reader does, never because data arrived ("When the camera moves" in `deckgl-and-map-patterns.md`).
 - Choose the default camera for a wide map (about 1100 x 620 px on a 1440 x 900 window), so the data fills it.
 
 ```tsx

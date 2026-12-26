@@ -11,6 +11,8 @@ import {
   pitchFor,
   tideIn,
   upTo,
+  wantsDrifters,
+  wantsTilt,
   watersNamedIn,
   withoutLinks,
   type Scene,
@@ -295,4 +297,17 @@ describe("the tide in another water", () => {
     expect(tideIn({ ...tide, waters: [] }, sound)).toBeNull()
     expect(tideIn({ ...tide, layer: "temp" }, sound)).toBeNull()
   })
+})
+
+test("a question tells whether its answer is seen tilted, or is of drifters", () => {
+  for (const question of [
+    "When is high tide in Elliott Bay?",
+    "How deep is Hood Canal?",
+    "Oxygen at the bottom of Hood Canal",
+  ])
+    expect(wantsTilt(question)).toBe(true)
+  expect(wantsTilt("How warm is Hood Canal?")).toBe(false)
+  expect(wantsDrifters("Where does water from Elliott Bay go?")).toBe(true)
+  expect(wantsDrifters("Show drifters in Elliott Bay")).toBe(true)
+  expect(wantsDrifters("Where is Elliott Bay warmest?")).toBe(false)
 })
