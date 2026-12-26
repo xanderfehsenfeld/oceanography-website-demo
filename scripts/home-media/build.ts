@@ -80,6 +80,13 @@ const ONLY_THE_MAP = `
   #map > *:not(:first-child) { visibility: hidden !important }
   #map > *:not(:first-child) * { visibility: hidden !important }
 `
+/** …but for what a clip keeps of what lies on the map */
+const alsoKeep = (selector: string) => `
+  #map > *:not(:first-child) ${selector},
+  #map > *:not(:first-child) ${selector} *,
+  #map > ${selector}:not(:first-child),
+  #map > ${selector}:not(:first-child) * { visibility: visible !important }
+`
 const onlyElement = (selector: string) => `
   nav, footer, aside, nextjs-portal { display: none !important }
   ${selector} { outline: 0 !important }
@@ -174,9 +181,9 @@ async function film(
   page: Page,
   seconds: number,
   dir: string,
-  during?: (page: Page) => Promise<void>
+  during?: ToolClip["during"]
 ) {
-  const frames: { file: string; at: number }[] = []
+  let frames: { file: string; at: number }[] = []
   let isFilming = true
   const session = await page.context().newCDPSession(page)
   session.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
@@ -193,11 +200,23 @@ async function film(
     maxWidth: FILM.width,
     maxHeight: FILM.height,
   })
-  await Promise.all([wait(page, seconds), during?.(page)])
+  const [, round] = await Promise.all([
+    wait(page, seconds + 0.4),
+    during?.(page),
+  ])
+  if (round) await wait(page, LOOP_FADE + 0.4)
   isFilming = false
   await session.send("Page.stopScreencast")
   if (frames.length < 2)
     throw new Error("Nothing moved: no frames were filmed.")
+  if (round) {
+    const [from, to] = round.map((ms) => ms / 1000)
+    // From the frame that was on the screen then
+    const first = frames.findLastIndex(({ at }) => at <= from)
+    frames = frames.slice(Math.max(0, first))
+    frames[0].at = from
+    seconds = to - from + LOOP_FADE
+  }
 
   // Each frame is shown for as long as it was on the screen
   const list = path.join(dir, "frames.txt")
@@ -210,7 +229,7 @@ async function film(
       })
       .join("\n")
   )
-  return list
+  return { list, seconds }
 }
 
 /** `input` as a looping clip: H.264, which every browser plays */
@@ -246,7 +265,8 @@ function encodeLoop(
 }
 
 async function toolClip(browser: Browser, clip: ToolClip, theme: Theme) {
-  const out = path.join(OUT, theme)
+  const out = path.join(OUT, theme, clip.folder ?? "")
+  const width = clip.width ?? CLIP_WIDTH
   mkdirSync(out, { recursive: true })
   const page = await openPage(browser, theme, clip.window ?? FILM)
   try {
@@ -270,7 +290,17 @@ async function toolClip(browser: Browser, clip: ToolClip, theme: Theme) {
           background: "var(--page)",
         })
       })
-    } else await page.addStyleTag({ content: ONLY_THE_MAP })
+    } else {
+      // A movie's page has close-ups too: the first map is the one
+      await page.evaluate(() =>
+        document
+          .querySelectorAll("#map")
+          .forEach((map, i) => i && map.removeAttribute("id"))
+      )
+      await page.addStyleTag({
+        content: ONLY_THE_MAP + (clip.keep ? alsoKeep(clip.keep) : ""),
+      })
+    }
     if (clip.flat) await page.getByTitle(/2D/).first().dispatchEvent("click")
     await wait(page, clip.settle ?? 12)
     await clip.prepare?.(page)
@@ -282,12 +312,16 @@ async function toolClip(browser: Browser, clip: ToolClip, theme: Theme) {
       if (still) {
         await page.screenshot({ path: shot })
       } else {
-        const seconds = clip.seconds ?? CLIP_SECONDS
-        const list = await film(page, seconds + 0.4, dir, clip.during)
+        const { list, seconds } = await film(
+          page,
+          clip.seconds ?? CLIP_SECONDS,
+          dir,
+          clip.during
+        )
         const file = path.join(out, `${clip.id}.mp4`)
         encodeLoop(
           ["-f", "concat", "-safe", "0", "-i", list],
-          `scale=${CLIP_WIDTH}:-2:flags=lanczos`,
+          `scale=${width}:-2:flags=lanczos`,
           seconds,
           file
         )
@@ -308,65 +342,11 @@ async function toolClip(browser: Browser, clip: ToolClip, theme: Theme) {
         )
       }
       const poster = path.join(out, `${clip.id}.webp`)
-      webp(shot, poster, `scale=${CLIP_WIDTH * 1.5}:-2:flags=lanczos`, 78)
+      webp(shot, poster, `scale=${width * 1.5}:-2:flags=lanczos`, 78)
       report(poster)
     })
   } finally {
     await page.close()
-  }
-}
-
-/** The same in both themes: the movies are drawn on white */
-function movieClips() {
-  const out = path.join(OUT, "movies")
-  mkdirSync(out, { recursive: true })
-  for (const { id, file, crop } of MOVIE_CLIPS) {
-    if (!isWanted("movies", id)) continue
-    console.log(`movie ${id}`)
-    const movie = path.join(process.cwd(), "public/videos", `${file}.mp4`)
-    const filter = `crop=${crop},scale=400:500:flags=lanczos`
-    const clip = path.join(out, `${id}.mp4`)
-    // One hour a frame, as in the movie, at its own 8 frames a second
-    ffmpeg(
-      "-i",
-      movie,
-      "-vf",
-      filter,
-      "-an",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "veryslow",
-      "-crf",
-      "30",
-      "-maxrate",
-      "350k",
-      "-bufsize",
-      "700k",
-      "-pix_fmt",
-      "yuv420p",
-      "-movflags",
-      "+faststart",
-      clip
-    )
-    report(clip)
-    const poster = path.join(out, `${id}.webp`)
-    ffmpeg(
-      "-ss",
-      "2",
-      "-i",
-      movie,
-      "-frames:v",
-      "1",
-      "-vf",
-      filter,
-      "-c:v",
-      "libwebp",
-      "-quality",
-      "80",
-      poster
-    )
-    report(poster)
   }
 }
 
@@ -409,9 +389,10 @@ async function hero(browser: Browser, theme: Theme) {
 }
 
 async function main() {
-  movieClips()
-
-  const clips = TOOL_CLIPS.filter(({ id }) => isWanted("tools", id))
+  const clips = [
+    ...TOOL_CLIPS.filter(({ id }) => isWanted("tools", id)),
+    ...MOVIE_CLIPS.filter(({ id }) => isWanted("movies", id)),
+  ]
   const wantsHero = isWanted("hero", "hero")
   if (!clips.length && !wantsHero) return
 

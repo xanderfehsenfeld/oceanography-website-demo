@@ -82,7 +82,7 @@ and kept in `public/home/`. After changing how a tool looks, make them again:
 ```bash
 pnpm run dev                       # in another terminal
 pnpm run home:media                # everything (about 15 minutes)
-pnpm run home:media currents bloom # only these
+pnpm run home:media currents ask   # only these
 ```
 
 The names, the camera of each clip and what happens in it are in

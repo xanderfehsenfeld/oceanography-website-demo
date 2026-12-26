@@ -51,7 +51,7 @@ export interface ToolLink extends HomeLink {
 }
 
 export interface MovieLink extends HomeLink {
-  /** public/home/movies/<media>.{webp,mp4} */
+  /** public/home/{light,dark}/movies/<media>.{webp,mp4} */
   media: string
 }
 
@@ -125,7 +125,6 @@ export const FORECAST_TOOLS = toolGroup("Forecasts", "forecasts", LuWaves, [
     href: "/interactive/ask",
     media: "ask",
     icon: LuMessageCircleQuestion,
-    still: true,
   },
   {
     href: "/interactive/ocean/forecast",
