@@ -373,6 +373,10 @@ describe("AskChat", () => {
     render(chat())
     await ask("How is it?")
     await screen.findByRole("button", { name: "Try again" })
+    const feedback = screen.getByRole("link", { name: "Give feedback" })
+    expect(
+      new URL(feedback.getAttribute("href")!).searchParams.get("answer")
+    ).toContain("The answer broke off.")
   })
 
   test("says so when it is switched off", async () => {

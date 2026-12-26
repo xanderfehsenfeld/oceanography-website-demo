@@ -32,6 +32,9 @@ steps:
       - "${_SERVICE_NAME}"
       - "--image=${_IMAGE}:${BUILD_ID}"
       - "--region=${_REGION}"
+      # The assistant takes up to about 500 MB. An instance that needs more
+      # than this is stopped, and the answers it is writing break off.
+      - "--memory=1Gi"
       - "--quiet"
 
   # The upstream-processing job runs the same code as the web service, so

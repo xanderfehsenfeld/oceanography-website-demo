@@ -455,7 +455,7 @@ function FeedbackLink({
     answer: textOf(message),
     error:
       status?.type === "incomplete" && status.error
-        ? String(status.error)
+        ? messageOf(status.error)
         : undefined,
     tools,
     scenes,
@@ -484,6 +484,12 @@ function FeedbackLink({
     </a>
   )
 }
+
+/** What assistant-ui keeps of an error is an object with its message */
+const messageOf = (error: unknown) =>
+  typeof error === "object" && error && "message" in error
+    ? String(error.message)
+    : String(error)
 
 const TryAgain = () => (
   <ActionBarPrimitive.Reload asChild>

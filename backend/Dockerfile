@@ -3,9 +3,10 @@ FROM python:3.14-slim-trixie
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 
-# Setup GDALd
+# The libraries that GeoDjango uses. Not gdal-bin and python3-gdal: they bring
+# programs, a second Python and headers, which nothing here needs.
 RUN apt-get update && \
-apt-get install -y binutils libproj-dev gdal-bin python3-gdal curl && \
+apt-get install -y --no-install-recommends libgdal36 libgeos-c1t64 && \
 rm -rf /var/lib/apt/lists/*
 
 # Copy the project into the image
@@ -18,6 +19,9 @@ ENV UV_NO_DEV=1
 # dependencies (psycopg2-binary) have no prebuilt wheels.
 ENV UV_PYTHON=python3.14
 ENV UV_PYTHON_DOWNLOADS=never
+# Compile the dependencies now. Otherwise every new instance does it when it
+# starts, and on Cloud Run the files it writes take up its memory.
+ENV UV_COMPILE_BYTECODE=1
 
 
 

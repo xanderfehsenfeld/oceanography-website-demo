@@ -97,22 +97,21 @@ read-only tools in `world/ask/tools.py`, we run them, and it words the answer;
 it never sees the database. To let it answer something new, add a tool there.
 
 It is off until there is a key of either. Claude is asked first; Gemini when
-Claude has no credits left, has spent its budget, or does not work. Settings, in `.env` locally and in the
-`django_settings` secret in production:
+Claude has no credits left, has reached a limit, or does not work. Settings, in
+`.env` locally and in the `django_settings` secret in production:
 
 | Setting | Default | |
 |---|---|---|
 | `CLAUDE_API_KEY` | none | from the [Claude Console](https://platform.claude.com/keys/api-keys) |
-| `CLAUDE_MODEL` | `claude-opus-5-6` | or `claude-sonnet-5-6`, `claude-haiku-5-5`; another needs its price in `ask/claude.py` |
-| `CLAUDE_BUDGET_DOLLARS` | 100 | Claude is not asked once this much, less $1, was spent in the last 31 days |
+| `CLAUDE_MODEL` | `claude-opus-5-6` | or `claude-sonnet-5-6`, `claude-haiku-5-5` |
 | `GEMINI_API_KEY` | none | from [AI Studio](https://aistudio.google.com/apikey) |
 | `GEMINI_MODELS` | `gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3.8-flash` | the next is asked when one is busy or out of free requests |
 | `ASK_DAILY_LIMIT` | 100 | questions a day over all visitors; each takes about 2 to 4 requests to the model |
 
-What Claude costs is worked out from each reply's tokens and added up by day in
-`AskUsage.claude_dollars`. It covers this site only, and a reply that is broken off
-is an estimate. The limit that always holds is the Console's: give the key a
-workspace of its own with a spend limit, and leave auto-reload off.
+We do not count what Claude costs. What holds it to its credits is set in the
+Claude Console: give the key a workspace of its own with a monthly spend limit,
+and leave auto-reload off. Once either is used up, Claude answers each request
+with an error (400, 402 or 429), and Gemini gets the question.
 
 The page sends the water picked on its map as `context` (up to 3000
 characters). It goes only into that reader's own question. All analysis is
