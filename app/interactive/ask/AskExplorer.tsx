@@ -33,7 +33,14 @@ import {
 } from "./AskChat"
 import { placeFinder, sceneOfPlace, type Place } from "./places"
 import { SceneContext } from "./SceneContext"
-import { meansThePick, tideIn, watersNamedIn, type Scene } from "./scenes"
+import {
+  meansThePick,
+  tideIn,
+  wantsDrifters,
+  wantsTilt,
+  watersNamedIn,
+  type Scene,
+} from "./scenes"
 import { SceneCard, SceneDock, SceneLegend } from "./SceneView"
 import { useExplore } from "./useExplore"
 import { useKeyboardHeight, useKeyboardOpen } from "./useKeyboardHeight"
@@ -96,9 +103,13 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
   /** The camera stays where it is: only pointed at in an answer, or come with
    * a click on the map, where the reader finds their own way */
   const [isPeek, setIsPeek] = useState(false)
+  /** Come with an answer, not asked for by a click: the camera has gone to
+   * the water of the question and moves again only if it must */
+  const [isArriving, setIsArriving] = useState(false)
   const setScene = (scene: Scene | null) => {
     setSceneShown(scene)
     setIsPeek(false)
+    setIsArriving(false)
   }
   const setSceneHere = (scene: Scene) => {
     setSceneShown(scene)
@@ -153,6 +164,8 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
       water: water.name,
       waters: ids,
       isAsked: true,
+      isTilted: wantsTilt(question),
+      isWaiting: wantsDrifters(question),
     })
   }
 
@@ -160,7 +173,10 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
     <AskProvider
       contextFor={contextFor}
       onQuestion={lookThere}
-      onScene={setScene}
+      onScene={(scene) => {
+        setScene(scene)
+        setIsArriving(true)
+      }}
     >
       <SceneContext
         value={{
@@ -188,6 +204,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
           pointed={pointed}
           scene={scene}
           isPeek={isPeek}
+          isArriving={isArriving}
           onScene={setScene}
           water={pick?.water ?? null}
           onPick={(water, at) => {
@@ -212,6 +229,7 @@ function AskMap({
   pointed,
   scene: asked,
   isPeek,
+  isArriving,
   onScene,
   water,
   onPick,
@@ -223,6 +241,7 @@ function AskMap({
   pointed: Place | null
   scene: Scene | null
   isPeek: boolean
+  isArriving: boolean
   onScene: (scene: Scene | null) => void
   water: Water | null
   onPick: (water: Water, at: NonNullable<Pick["at"]>) => void
@@ -429,6 +448,9 @@ function AskMap({
               }
               scene={scene}
               isPeek={isPeek}
+              isArriving={isArriving}
+              // Until the conversation is cleared
+              staysPut={hasConversation}
               stage={stage}
               onLook={explore.canLook ? explore.look : undefined}
               sidePanel={isWide && answers}

@@ -460,7 +460,7 @@ export function SceneCard({
       )}
       <button
         type="button"
-        aria-label="Show the whole map"
+        aria-label="Show all the waters"
         // Larger to a finger than it looks
         className="absolute -top-1 -right-1 flex size-9 cursor-pointer items-center justify-center"
         onClick={onClose}
@@ -582,7 +582,7 @@ export function SceneDock({
 }
 
 export const CloseScene = ({ onClose }: { onClose: () => void }) => (
-  <PanelButton aria-label="Show the whole map" onClick={onClose}>
+  <PanelButton aria-label="Show all the waters" onClick={onClose}>
     <RxCross2 />
   </PanelButton>
 )

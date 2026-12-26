@@ -1,7 +1,9 @@
 """What the map shows for a phrase of an answer.
 
-The model marks a phrase with what to show for it:
+The model marks a phrase with what to show for it, by the id that came with
+the values (cited.py) or, for what has none, in words:
 
+    [much saltier below](show: v5)
     [drifting out past West Point](show: drifters; Elliott Bay; 2026-12-23T12:00 to 2026-12-23T18:00)
 
 Each mark is checked here and becomes a scene for the page, and the phrase a
@@ -15,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 import requests
 
 from . import fields, plumes, samples, tools
+from .cited import ID, Cited
 from .regions import regions
 from .waters import UnknownWater, find_water, numbers_of, which
 
@@ -47,7 +50,7 @@ IS_LINK = re.compile(r"\s*(https?:|/|#)")
 # A mark round no words: "(show: tide; Elliott Bay)", also in brackets
 BARE = re.compile(rf"\[?\s*\(\s*show:({INNER})\)\s*\]?")
 # One in the wrong brackets: "[temp@100; Elliott Bay]", "[show: sample@salt; 12]"
-SQUARE = re.compile(r"\[\s*(?:show:([^\[\]\n]*)|(\w+(?:@\w+)?\s*;[^\[\]\n]*))\]")
+SQUARE = re.compile(r"\[\s*(?:show:([^\[\]\n]*)|(\w+(?:@\w+)?\s*;[^\[\]\n]*|v\d+(?:,\s*v\d+)*))\]")
 # Where a mark can begin, though only its first letters may have come
 BEGINS = re.compile(r"\[|\(\s*(?:show:|(?:s|sh|sho|show)?$)")
 # The longest a mark can be: text is held back no longer for one
@@ -231,21 +234,55 @@ def level_asked(question) -> str:
                       question, re.IGNORECASE)
     if not found or not int(found[1]):
         return "surface"
-    return min(("10", "30", "100"), key=lambda level: abs(int(level) - int(found[1])))
+    return _nearest_level(int(found[1]))
 
 
-# "warmer than the surface" is not about the surface
-COMPARED = re.compile(r"\b(?:than|from|to|with|as|below|under|beneath)\s+(?:\w+\s+){0,3}surface\b",
-                      re.IGNORECASE)
-DEPTH_SAID = re.compile(r"\b(?:(surface)|\d+ ?(?:m|met(?:er|re)s?)|bottom|sea ?floor|seabed|deep(?:er|est)?|depths?)\b",
-                        re.IGNORECASE)
+def _nearest_level(metres) -> str:
+    return min(LEVELS[:-1], key=lambda level: abs(
+        (0 if level == "surface" else int(level)) - metres))
 
 
-def is_on_surface(said, then="") -> bool:
-    """Whether a phrase is about the surface: the last depth that is `said`, up
-    to its end, or else the first one `then`"""
-    before, after = (DEPTH_SAID.findall(COMPARED.sub("", text)) for text in (said, then))
-    return bool([*before[-1:], *after[:1], ""][0])
+BELOW = re.compile(r"(?<!\bjust )\b(?:below|beneath|under) the surface\b", re.IGNORECASE)
+# "warmer than the surface" is not about the surface, nor "fresher than the
+# deep water" about that
+COMPARED = re.compile(
+    r"\b(?:than|from|to|with|as|below|under|beneath)\s+(?:\w+\s+){0,3}surface\b|"
+    r"\b(?:than\s+(?:\w+\s+){0,4}|(?:from|to|with|as|by)\s+(?:the\s+)?)"
+    r"(?:bottom|sea ?floor|seabed|deep(?:er|est)?|depths)\b", re.IGNORECASE)
+# A number is a depth only where it is said to be: not "2 m waves", "5 m/s"
+_METRES = r"(\d+)[ -]?(m|met(?:er|re)s?|ft|feet|foot)\b(?!/| (?:away|wide|long|high|tall))"
+DEPTH_SAID = re.compile(
+    rf"\b(?:at|near|around|about|roughly|below|beneath|under|depths? of)\s+(?:about |around )?{_METRES}|"
+    rf"(?<![\d.]){_METRES}(?= (?:deep|down)\b)|"
+    r"\b(surface|bottom|sea ?floor|seabed)\b|"
+    # Not Deep Bay
+    r"\b((?-i:[Dd]eep(?:er|est)?\b(?! [A-Z]))|depths?\b)", re.IGNORECASE)
+NUMBERED_DEEP = re.compile(rf"({_METRES}) (?:deep|down)\b", re.IGNORECASE)
+DEEP = "deep"
+METRES_PER_FOOT = 0.3048
+
+
+def _depths_in(text) -> list[str]:
+    text = COMPARED.sub("", BELOW.sub(DEEP, text))
+    # "30 m deep" is one depth, not two
+    text = NUMBERED_DEEP.sub(r"at \1", text)
+    found = []
+    for number, unit, _, _, named, vague in DEPTH_SAID.findall(text):
+        if number:
+            metres = int(number) * (METRES_PER_FOOT if unit.lower().startswith("f") else 1)
+            found.append(_nearest_level(metres))
+        elif named:
+            found.append("surface" if named.lower() == "surface" else "bottom")
+        elif vague:
+            found.append(DEEP)
+    return found
+
+
+def level_said(said, then="") -> str | None:
+    """The level that a phrase is about: the last depth that is `said`, up to
+    its end, or else the first one `then`. DEEP where it is only said to be
+    deep, None where no depth is"""
+    return next(iter([*_depths_in(said)[-1:], *_depths_in(then)[:1]]), None)
 
 
 def at_time(asked, when) -> str:
@@ -256,12 +293,18 @@ def at_time(asked, when) -> str:
     return f"{layer};{waters};{'' if when is None else given.strip() or when}"
 
 
-def at_level(asked, level) -> str:
-    """A mark that does not say at which depth is about the one asked about"""
-    layer, *rest = asked.split(";")
-    if level == "surface" or layer.strip().lower() not in [field.lower() for field in FIELDS]:
+def at_level(asked, level, said="", then="") -> str:
+    """A mark at the depth that its sentence says, whatever the question was
+    about, or else at the `level` asked about. One that has a depth keeps it:
+    the model knows better than its wording tells"""
+    mark, _, rest = asked.partition(";")
+    layer, _, given = (part.strip() for part in mark.partition("@"))
+    if layer.lower() not in [field.lower() for field in FIELDS] or given:
         return asked
-    return ";".join([f"{layer.strip()}@{level}", *rest])
+    here = level_said(said, then)
+    if here == DEEP:
+        here = level if level != "surface" else "bottom"
+    return f"{layer}@{here or level};{rest}"
 
 
 SENTENCE_END = re.compile(r"[.!?]\s|\n")
@@ -270,11 +313,23 @@ SENTENCE_END = re.compile(r"[.!?]\s|\n")
 class Marks:
     """Turns marks into scenes in a text that comes in pieces"""
 
-    def __init__(self, meant=None, level="surface", when=""):
+    def __init__(self, meant=None, level="surface", when="", cited=None):
         self.meant, self.level, self.when = meant or {}, level, when
+        self.cited = cited or Cited()
         self.held = ""
         self.said = ""  # of the sentence so far
         self.scenes: list[dict] = []
+
+    def _asked(self, asked, said="", phrase="") -> str:
+        """The mark in full. By its id it is known what it shows; in words the
+        depth is that of the sentence"""
+        if ID.match(asked):
+            # An id that was never given out shows nothing
+            asked = self.cited.mark(asked, phrase) or ""
+            has_hours = bool(asked and asked.split(";")[2].strip())
+            return asked if has_hours and self.when == "" else at_time(asked, self.when)
+        return at_level(self._meant(self.cited.in_words(asked, phrase)), self.level,
+                        said + phrase)
 
     def _meant(self, asked) -> str:
         return at_time(";".join(which(part, self.meant) for part in asked.split(";")), self.when)
@@ -292,10 +347,8 @@ class Marks:
             ready, self.held = ready + self.held[:start], self.held[start:]
             if (mark := MARK.match(self.held)) and not IS_LINK.match(mark[2]):
                 phrase, asked = mark.groups()
-                asked = self._meant(asked)
-                if not is_on_surface(SENTENCE_END.split(self.said + ready)[-1] + phrase):
-                    asked = at_level(asked, self.level)
-                scene = scene_of(asked)
+                scene = scene_of(self._asked(
+                    asked, SENTENCE_END.split(self.said + ready)[-1], phrase))
                 if scene:
                     scene = {"id": len(self.scenes) + 1, **scene}
                     self.scenes.append(scene)
@@ -308,7 +361,8 @@ class Marks:
                 # There are no words to link, but the map can show it: first,
                 # if there is nothing else yet
                 asked = next(filter(None, bare.groups()), "")
-                if not self.scenes and (scene := scene_of(self._meant(asked))):
+                if not self.scenes and (scene := scene_of(
+                        self._asked(asked) if ID.match(asked) else self._meant(asked))):
                     self.scenes.append({"id": 1, **scene})
                     new.append(self.scenes[0])
                 self.held = self.held[bare.end():]
