@@ -1,5 +1,6 @@
-"""The conversation with Gemini: it picks tools, we run them, it answers, and
-the answer is passed on as it is written.
+"""The conversation with the model: it picks tools, we run them, it answers, and
+the answer is passed on as it is written. Claude is asked first, while it has
+credits (claude.py), and else Gemini, whose form the conversation is kept in.
 https://aistudio.google.com/api-reference/generate-content"""
 
 import json
@@ -15,7 +16,7 @@ from django.conf import settings
 from django.db import connections
 from django.utils import timezone
 
-from . import tools
+from . import claude, tools
 from .cited import Cited
 from .scenes import DRIFTERS, FIELDS, OTHERS, Marks, at_time, level_asked, scene_of
 from .unmarked import Unmarked
@@ -234,18 +235,35 @@ class NotAnAnswer(Busy):
     """What it writes is none: its own thoughts, or nothing at all"""
 
 
-def _generate(model, contents, seconds_left, mode) -> Iterator[dict]:
-    """The model's reply in the pieces it comes in"""
-    now = timezone.now().astimezone(tools.PACIFIC)
+def _reply(model, contents, seconds_left, mode, now) -> Iterator[dict | None]:
+    """The model's reply in the pieces it comes in, and None while it is silent"""
+    instructions = INSTRUCTIONS.format(
+        today=f"{now:%Y-%m-%d}",
+        layers=", ".join(FIELDS + [other for other in OTHERS if other not in ("drifter", "sample")]))
+    clock = f"[It is now {now:%A %Y-%m-%d %H:%M} Pacific time.]"
+    if model != settings.CLAUDE_MODEL:
+        yield from _with_signs_of_life(
+            _generate(model, instructions, contents, clock, seconds_left, mode))
+        return
+    if not claude.is_affordable():
+        raise Busy("The assistant has reached its limit. Try again later.", 429)
+    bill = claude.Bill()
+    try:
+        yield from _with_signs_of_life(claude.generate(
+            model, instructions, contents, clock, seconds_left, WRITING_SECONDS, mode, bill))
+    finally:
+        # Also when the reader has gone
+        claude.pay(bill)
+
+
+def _generate(model, instructions, contents, clock, seconds_left, mode) -> Iterator[dict]:
     body = {
-        "systemInstruction": {"parts": [{"text": INSTRUCTIONS.format(
-            today=f"{now:%Y-%m-%d}",
-            layers=", ".join(FIELDS + [other for other in OTHERS if other not in ("drifter", "sample")]))}]},
+        "systemInstruction": {"parts": [{"text": instructions}]},
         # The time is said last: Gemini is quicker with a beginning that it has
         # seen before, which it has not if that changes every minute
         "contents": [*contents[:-1], {**contents[-1], "parts": [
             *contents[-1]["parts"],
-            {"text": f"[It is now {now:%A %Y-%m-%d %H:%M} Pacific time.]"}]}],
+            {"text": clock}]}],
         "tools": [{"functionDeclarations": tools.DECLARATIONS}],
         "toolConfig": {"functionCallingConfig": {
             "mode": mode}},
@@ -332,6 +350,12 @@ def _look_up(calls) -> Iterator[dict]:
     return results
 
 
+def models() -> list[str]:
+    """Those that can be asked, in order"""
+    return [*([settings.CLAUDE_MODEL] if claude.is_affordable() else []),
+            *(settings.GEMINI_MODELS if settings.GEMINI_API_KEY else [])]
+
+
 def answer(messages, context="") -> Iterator[dict]:
     """`messages`: [{"role": "user" or "assistant", "text": ...}], the last
     one the question; `context`: what the page shows beside the chat.
@@ -403,7 +427,7 @@ def answer(messages, context="") -> Iterator[dict]:
     level, when = level_asked(question), time_asked(question, timezone.now())
     about = waters or named_in(context, meant)
     asking = contents, question, meant, about, level, when, cited
-    *others, last = settings.GEMINI_MODELS
+    *others, last = models()
     for model in others:
         try:
             yield {"model": model}
@@ -453,6 +477,7 @@ def _converse(model, contents, question, meant, about, level, when, cited, deadl
               patience, is_ready) -> Iterator[dict]:
     # Its own copy: a model starts afresh, without another's thought signatures
     contents = list(contents)
+    now = timezone.now().astimezone(tools.PACIFIC)
     lead, looked_up = None, []
     for round_number in range(MAX_ROUNDS):
         marks = Marks(meant, level, when, cited)
@@ -465,8 +490,7 @@ def _converse(model, contents, question, meant, about, level, when, cited, deadl
         # it sometimes makes the numbers up
         mode = ("ANY" if round_number == 0 and not is_ready else
                 "AUTO" if round_number < MAX_ROUNDS - 1 else "NONE")
-        for piece in _with_signs_of_life(
-                _generate(model, contents, min(seconds_left, patience), mode)):
+        for piece in _reply(model, contents, min(seconds_left, patience), mode, now):
             if piece is None:
                 yield {"waiting": True}
                 continue
@@ -499,7 +523,7 @@ def _converse(model, contents, question, meant, about, level, when, cited, deadl
                 if some and (scene := scene_of(at_time(some, when))):
                     yield {"scene": {"id": 0, **scene}}
             if not wrote.strip():
-                logger.warning("Gemini gave no answer: %s", reason)
+                logger.warning("%s gave no answer: %s", model, reason)
                 raise NotAnAnswer("The assistant had no answer to that. Try asking differently.")
             return
 

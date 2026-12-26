@@ -26,7 +26,7 @@ export interface AnswerToReport {
   context: string
   /** What was typed, in full, if that was only a few words */
   question?: string
-  /** Gemini's, that wrote it */
+  /** The one of Claude or Gemini that wrote it */
   model?: string
   /** UTC ms */
   askedAt?: number

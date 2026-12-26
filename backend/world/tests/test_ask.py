@@ -3,9 +3,12 @@ import time
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
+import anthropic
+import httpx2
 import requests
 import responses
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 
 from world.archive import archive_forecast
 from world.ask.wording import in_full, is_whole
@@ -18,6 +21,7 @@ from world.ask.regions import water_name
 from world.ask.unmarked import Unmarked
 from world.ask.waters import find_water, lands, lands_in, meant_in, named_in, waters_round, which
 from world.ask.when import time_asked
+from world.models import AskUsage
 
 GEMINI = URL.format("test-model")
 START = datetime(2026, 12, 21, 16)
@@ -265,7 +269,8 @@ class ToolTests(SimpleTestCase):
         self.assertIn("error", tools.run("find_place", {"name": "Atlantis"}))
 
 
-@override_settings(GEMINI_API_KEY="key", GEMINI_MODELS=["test-model"], ASK_DAILY_LIMIT=2)
+@override_settings(GEMINI_API_KEY="key", GEMINI_MODELS=["test-model"], CLAUDE_API_KEY="",
+                   CLAUDE_MODEL="claude-opus-5-6", CLAUDE_BUDGET_DOLLARS=100, ASK_DAILY_LIMIT=2)
 class AskViewTests(TestCase):
     def ask(self, text="Where is Hood Canal?"):
         return self.client.post("/api/ask", json.dumps(
@@ -522,6 +527,81 @@ class AskViewTests(TestCase):
         self.assertEqual(events[0]["tool"]["name"], "find_drifters")
         self.assertIn({"waiting": True}, events[1:-2])
         self.assertEqual(events[-2:], [{"text": "85 km."}, {"done": True}])
+
+    def claude(self, *replies):
+        """Claude's replies, each the blocks of one or a status that is no
+        success. What it is sent is in the list returned"""
+        sent = []
+
+        def answer(request):
+            sent.append(json.loads(request.content))
+            reply = replies[len(sent) - 1]
+            if isinstance(reply, int):
+                return httpx2.Response(reply, json={"type": "error", "error": {
+                    "type": "invalid_request_error", "message": "Your credit balance is too low"}})
+            events = [{"type": "message_start", "message": {
+                "id": "m", "type": "message", "role": "assistant", "model": "claude-opus-5-6",
+                "content": [], "stop_reason": None, "stop_sequence": None,
+                "usage": {"input_tokens": 100_000, "output_tokens": 1}}}]
+            for i, block in enumerate(reply):
+                empty, delta = {
+                    "text": ({"text": ""}, {"type": "text_delta", "text": block.get("text")}),
+                    "thinking": ({"thinking": "", "signature": ""},
+                                 {"type": "signature_delta", "signature": block.get("signature")}),
+                    "tool_use": ({"input": {}}, {"type": "input_json_delta",
+                                                 "partial_json": json.dumps(block.get("input"))}),
+                }[block["type"]]
+                events += [
+                    {"type": "content_block_start", "index": i, "content_block": block | empty},
+                    {"type": "content_block_delta", "index": i, "delta": delta},
+                    {"type": "content_block_stop", "index": i}]
+            uses = reply[-1]["type"] == "tool_use"
+            events += [
+                {"type": "message_delta", "usage": {"output_tokens": 5000}, "delta": {
+                    "stop_reason": "tool_use" if uses else "end_turn", "stop_sequence": None}},
+                {"type": "message_stop"}]
+            return httpx2.Response(200, headers={"content-type": "text/event-stream"}, text="".join(
+                f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events))
+
+        client = anthropic.Anthropic(api_key="key", max_retries=0, http_client=httpx2.Client(
+            transport=httpx2.MockTransport(answer)))
+        patched = patch("world.ask.claude._client", return_value=client)
+        patched.start()
+        self.addCleanup(patched.stop)
+        return sent
+
+    @override_settings(CLAUDE_API_KEY="key")
+    def test_claude_is_asked_first_and_paid_for(self):
+        thought = {"type": "thinking", "thinking": "", "signature": "s"}
+        use = {"type": "tool_use", "id": "1", "name": "find_place", "input": {"name": "Hood Canal"}}
+        sent = self.claude([thought, use], [{"type": "text", "text": "West of Seattle."}])
+        self.assertEqual(self.ask().json(), {
+            "answer": "West of Seattle.",
+            "tools": [{"name": "find_place", "arguments": {"name": "Hood Canal"}}]})
+        first, second = sent
+        # Anything that it was sent before and that is not the same is an error
+        self.assertEqual(second["messages"][:1], first["messages"])
+        self.assertEqual((second["system"], second["tools"]), (first["system"], first["tools"]))
+        self.assertEqual([block["type"] for block in second["messages"][1]["content"]],
+                         ["thinking", "tool_use"])
+        [result] = second["messages"][2]["content"]
+        self.assertEqual((result["type"], result["tool_use_id"]), ("tool_result", "1"))
+        # Twice 100,000 tokens read at $4 a million and 5000 written at $20
+        self.assertEqual(float(AskUsage.objects.get().claude_dollars), 1.0)
+
+    @responses.activate
+    @override_settings(CLAUDE_API_KEY="key")
+    def test_gemini_is_asked_when_the_credits_are_used_up(self):
+        sent = self.claude(400)
+        self.reply({"text": "Yes."})
+        self.assertEqual(self.ask().json()["answer"], "Yes.")
+        # Those of 31 days count, and then it is not even tried
+        today = timezone.now().date()
+        AskUsage.objects.create(day=today - timedelta(days=30), claude_dollars=99.5)
+        self.assertEqual(self.ask().json()["answer"], "Yes.")
+        self.assertEqual(len(sent), 1)
+        AskUsage.objects.filter(day__lt=today).update(day=today - timedelta(days=31))
+        self.assertEqual(gemini.models(), ["claude-opus-5-6", "test-model"])
 
     def test_refuses_what_is_not_a_question(self):
         self.assertEqual(self.ask("x" * 1001).status_code, 400)

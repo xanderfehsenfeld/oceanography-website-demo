@@ -179,9 +179,9 @@ export function AskProvider({
 
 const Disclaimer = () => (
   <p className="text-[11px] leading-tight text-muted-foreground">
-    Google’s Gemini writes the answers from LiveOcean model results and can be
-    wrong. Google may read and keep what you type. Not for navigation, spill
-    response or rescue.
+    Anthropic’s Claude or Google’s Gemini writes the answers from LiveOcean
+    model results and can be wrong. Anthropic or Google may read and keep what
+    you type. Not for navigation, spill response or rescue.
     {isAnalyticsOn() && (
       <>
         {" "}
