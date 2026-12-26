@@ -15,11 +15,13 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import requests
+from django.utils import timezone
 
 from . import fields, plumes, samples, tools
 from .cited import ID, Cited
 from .regions import regions
 from .waters import UnknownWater, find_water, numbers_of, which
+from .when import time_told
 
 FIELDS = ["temp", "salt", "oxygen", "phytoplankton", "NO3", "PH", "ARAG"]
 LEVELS = ["surface", "10", "30", "100", "bottom"]
@@ -286,9 +288,9 @@ def level_said(said, then="") -> str | None:
 
 
 def at_time(asked, when) -> str:
-    """A mark with the hours that the question is about, `when.time_asked`, if
-    it gives none. When the question names no time it is about the whole
-    forecast, whatever the mark says"""
+    """A mark with the hours that its phrase or the question is about
+    (when.py), if it gives none. When neither names a time it is about the
+    whole forecast, whatever the mark says"""
     layer, waters, given = (*asked.split(";"), "", "")[:3]
     return f"{layer};{waters};{'' if when is None else given.strip() or when}"
 
@@ -323,16 +325,15 @@ class Marks:
     def _asked(self, asked, said="", phrase="") -> str:
         """The mark in full. By its id it is known what it shows; in words the
         depth is that of the sentence"""
+        when = time_told(phrase, said, self.when, timezone.now())
         if ID.match(asked):
             # An id that was never given out shows nothing
-            asked = self.cited.mark(asked, phrase) or ""
-            has_hours = bool(asked and asked.split(";")[2].strip())
-            return asked if has_hours and self.when == "" else at_time(asked, self.when)
-        return at_level(self._meant(self.cited.in_words(asked, phrase)), self.level,
+            return at_time(self.cited.mark(asked, phrase) or "", when)
+        return at_level(self._meant(self.cited.in_words(asked, phrase), when), self.level,
                         said + phrase)
 
-    def _meant(self, asked) -> str:
-        return at_time(";".join(which(part, self.meant) for part in asked.split(";")), self.when)
+    def _meant(self, asked, when) -> str:
+        return at_time(";".join(which(part, self.meant) for part in asked.split(";")), when)
 
     def feed(self, piece) -> tuple[str, list[dict]]:
         """The text that is ready, and the scenes it links to"""
@@ -362,7 +363,7 @@ class Marks:
                 # if there is nothing else yet
                 asked = next(filter(None, bare.groups()), "")
                 if not self.scenes and (scene := scene_of(
-                        self._asked(asked) if ID.match(asked) else self._meant(asked))):
+                        self._asked(asked) if ID.match(asked) else self._meant(asked, self.when))):
                     self.scenes.append({"id": 1, **scene})
                     new.append(self.scenes[0])
                 self.held = self.held[bare.end():]

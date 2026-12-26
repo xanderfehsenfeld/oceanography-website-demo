@@ -4,9 +4,12 @@ value of the forecast can always be shown on the map."""
 import re
 from collections.abc import Iterator
 
+from django.utils import timezone
+
 from .cited import DECIMAL, Cited
 from .scenes import FIELDS, at_level, at_time, level_said, scene_of
 from .waters import named_in, namesakes
+from .when import time_told
 
 SUBJECTS = [(re.compile(rf"\b(?:{words})\b", re.IGNORECASE), layer) for words, layer in (
     (r"(?:phyto)?plankton", "phytoplankton"),
@@ -93,7 +96,7 @@ class Unmarked:
         for _, subject, layer in subjects:
             where = _phrase(sentence, subject)
             if where and (asked := self._by_number(sentence, layer, where)):
-                return self._new(asked, where)
+                return self._new(asked, where, sentence)
         where = subjects and _phrase(sentence, subjects[0][1])
         if not where:
             return None, None
@@ -105,7 +108,7 @@ class Unmarked:
             return None, None
         asked = at_level(f"{layer}; {' + '.join(waters)}", self.level,
                          sentence[:where[1]], sentence[where[1]:])
-        return self._new(asked, where)
+        return self._new(asked, where, sentence)
 
     def _by_number(self, sentence, layer, where) -> str | None:
         """The mark for the value that is given: the tools found it, so it is
@@ -122,13 +125,16 @@ class Unmarked:
                 return max(found, key=lambda view: (view.water in named, view.level == level)).mark
         return None
 
-    def _new(self, asked, where):
-        scene = scene_of(at_time(asked, self.when))
+    def _new(self, asked, where, sentence):
+        when = time_told(sentence, "", self.when, timezone.now())
+        scene = scene_of(at_time(asked, when))
         if not scene:
             return None, None
-        # The same map again is the same scene, whatever its hours
+        # The same map again is the same scene, whatever its hours, unless the
+        # sentence tells of hours of its own
+        same = ["layer", "level", "waters", *(["from", "to"] if when != self.when else [])]
         for other in self.scenes:
-            if all(other.get(key) == scene.get(key) for key in ("layer", "level", "waters")):
+            if all(other.get(key) == scene.get(key) for key in same):
                 return other, where
         if len(self.scenes) >= MOST:
             return None, None

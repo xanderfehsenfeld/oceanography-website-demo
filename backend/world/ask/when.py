@@ -50,5 +50,22 @@ def time_asked(question, now) -> str | None:
     return _hours(midnight + timedelta(hours=first), midnight + timedelta(hours=last))
 
 
+# Which day is meant is known without the question
+SURE = re.compile(r"\b(tonight|overnight)\b")
+
+
+def time_told(phrase, said, when, now) -> str | None:
+    """The same for a phrase of the answer. The hours that it tells of, "stays
+    over the next 24 hours", go before `when`, those the question is about. Of
+    "until 6 PM", or a time only `said` before it in the sentence, the day is
+    not sure: then it is for the mark to give the hours."""
+    text, told = phrase.lower(), time_asked(phrase, now)
+    if told and any(sure.search(text) for sure in (AHEAD, DAY, SURE)):
+        return told
+    if told is None and time_asked(said, now) is None:
+        return when
+    return when or ""
+
+
 def _hours(begin: datetime, until: datetime) -> str:
     return " to ".join(f"{moment:%Y-%m-%dT%H:%M}" for moment in (begin, until))

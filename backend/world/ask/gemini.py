@@ -171,8 +171,9 @@ Show it on the map
 - Only for what has no id say in words what to show; the water; and, if need be, the Pacific time:
   [most of it drifts out past West Point](show: drifters; Elliott Bay; {today}T12:00 to {today}T18:00)
 - A time can follow an id too: (show: v5; {today}T12:00 to {today}T18:00). It must be
-  within the three-day forecast. Give a time only when the question names one ("tonight",
-  "Friday morning"). Without it the whole forecast is played.
+  within the three-day forecast. Give a time when the question or the words you mark name
+  one ("tonight", "over the next 24 hours", "until 6 PM"): exactly those hours are played.
+  Without it the whole forecast is played.
 - What to show is one of: {layers}. tide is the height of the water, as a
   sea in 3D that rises and falls in the water you name and what is next to it, and
   over the whole region for Everywhere:

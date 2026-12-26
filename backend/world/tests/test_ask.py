@@ -540,6 +540,28 @@ class SceneTests(SimpleTestCase):
             (f"; {given}", "", "2026-12-23T20"), (f"; {given}", None, "2026-12-22T00")):
             _, [scene] = scenes.Marks(when=when).feed(f"[x](show: temp; Elliott Bay{mark})")
             self.assertEqual(scene["from"][:13], begins)
+        # What the phrase itself tells of goes first
+        now = datetime(2026, 12, 22, 22, tzinfo=UTC)
+        with patch("django.utils.timezone.now", return_value=now):
+            for text, when, begins, ends in (
+                # Without hours in the mark, and none in the question
+                ("[stays over the next 24 hours](show: drifters; Elliott Bay)", None,
+                 "2026-12-22T22", "2026-12-23T22"),
+                ("[falls tonight](show: tide; Elliott Bay)", asked, "2026-12-23T02", "2026-12-23T14"),
+                # The day of a clock time is the mark's, or the question's
+                (f"[falls until 6 PM](show: tide; Elliott Bay; {given})", None,
+                 "2026-12-23T20", "2026-12-24T02"),
+                ("[falls until 6 AM](show: tide; Elliott Bay)", asked, "2026-12-24T14", "2026-12-24T20"),
+                # Named before the phrase
+                (f"Until 6 PM [it falls](show: tide; Elliott Bay; {given})", None,
+                 "2026-12-23T20", "2026-12-24T02")):
+                _, [scene] = scenes.Marks(when=when).feed(text)
+                self.assertEqual((scene["from"][:13], scene["to"][:13]), (begins, ends), text)
+            unmarked = Unmarked([], {}, ["Elliott Bay"], when=None)
+            found = [part["scene"]["from"][:13] for sentence in (
+                "The tide is at 1.2 m. ", "Tonight the tide falls to 0.3 m. ", "The tide is at 1 m.")
+                for part in unmarked.feed(sentence) if "scene" in part]
+            self.assertEqual(found, ["2026-12-22T00", "2026-12-23T02"])
         unmarked = Unmarked([], {}, ["Elliott Bay"], when=asked)
         [scene, _] = [*unmarked.feed("It is 9 °C warm."), *unmarked.finish()]
         self.assertEqual(scene["scene"]["from"][:13], "2026-12-24T14")
