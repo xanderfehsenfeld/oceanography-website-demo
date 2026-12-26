@@ -3,9 +3,10 @@ FROM python:3.14-slim-trixie
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 
-# Setup GDALd
+# The libraries that GeoDjango uses. Not gdal-bin and python3-gdal: they bring
+# programs, a second Python and headers, which nothing here needs.
 RUN apt-get update && \
-apt-get install -y binutils libproj-dev gdal-bin python3-gdal curl && \
+apt-get install -y --no-install-recommends libgdal36 libgeos-c1t64 && \
 rm -rf /var/lib/apt/lists/*
 
 # Copy the project into the image
