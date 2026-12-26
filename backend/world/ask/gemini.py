@@ -17,12 +17,13 @@ from django.conf import settings
 from django.db import connections
 from django.utils import timezone
 
-from . import claude, tools
+from . import claude, lines, tools
 from .cited import Cited
-from .scenes import DRIFTERS, FIELDS, OTHERS, Marks, at_time, level_asked, scene_of
+from .scenes import (DRIFTERS, FIELDS, OTHERS, Marks, at_time, level_asked, scene_of,
+                     variable_asked)
 from .unmarked import Unmarked
 from .waters import (lands, lands_in, meant_in, named_in, namesakes, waters_round, which)
-from .when import time_asked
+from .when import is_now, time_asked
 from .wording import in_full
 
 logger = logging.getLogger(__name__)
@@ -107,6 +108,11 @@ What to say
 - For the height of the water over the region, how the tide moves up the coast and into
   the Sound, or where it is high now, call rank_waters_now with zeta (and tide_forecast for
   when it turns somewhere). Give heights in feet: 1 m is 3.28 ft.
+- For how the water is layered or mixed, how something changes with depth, how deep fresh, warm
+  or low-oxygen water goes, or a cross-section, call cross_section, unless it is already looked
+  up. Say what the picture shows, from the surface down and from one end to the other: where the
+  layers are, how deep, how they tilt, and what a sill or river does to them. Give depths in
+  metres and name places, not kilometres. Always mark that with its id, first.
 - For how deep a water is, or the deepest point, call sea_floor.
 - Name the rivers near the water (rivers_near) where fresh water, nutrients or
   mud matter, and say how the tide bears on the answer where it does: an ebb carries a
@@ -115,7 +121,7 @@ What to say
 - The question may be about one bay or a whole region. For a region, use the large
   waters' names (Puget Sound, Hood Canal, Salish Sea, Washington shelf) and pick out
   the one or two places in it where most is going on, instead of averages only.
-- Keep what was measured (real_samples, bottles from 2013-2023) apart from what is
+- Keep what was measured (real_samples, bottles from 2013-2023, and live_buoys, just now) apart from what is
   modelled (all the rest), and say which it is.
 - Always give a sentence or two to a real sample in an answer about how a water is, with its
   month and year, what was measured, what the model had and in how many it was close:
@@ -123,6 +129,11 @@ What to say
   which has every variable: call it as well when the question is about temperature, oxygen or
   nitrate. Mark it as a sample. If the model was far off in most, say so. The model's value
   there is its record of that day, never today's forecast.
+- For how a water is now, call live_buoys too, unless it is already looked up. If a buoy
+  measures there, give it one or two short sentences: which buoy, when it measured in plain
+  words, its value, and LiveOcean's for the same place and hour: "The New Dungeness buoy
+  measured 9.8 °C at noon; LiveOcean has 9.6 °C there." Take what was asked about, or else the
+  temperature. Say so plainly if they are far apart. Say nothing about buoys if there is none.
 - How something is worked out, what goes into it, or how the model treats a place or a river:
   call how_it_is_worked_out, with the water if one is meant, and what is asked about in as many
   calls as it takes. "This" or "that" is what the last answer or the map was about. Say what
@@ -199,7 +210,8 @@ Show it on the map
   water, arriving those that come into it; plumes is salinity with the plume's edge;
   samples is where bottles were taken; place is only where it is; grid is the lines of the
   model's own grid, narrow in Puget Sound and wide out at sea, for how the model works: with the
-  water if one is meant, or else Everywhere. A single drifter or sample
+  water if one is meant, or else Everywhere; section is a cut down through the water, from the
+  surface to the sea floor: section@salt with a water, or the id that cross_section gives. A single drifter or sample
   is shown by its id only. The first seven can
   have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom). Bottom values are
   drawn on the sea floor and those of a depth as a level sheet above it. Always give the depth
@@ -231,7 +243,7 @@ Be quick and brief. This goes before what is said above about how much to tell:
 - A simple question gets one or two sentences. Any other gets at most 100 words in all, in two
   short paragraphs: the answer, then the one or two things that matter most for it.
 - One number for each thing you tell, and no list of all the values, depths or times.
-- A real sample gets one short sentence, and general knowledge one, unless the question is why.
+- A real sample gets one short sentence, a buoy one, and general knowledge one, unless the question is why.
 - Two to four marks.
 Only a question that says that everything was asked for gets a long answer."""
 
@@ -373,7 +385,7 @@ def _look_up(calls) -> Iterator[dict]:
 
 def is_simple(question) -> bool:
     return (len(question.split()) <= SIMPLE_WORDS and bool(SIMPLE.match(question))
-            and not NOT_SIMPLE.search(question))
+            and not NOT_SIMPLE.search(question) and not lines.ASKED.search(question))
 
 
 def models(question="") -> list[str]:
@@ -434,10 +446,15 @@ def answer(messages, context="") -> Iterator[dict]:
             f"{', '.join(waters_round(lands()[land.lower()])[:MAX_ROUND])}. For all of these "
             f"together, give {land} as the water, to tools and in marks. Do not ask which is meant.]")})
     waters = waters or on_land
+    level, when = level_asked(question), time_asked(question, timezone.now())
     if (len(waters) == 1 and not is_choice and waters[0].lower() not in namesakes()
             and not OTHER_SUBJECTS.search(question)):
         water = {"water": waters[0]}
         calls = [("water_report", water)]
+        if is_now(when, timezone.now()) and tools.has_buoys(waters[0]):
+            calls.append(("live_buoys", water))
+        if lines.ASKED.search(question):
+            calls.append(("cross_section", {**water, "variable": variable_asked(question)}))
         if EVERYTHING.search(question):
             calls += [("samples_against_model", {**water, "variable": "all"}),
                       *(("forecast_conditions", {**water, "variable": v}) for v in FIELDS)]
@@ -455,7 +472,6 @@ def answer(messages, context="") -> Iterator[dict]:
         contents[-1]["parts"].append({"text": LEAVE_NOTHING_OUT})
     elif is_simple(question):
         contents[-1]["parts"].append({"text": JUST_THAT})
-    level, when = level_asked(question), time_asked(question, timezone.now())
     about = waters or named_in(context, meant)
     asking = contents, question, meant, about, level, when, cited
     *others, last = models(question)
@@ -493,6 +509,16 @@ def _drifters_for(question, about, looked_up) -> str | None:
         if "drift" in name and (water := result.get("water") or result.get("in")):
             return f"{'arriving' if 'arriving' in name else 'drifters'}; {water}"
     return f"drifters; {about[0]}" if about else None
+
+
+def _section_for(question, about, looked_up) -> str | None:
+    """The mark for an answer about a cross-section that shows none"""
+    if not lines.ASKED.search(question):
+        return None
+    for name, arguments, result in reversed(looked_up):
+        if name == "cross_section" and "error" not in result:
+            return f"section@{arguments.get('variable') or 'salt'}; {result['line_id']}"
+    return f"section@{variable_asked(question)}; {about[0]}" if about else None
 
 
 def _question_back(arguments) -> Iterator[dict]:
@@ -551,6 +577,10 @@ def _converse(model, contents, question, meant, about, level, when, cited, deadl
             yield from unmarked.finish()
             if not any(scene["layer"] in DRIFTERS for scene in marks.scenes):
                 some = _drifters_for(question, about, looked_up)
+                if some and (scene := scene_of(at_time(some, when))):
+                    yield {"scene": {"id": 0, **scene}}
+            if not any(scene["layer"] == "section" for scene in marks.scenes):
+                some = _section_for(question, about, looked_up)
                 if some and (scene := scene_of(at_time(some, when))):
                     yield {"scene": {"id": 0, **scene}}
             if not wrote.strip():

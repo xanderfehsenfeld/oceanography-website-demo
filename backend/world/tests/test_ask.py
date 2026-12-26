@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import anthropic
 import httpx2
+import numpy as np
 import requests
 import responses
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -12,15 +13,15 @@ from django.utils import timezone
 
 from world.archive import archive_forecast
 from world.ask.wording import in_full, is_whole
-from world.ask import fields, gemini, samples, scenes, tools
+from world.ask import buoys, fields, gemini, lines, samples, scenes, tools
 from world.ask.cited import Cited
 from world.ask.gemini import URL
 from world.ask.ocean import BASE
 from world.ask.places import places
-from world.ask.regions import water_name
+from world.ask.regions import regions, water_name
 from world.ask.unmarked import Unmarked
 from world.ask.waters import find_water, lands, lands_in, meant_in, named_in, waters_round, which
-from world.ask.when import time_asked
+from world.ask.when import is_now, time_asked
 
 GEMINI = URL.format("test-model")
 START = datetime(2026, 12, 21, 16)
@@ -383,7 +384,8 @@ class AskViewTests(TestCase):
     @responses.activate
     def test_a_named_water_is_looked_up_before_the_model_is_asked(self):
         self.reply({"text": "Fresh."})
-        with patch("world.ask.tools.run", return_value={
+        with patch("world.ask.tools.has_buoys", return_value=False), \
+                patch("world.ask.tools.run", return_value={
                 "water": "Dabob Bay", "forecast": {
                     "daily_means_by_level": {},
                     "first_day_surface_extremes_as_value_lat_lon": {}}, "tide": {}, "depth": {},
@@ -1047,3 +1049,172 @@ class PatienceTests(SimpleTestCase):
             self.assertEqual(pieces[-1], {"a": 1})
             with self.assertRaises(gemini.Busy):
                 list(gemini._with_signs_of_life(broken()))
+
+
+NOW = datetime(2026, 12, 26, 20, 30, tzinfo=UTC)
+NDBC = """\
+#STN       LAT      LON  YYYY MM DD hh mm WDIR WSPD   GST WVHT  DPD APD MWD   PRES  PTDY  ATMP  WTMP  DEWP  VIS   TIDE
+#text      deg      deg   yr mo day hr mn degT  m/s   m/s   m   sec sec degT   hPa   hPa  degC  degC  degC  nmi     ft
+46088    48.332 -123.179 2026 12 26 20 00  80   3.0   4.0  0.2   MM  MM  MM 1010.0  +0.1   7.0   9.8   5.0   MM     MM
+46267    48.171 -123.600 2026 12 26 12 00  MM    MM    MM  0.9   12 6.0 280     MM    MM    MM   9.9    MM   MM     MM
+46087    48.493 -124.727 2026 12 26 20 00  80   3.0   4.0   MM   MM  MM  MM 1010.0  +0.1   7.0    MM   5.0   MM     MM
+"""
+PROFILES = """\
+cast_start_time,depth,sea_water_temperature,sea_water_temperature_qc_aggregate,\
+sea_water_practical_salinity,sea_water_practical_salinity_qc_aggregate,\
+mass_concentration_of_oxygen_in_sea_water,mass_concentration_of_oxygen_in_sea_water_qc_aggregate
+UTC,m,degree_C,1,PSU,1,mg * L^-1,1
+2026-12-26T15:00:09Z,10.0,10.9,1,30.5,1,6.4,1
+2026-12-26T15:00:09Z,12.0,10.8,1,30.6,1,6.4,1
+2026-12-26T15:00:09Z,30.0,10.7,1,99.0,4,6.0,1
+2026-12-26T19:00:09Z,10.0,NaN,9,NaN,9,NaN,9
+"""
+
+
+@patch("world.ask.buoys.timezone.now", return_value=NOW)
+class BuoyTests(SimpleTestCase):
+    def setUp(self):
+        buoys._kept.clear()
+
+    def buoy(self, name):
+        return next(buoy for buoy in buoys.BUOYS if buoy.name.startswith(name))
+
+    @responses.activate
+    def test_reads_only_what_is_measured_and_recent(self, _):
+        responses.get(buoys.NEWEST, body=NDBC)
+        found = buoys.reading_of(self.buoy("New Dungeness"))
+        self.assertEqual(found.values, {"temp": {1: 9.8}})
+        self.assertEqual(found.at, datetime(2026, 12, 26, 20, tzinfo=UTC))
+        # Hours old, without a value, and not in the list
+        for silent in ("Angeles Point", "Neah Bay", "Halibut Bank"):
+            self.assertIsNone(buoys.reading_of(self.buoy(silent)), silent)
+        self.assertEqual(len(responses.calls), 1)
+
+    @responses.activate
+    def test_the_last_profile_that_got_up_here(self, _):
+        responses.get(f"{buoys.NANOOS}/griddap/orca_hydro_pointwells.csv", body=PROFILES)
+        found = buoys.reading_of(self.buoy("Point Wells"))
+        self.assertEqual(found.at, datetime(2026, 12, 26, 15, 0, 9, tzinfo=UTC))
+        self.assertEqual(found.values, {
+            "temp": {10: 10.9, 30: 10.7}, "salt": {10: 30.5}, "oxygen": {10: 200, 30: 187.5}})
+
+    @responses.activate
+    def test_a_feed_that_is_down_is_no_error(self, _):
+        responses.get(buoys.NEWEST, status=503)
+        self.assertEqual(buoys.readings([self.buoy("New Dungeness")]), [])
+        # Nor is it asked again at once
+        buoys.readings([self.buoy("New Dungeness")])
+        self.assertEqual(len(responses.calls), 1)
+
+    def test_the_model_between_its_depths(self, _):
+        model = {0.0: 9.0, 10.0: 10.0, 22.0: 11.0}
+        self.assertEqual(buoys.at_depth(model, 5), 9.5)
+        self.assertEqual(buoys.at_depth(model, 22.5), 11)
+        self.assertIsNone(buoys.at_depth(model, 30))
+
+    def test_compares_briefly(self, _):
+        buoy = self.buoy("Point Wells")
+        reading = buoys.Reading(NOW, {"temp": {3: 9.0, 10: 9.4, 30: 9.9}, "salt": {3: 30.1}})
+        with patch("world.ask.tools._cells", return_value=("Main Basin", (), None)), \
+                patch("world.ask.tools.fields.latest"), \
+                patch("world.ask.tools.buoys.buoys_in"), \
+                patch("world.ask.tools.buoys.cell_of"), \
+                patch("world.ask.tools.buoys.readings", return_value=[(buoy, reading)]), \
+                patch("world.ask.tools.buoys.forecast_at", return_value={0.0: 9.2, 40.0: 9.2}):
+            result = tools.run("live_buoys", {"water": "Main Basin"})
+        [found] = result["buoys"]
+        self.assertEqual([(row["metres_deep"], row["liveocean_is"])
+                          for row in found["compared"]["temp"]["by_depth"]],
+                         [(3, "about the same"), (30, "0.7 lower")])
+        self.assertEqual(found["compared"]["salt"]["by_depth"][0]["liveocean_is"], "20.9 lower")
+        # The model's value can be shown, at the depth of the map nearest to it
+        cited = Cited()
+        cited.tag("live_buoys", {}, result)
+        self.assertEqual([(view.layer, view.level) for view in cited.views.values()],
+                         [("temp", "surface"), ("temp", "30"), ("salt", "surface")])
+
+    def test_only_for_a_question_about_now(self, _):
+        for question, about_now in {
+                "How is Bellingham Bay?": True, "How warm is it today?": True,
+                "How warm is it over the next 12 hours?": True,
+                "How warm is it tomorrow?": False, "How warm was it in March 2019?": False}.items():
+            self.assertEqual(is_now(time_asked(question, NOW), NOW), about_now, question)
+
+    def test_are_looked_up_with_the_water(self, _):
+        def looked_up(question, has_buoys=True):
+            with patch("world.ask.gemini.in_full", return_value=None), \
+                    patch("world.ask.gemini.tools.has_buoys", return_value=has_buoys), \
+                    patch("world.ask.gemini.timezone.now", return_value=NOW), \
+                    patch("world.ask.gemini._look_up", side_effect=StopIteration):
+                names = []
+                try:
+                    for event in gemini.answer([{"role": "user", "text": question}]):
+                        names.append(event["tool"]["name"])
+                except RuntimeError:
+                    pass
+                return names
+
+        self.assertEqual(looked_up("How is Bellingham Bay?"), ["water_report", "live_buoys"])
+        self.assertEqual(looked_up("How is Bellingham Bay?", False), ["water_report"])
+        self.assertEqual(looked_up("How will Bellingham Bay be tomorrow?"), ["water_report"])
+
+
+@patch("world.ask.scenes._forecast_hours", return_value=(NOW, NOW + timedelta(hours=72)))
+class SectionTests(SimpleTestCase):
+    """The lines are fixed; the water along them is made up here"""
+
+    def run_tool(self, about=True, **arguments):
+        at = lines.Stations(np.array([0.0, 1.0, 2.0, 3.0]), np.arange(4), np.array([1, 1, 1, 1]))
+        by_level = {0.0: np.array([20.0, 21, 22, 23]), 20.0: np.array([np.nan, 30.0, 30, 30]),
+                    np.inf: np.array([25.0, 31, 32, 31])}
+        found = (0, at, np.array([10.0, 40, 60, 30]), by_level) if about else None
+        with patch("world.ask.tools._cells", return_value=("Hood Canal", {1: ()}, None)), \
+                patch("world.ask.tools.fields.latest"), \
+                patch("world.ask.tools.fields.section_steps", return_value=[NOW]), \
+                patch("world.ask.tools.lines.section_now", return_value=found):
+            return tools.run("cross_section", {"water": "Hood Canal", **arguments})
+
+    def test_lines_fit_the_page(self, _):
+        self.assertEqual(len(lines.BY_ID), len(lines.LINES))
+        for line in lines.LINES:
+            # Its ids are read in marks, and it can hold eight points
+            self.assertRegex(line.id, r"^[a-z-]+$")
+            self.assertTrue(2 <= len(line.points) <= 8, line.id)
+            self.assertLess(line.points[0][1], line.points[-1][1], line.id)
+            for water in line.waters:
+                find_water(water)
+
+    def test_tells_what_lies_below(self, _):
+        result = self.run_tool()
+        self.assertEqual((result["line_id"], result["starts_at"]), ("hood-canal-along", "Lynch Cove"))
+        self.assertEqual(result["highest"], {
+            "value": 32.0, "metres_deep": 60, "km_from_the_start": 2, "in": regions()[0]["name"]})
+        self.assertEqual(result["lowest"]["metres_deep"], 0)
+        self.assertEqual(result["bottom_minus_surface"], 8.25)
+
+    def test_values_lie_on_the_line_between_levels_and_end_at_the_floor(self, _):
+        [row] = lines.profiles({0.0: np.array([10.0]), 20.0: np.array([20.0]),
+                                np.inf: np.array([30.0])}, np.array([40.0]), [0, 10, 30, 50])
+        np.testing.assert_allclose(row, [10, 15, 25, np.nan])
+
+    def test_without_them_says_so(self, _):
+        self.assertIn("no cross-sections", self.run_tool(about=False)["error"])
+
+    def test_a_mark_shows_the_line_that_was_looked_up(self, _):
+        cited = Cited()
+        result = {**self.run_tool(), "line_id": "juan-de-fuca-across"}
+        tagged = cited.tag("cross_section", {"variable": "oxygen"}, result)
+        for mark in (tagged["show"], "section@oxygen; Strait of Juan de Fuca"):
+            _, [scene] = scenes.Marks(cited=cited).feed(f"[It is layered](show: {mark})")
+            self.assertEqual((scene["layer"], scene["variable"], scene["ends"]),
+                             ("section", "oxygen", ["Port Angeles", "Victoria"]), mark)
+        self.assertIsNone(scenes.scene_of("section@gold; Hood Canal"))
+
+    def test_which_questions_ask_for_one(self, _):
+        for question, variable in {
+                "Is Hood Canal layered?": "salt", "Show an oxygen cross-section": "oxygen",
+                "How deep does the warm water go?": "temp"}.items():
+            self.assertTrue(lines.ASKED.search(question), question)
+            self.assertEqual(scenes.variable_asked(question), variable)
+        for question in ("How deep is Hood Canal?", "How warm is it?"):
+            self.assertFalse(lines.ASKED.search(question), question)

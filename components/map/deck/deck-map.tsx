@@ -161,7 +161,6 @@ const waterRectangle = (z: number) => [
   ],
 ]
 const WATER_SURFACE = waterRectangle(WATER_SURFACE_Z)
-const WATER_BACKDROP = waterRectangle(WATER_BACKDROP_Z)
 
 // Hillshade lighting: brightness = ambient + sun * cos(angle to sun).
 // `flat` is the brightness of level ground. Light mode's land colour is
@@ -292,6 +291,12 @@ export interface DeckMapProps {
    */
   bathymetry?: BathymetryMode
   /**
+   * The sea floor is drawn this many times deeper than on other maps, for what
+   * is shown between the surface and the floor (a cross-section). The land
+   * stays as it is.
+   */
+  depthScale?: number
+  /**
    * A field that belongs to the sea floor (bottom oxygen, say). Where the
    * tile set has the floor and the reader has it switched on, the field is
    * drawn on the floor's relief; otherwise flat on the water like any other
@@ -397,6 +402,13 @@ export interface MapFocus {
   /** Camera pitch in degrees (0 = straight down). When only this changes the
    * map is tilted where it is */
   pitch?: number
+  /** Camera bearing in degrees: the direction that is up on the screen */
+  bearing?: number
+  /** Points, [lng, lat], to fill the map with instead of the corners of
+   * `bounds`: a slanting line leaves two of those empty */
+  points?: [number, number][]
+  /** How much of the top of the map something covers, px */
+  coveredTop?: number
   /** The closest the camera goes, deck.gl's zoom, for what is very small */
   maxZoom?: number
 }
@@ -533,43 +545,65 @@ export function viewOfFocus(
   {
     bounds: { west, south, east, north },
     pitch = 0,
+    bearing = 0,
+    points = [
+      [west, south],
+      [west, north],
+      [east, south],
+      [east, north],
+    ],
+    coveredTop = 0,
     maxZoom = FOCUS_MAX_ZOOM,
   }: Omit<MapFocus, "key">,
   size: { width: number; height: number },
   covered: { right: number; bottom: number }
 ) {
   const left = FOCUS_MARGIN.left
-  const top = FOCUS_MARGIN.top
+  const top = FOCUS_MARGIN.top + coveredTop
   // On a small map the margins must leave something
   const width = Math.max(80, size.width - left - covered.right - FOCUS_MARGIN.right)
   const height = Math.max(
     80,
     size.height - top - covered.bottom - FOCUS_MARGIN.bottom
   )
-  const fitted = new WebMercatorViewport({ width, height }).fitBounds([
-    [west, south],
-    [east, north],
-  ])
-  const zoom = Math.min(maxZoom, Math.max(MIN_ZOOM, fitted.zoom))
+  // How large they are, seen from straight above with the map turned
+  const above = new WebMercatorViewport({
+    width,
+    height,
+    longitude: (west + east) / 2,
+    latitude: (south + north) / 2,
+    zoom: MIN_ZOOM,
+    bearing,
+  })
+  const at = points.map((point) => above.project(point))
+  const [x0, x1] = extent(at.map(([x]) => x))
+  const [y0, y1] = extent(at.map(([, y]) => y))
+  const fits =
+    MIN_ZOOM +
+    Math.log2(
+      Math.min(width / Math.max(x1 - x0, 1e-6), height / Math.max(y1 - y0, 1e-6))
+    )
+  const zoom = Math.min(maxZoom, Math.max(MIN_ZOOM, fits))
+  const middle = above.unproject([(x0 + x1) / 2, (y0 + y1) / 2])
   // Then so that its middle is in the middle of that part, however tilted
   const { longitude, latitude } = new WebMercatorViewport({
     ...size,
-    longitude: fitted.longitude,
-    latitude: fitted.latitude,
+    longitude: middle[0],
+    latitude: middle[1],
     zoom,
     pitch,
-  }).panByPosition(
-    [fitted.longitude, fitted.latitude],
-    [left + width / 2, top + height / 2]
-  )
+    bearing,
+  }).panByPosition(middle, [left + width / 2, top + height / 2])
   return {
-    longitude: longitude ?? fitted.longitude,
-    latitude: latitude ?? fitted.latitude,
+    longitude: longitude ?? middle[0],
+    latitude: latitude ?? middle[1],
     zoom,
     pitch,
-    bearing: 0,
+    bearing,
   }
 }
+
+const extent = (values: number[]) => [Math.min(...values), Math.max(...values)]
 
 /** Visible bounds for the scale axes; null when the camera is tilted/rotated. */
 const getAxisBounds = (
@@ -605,6 +639,7 @@ function DeckMap({
   onViewStateChange,
   onViewportChange,
   bathymetry = "on",
+  depthScale = 1,
   floorField: heldFloorField,
   placeLabels = true,
   fixedBounds,
@@ -802,7 +837,8 @@ function DeckMap({
     hasFlown.current = focus !== null
     const to: MapViewState = focus
       ? viewOfFocus(focus, size, {
-          right: sideWidth,
+          // The page's cards stand where a side panel would be
+          right: hasSide ? sideWidth : columnWidth,
           bottom: bottomRef.current?.offsetHeight ?? 0,
         })
       : filled ?? {
@@ -1098,12 +1134,14 @@ function DeckMap({
     () =>
       new SolidPolygonLayer<number[][]>({
         id: "water-surface",
-        data: hasFloor ? WATER_BACKDROP : WATER_SURFACE,
+        data: hasFloor
+          ? waterRectangle(WATER_BACKDROP_Z * depthScale)
+          : WATER_SURFACE,
         getPolygon: (ring) => ring as never,
         getFillColor: waterColor,
         pickable: false,
       }),
-    [waterColor, hasFloor]
+    [waterColor, hasFloor, depthScale]
   )
 
   // The sea floor, between that surface and the land (see bathymetry.ts)
@@ -1119,7 +1157,7 @@ function DeckMap({
         extent: BASEMAP_TILES.bounds,
         material: TERRAIN_MATERIAL,
         floorField: paintedField,
-        relief,
+        relief: relief * depthScale,
         seaFloor: {
           floorColor: isDark ? SEA_FLOOR_COLOR.dark : SEA_FLOOR_COLOR.light,
           waterColor: waterColor.map((c) =>
@@ -1129,7 +1167,15 @@ function DeckMap({
         },
         pickable: false,
       }),
-    [seaFloorTint, terrainMode, isDark, waterColor, paintedField, relief]
+    [
+      seaFloorTint,
+      terrainMode,
+      isDark,
+      waterColor,
+      paintedField,
+      relief,
+      depthScale,
+    ]
   )
 
   // See needsSharperCover in terrain.ts

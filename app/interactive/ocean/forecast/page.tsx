@@ -74,6 +74,20 @@ export default async function Pages() {
           </li>
         </ul>
 
+        <h4>Cross-sections</h4>
+
+        <p>
+          Press <strong>Cross-section</strong> beside the strip and click two
+          places to see down into the water between them. The map turns to face
+          the line and draws the water along it down to the sea floor, many
+          times deeper than life. The label on the map says how many, and the
+          depths beside it and in the chart below are the true ones. Drag the
+          ends, A and B, to move the line, or a dot between them to bend it;
+          double-click a corner to take it away. LiveOcean publishes the
+          forecast at a dozen depths and at the sea floor, every 4 hours: what
+          is shown between those is a straight line from one to the next.
+        </p>
+
         <p>
           The biology and chemistry are forecast every four hours, at the
           surface, at <Measure of={[10, 30, 100]} unit="m" joint="and" /> and at

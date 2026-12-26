@@ -124,6 +124,27 @@ def forecast_fields(manifest, variable, level, steps) -> list[np.ndarray]:
         return list(pool.map(lambda s: forecast_field(manifest, variable, level, s), steps))
 
 
+def section_steps(manifest) -> list[datetime]:
+    """When the depths for cross-sections are there"""
+    start = datetime.fromisoformat(manifest["start"]).astimezone(UTC)
+    return [start + timedelta(hours=h)
+            for h in manifest["regions"]["full"]["sections"]["hours"]]
+
+
+def section_frames(manifest, variable, levels, step) -> list[np.ndarray]:
+    """The whole maps, still in bytes, of a step of section_steps(). A surface
+    that is hourly has steps of its own"""
+    at = section_steps(manifest)[step]
+    series = manifest["regions"]["full"]["series"][variable]
+
+    def frame(level):
+        own = forecast_steps(manifest, variable, level).index(at) if level in series else step
+        return _frame(manifest["date"], variable, level, own)
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        return list(pool.map(frame, levels))
+
+
 def mean(field, inside) -> float | None:
     valid = inside & np.isfinite(field)
     return float(np.average(field[valid], weights=grid()["area"][valid])) if valid.any() else None

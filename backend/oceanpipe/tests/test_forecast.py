@@ -17,7 +17,9 @@ import numpy as np
 from oceanpipe.common import NO_DATA, Grid
 from oceanpipe.forecast import (
     REGIONS_,
+    DEPTH,
     VARIABLES,
+    between_jobs,
     clean,
     colour_range,
     frame_path,
@@ -25,6 +27,7 @@ from oceanpipe.forecast import (
     nearest_water,
     newest_complete,
     prune,
+    section_levels,
     write_latest,
 )
 
@@ -73,6 +76,26 @@ class JobTests(unittest.TestCase):
         self.assertTrue(all(f == "layers2.nc" for _, _, f, _ in jobs))
         self.assertNotIn("zeta", {v for v, *_ in jobs})
         self.assertIn(("temp", "surface", "layers2.nc", "temp_surface"), jobs)
+
+    def test_the_cross_sections_get_every_depth_from_the_surface_down(self):
+        self.assertEqual(
+            section_levels(REGIONS_["full"]),
+            ["surface", "10", "20", "30", "50", "100", "500", "1000", "1500", "2000", "2500", "bottom"],
+        )
+        self.assertEqual(section_levels(REGIONS_["wgh"]), ["surface", "10", "20", "30", "50", "bottom"])
+
+    def test_no_frame_is_written_twice_and_sea_level_has_no_depths(self):
+        for region in REGIONS_.values():
+            mapped = {(v, l) for v, l, *_ in jobs_for(region, list(VARIABLES))}
+            between = between_jobs(region, list(VARIABLES))
+            self.assertFalse(mapped & set(between))
+            self.assertNotIn("zeta", {v for v, _ in between})
+
+    def test_the_sea_floor_keeps_its_centimetres(self):
+        depth = np.array([4.37, 212.9, 2811.0, np.nan])
+        back = DEPTH.decode(DEPTH.encode(depth))
+        np.testing.assert_allclose(back[:3], depth[:3], atol=0.04)
+        self.assertTrue(np.isnan(back[3]))
 
 
 class ValueTests(unittest.TestCase):

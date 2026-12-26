@@ -162,6 +162,8 @@ const TOOL_LABELS: Record<string, string> = {
   notable_now: "What stands out now",
   real_samples: "Real samples, 2013-2023",
   samples_against_model: "Real samples beside the model",
+  cross_section: "The water from the side",
+  live_buoys: "Buoys, measured just now",
   list_data: "What data there is",
   find_place: "Place names",
   drifters_released_near: "Drifters released near a place",

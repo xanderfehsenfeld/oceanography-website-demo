@@ -1,3 +1,4 @@
+import type { LinePoint } from "@/lib/ocean/draw-section"
 import type { MapBounds } from "@/components/map/map-scale"
 
 import type { OceanWaters, Water } from "./waters"
@@ -29,6 +30,7 @@ export interface Scene {
     | "sample"
     | "place"
     | "grid"
+    | "section"
   /** The water's name, or the names of several */
   water: string
   /** The waters' ids; none for the whole map */
@@ -67,6 +69,11 @@ export interface Scene {
    * to how large, m across; null when there are none */
   cells?: { count: number; across: [number, number] | null }
   sample?: Sample
+  /** For a cross-section: what it is of, its line, and what the ends of that
+   * are called */
+  variable?: string
+  line?: LinePoint[]
+  ends?: [string, string]
 }
 
 /** One real sample, bottle by bottle, and the model at the same place and day */
@@ -354,6 +361,12 @@ export const wantsTilt = (question: string) =>
 /** Its answer is likely drifters, which leave the water that is named */
 export const wantsDrifters = (question: string) =>
   /\bdrift|\bwhere\b.*\b(go|goes|going|end up|ends up|carried)\b/i.test(
+    question
+  )
+
+/** Its answer is a cross-section, as `ASKED` in backend/world/ask/lines.py */
+export const wantsSection = (question: string) =>
+  /\bcross[ -]?sections?\b|\b(slice|cut) (through|across|along)\b|\btransects?\b|\bfrom the side\b|\bwater column\b|\blayer(s|ed|ing)?\b|\bstratifi\w+|\bwell[ -]mixed\b|\b(thermo|halo|pycno)clines?\b|\b(with|by|over|at (each|every|all|different)) depths?\b|\bhow (deep|far down) (does|do|is|are) the (\w+ ){0,3}?(fresh|warm|cold|salt|oxygen|bloom|plankton|plume|corrosive|layer)/i.test(
     question
   )
 

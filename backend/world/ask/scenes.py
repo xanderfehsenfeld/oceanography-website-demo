@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 import requests
 from django.utils import timezone
 
-from . import fields, plumes, samples, tools
+from . import fields, lines, plumes, samples, tools
 from .cited import DECIMAL, ID, Cited
 from .regions import regions
 from .waters import UnknownWater, find_water, numbers_of, which
@@ -27,15 +27,16 @@ FIELDS = ["temp", "salt", "oxygen", "phytoplankton", "NO3", "PH", "ARAG"]
 LEVELS = ["surface", "10", "30", "100", "bottom"]
 # What else can be shown: the sea level, drifters that are in a water or that
 # come into it, single drifters by their ids, fresh plumes, where samples
-# were taken, one sample beside the model, only where it is, or the lines of
-# the model's own grid
+# were taken, one sample beside the model, only where it is, the lines of
+# the model's own grid, or a cut down through the water
 OTHERS = ["tide", "depth", "drifters", "arriving", "drifter", "plumes", "samples", "sample",
-          "place", "grid"]
+          "place", "grid", "section"]
 DRIFTERS = ["drifters", "arriving", "drifter"]
 # Other names for one, such as that of the forecast's own variable
 ALSO = {"zeta": "tide", "height": "tide", "water height": "tide", "sea level": "tide",
         "bathymetry": "depth", "sea floor": "depth", "seafloor": "depth", "sea_floor": "depth",
-        "grid lines": "grid", "cells": "grid", "mesh": "grid", "resolution": "grid"}
+        "grid lines": "grid", "cells": "grid", "mesh": "grid", "resolution": "grid",
+        "cross-section": "section", "cross section": "section", "cross_section": "section"}
 MAX_WATERS = 4
 MAX_POINTS = 400
 # The fresh water's own subject: elsewhere the rivers' names would be clutter
@@ -168,6 +169,28 @@ def _single_sample(number, variable) -> dict | None:
                        "was": samples.in_words(variable, samples.off_by(cast, variable))}}
 
 
+def _section(place, variable, when) -> dict | None:
+    """The forecast down through the water along one of the fixed lines, given
+    by its id, or by a water that has one"""
+    variable = next((v for v in lines.VARIABLES if v.lower() == variable.lower()),
+                    None if variable else "salt")
+    if variable is None:
+        return None
+    try:
+        if (line := lines.BY_ID.get(place.lower())) is None:
+            line = lines.line_for(*numbers_of(place))
+        if line is None:
+            return None
+        begin, until = _window(when, *_forecast_hours())
+        through = lines.regions_along(line)
+        return {"layer": "section", "water": line.label, "variable": variable,
+                "waters": [regions()[i - 1]["id"] for i in through],
+                "line": [list(point) for point in line.points], "ends": list(line.ends),
+                "from": begin.isoformat(), "to": until.isoformat()}
+    except (UnknownWater, requests.RequestException):
+        return None
+
+
 def _within_reach(level, numbers) -> str:
     """The bottom, for a depth that none of the waters has"""
     if not level.isdecimal():
@@ -188,6 +211,8 @@ def scene_of(text) -> dict | None:
     layer = next((known for known in FIELDS + OTHERS if known.lower() == layer.lower()), None)
     if layer == "sample":
         return _single_sample(waters, level.strip())
+    if layer == "section":
+        return _section(waters, level.strip(), when)
     # "30", "30 m" or "30m"
     level = re.sub(r"(?<=\d)\s*m$", "", level.strip().lower()) or "surface"
     if layer is None or level not in LEVELS:
@@ -344,6 +369,18 @@ SAMPLED = [(re.compile(words, re.IGNORECASE), variable) for words, variable in (
     (r"\bDIC\b|\binorganic carbon", "DIC"),
     (r"\balkalinity", "alkalinity"),
 )]
+
+
+def variable_asked(question) -> str:
+    """What a cross-section is of: salinity, which shows layers best, unless
+    something else is named"""
+    return next((variable for words, variable in [*SAMPLED, *(
+        (re.compile(words, re.IGNORECASE), variable) for words, variable in (
+            (r"plankton|\bbloom", "phytoplankton"), (r"\bpH\b|\bacidi", "PH"),
+            (r"\baragonite|\bcorrosive", "ARAG")))]
+                 if variable in lines.VARIABLES and words.search(question)), "salt")
+
+
 SAMPLE_MARK = re.compile(r"\s*sample@(\w+)\s*;\s*(\d+)")
 
 

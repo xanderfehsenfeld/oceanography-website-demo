@@ -8,6 +8,7 @@ import {
   sequential,
   type ColorScale,
 } from "@/lib/ocean/colormap"
+import type { LinePoint } from "@/lib/ocean/draw-section"
 import { decodeTable } from "@/lib/ocean/encoding"
 import {
   bracket,
@@ -21,12 +22,14 @@ import {
 import { cellIndex, nearestDataCell, type OceanGrid } from "@/lib/ocean/grid"
 import { hold } from "@/lib/ocean/held"
 import { regionAt } from "@/lib/places/regions"
+import type { SectionHover } from "@/components/charts/section-plot"
 import type { DrifterSet } from "@/components/forecast-movie/drifters"
 import type { DrifterSetId } from "@/components/forecast-movie/movies"
 import type { MapBounds } from "@/components/map/map-scale"
 import { FRAMES_PER_STEP } from "@/app/interactive/interpolate"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 import { playRange } from "@/app/interactive/ocean/forecast/auto-range"
+import { useSection } from "@/app/interactive/ocean/forecast/useSection"
 import {
   defaultRange,
   variableById,
@@ -76,6 +79,9 @@ const LOWEST_WATER = 1.3
 /** So many drifters may be anywhere: the camera leaves the furthest out */
 const LEFT_OUT = 0.05
 
+/** No line: always the same list */
+const NO_LINE: LinePoint[] = []
+
 const ONCE = { revalidateOnFocus: false } as const
 
 /** A drifter's way through a scene: its hours are the scene's, from 0 */
@@ -99,6 +105,7 @@ export const fieldOf = ({ layer, level = "surface" }: Scene) =>
             "place",
             "depth",
             "grid",
+            "section",
           ].includes(layer)
         ? null
         : { variable: layer, level }
@@ -328,8 +335,9 @@ export function useScene(
   const span = from !== null && to !== null ? (to - from) / HOUR_MS : 0
 
   // ── a map of the forecast ─────────────────────────────────────────────────
+  const isSection = scene?.layer === "section"
   const manifest = useSWR(
-    field ? "ask-forecast" : null,
+    field || isSection ? "ask-forecast" : null,
     fetchLatestForecast,
     ONCE
   )
@@ -352,6 +360,27 @@ export function useScene(
     offset,
     span
   )
+  // ── a cross-section of it ─────────────────────────────────────────────────
+  // The answer's line, until the reader moves it
+  const [moved, setMoved] = useState<{ of: string; line: LinePoint[] } | null>(
+    null
+  )
+  const [sectionHover, setSectionHover] = useState<SectionHover | null>(null)
+  const line = !isSection
+    ? NO_LINE
+    : moved?.of === scene.key
+      ? moved.line
+      : (scene.line ?? NO_LINE)
+  const cut = useSection({
+    manifest: isSection ? manifest.data : undefined,
+    region: "full",
+    grid: grid.data,
+    variable: scene?.variable ?? "salt",
+    points: line,
+    fromHour: offset,
+  })
+  const cutVariable = isSection ? (scene.variable ?? "salt") : null
+  const cutRange = cut.range
   const variable = field?.variable ?? null
   // Its colour is one all over, and its heights are as over the whole region:
   // how high it is here beside elsewhere
@@ -393,6 +422,16 @@ export function useScene(
       const { grid, depths } = seaFloor.data
       return depthScale(grid, depths.array, circle && boundsRound(circle))
     }
+    if (cutVariable) {
+      const v = variableById(cutVariable)
+      const known =
+        manifest.data?.regions.full?.series[cutVariable]?.surface?.range
+      return makeColorScale(
+        v.ramp(),
+        defaultRange(v, cutRange ?? known),
+        v.transform
+      )
+    }
     if (!field || !manifest.data || !series) return null
     const v = variableById(field.variable)
     return makeColorScale(
@@ -402,7 +441,17 @@ export function useScene(
     )
     // `field` is made anew at every render: `variable` stands for it
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [variable, isDepth, seaFloor.data, manifest.data, series, here, circle])
+  }, [
+    variable,
+    isDepth,
+    seaFloor.data,
+    manifest.data,
+    series,
+    here,
+    circle,
+    cutVariable,
+    cutRange,
+  ])
 
   // Only the waters it is about and what is next to them: the rest would draw
   // the eye away
@@ -527,7 +576,11 @@ export function useScene(
     })
   }
   const isReady = (hour: number) =>
-    field ? frames.has(offset + hour) : !isDrift || drifts !== null
+    isSection
+      ? cut.at(offset + hour) !== null
+      : field
+        ? frames.has(offset + hour)
+        : !isDrift || drifts !== null
   const ready = useRef(isReady)
   useEffect(() => {
     ready.current = isReady
@@ -565,6 +618,9 @@ export function useScene(
   const error = (manifest.error ??
     grid.error ??
     (isDepth || isGrid ? seaFloor.error : undefined) ??
+    (isSection && cut.failed && !cut.at(offset + clock.hour)
+      ? "no data"
+      : undefined) ??
     (field && ((manifest.data && !series) || frames.isGone)
       ? "no data"
       : undefined) ??
@@ -584,6 +640,17 @@ export function useScene(
         north: -Infinity,
       }
       for (const [lng, lat] of scene.paths.flat()) grow(all, lng, lat)
+      return circleRound(all)
+    }
+    // The answer's line, wherever the reader has moved it
+    if (scene?.layer === "section" && scene.line) {
+      const all = {
+        west: Infinity,
+        south: Infinity,
+        east: -Infinity,
+        north: -Infinity,
+      }
+      for (const [lat, lng] of scene.line) grow(all, lng, lat)
       return circleRound(all)
     }
     // A single sample from close by, to tell its bottles from each other
@@ -617,6 +684,7 @@ export function useScene(
 
   const pair = field ? frames.at(offset + clock.hour) : null
   const heldWithin = hold(within)
+  const slice = isSection ? cut.at(offset + clock.hour) : null
   return {
     /** Null until it is known */
     area,
@@ -624,6 +692,7 @@ export function useScene(
       scene &&
       !error &&
       ((field && !(pair && grid.data)) ||
+        (isSection && !slice && !cut.isDry) ||
         (isDepth && !seaFloor.data) ||
         (isGrid && !gridCells) ||
         (isDrift && !drifts))
@@ -661,6 +730,19 @@ export function useScene(
             color: variableById("zeta").raised!,
           }
         : null,
+    /** The water from the side, along a line that can be moved */
+    section: isSection
+      ? {
+          points: line,
+          onPoints: (line: LinePoint[]) => setMoved({ of: scene.key, line }),
+          drawn: hold(cut.section),
+          slice,
+          failed: cut.failed,
+          isDry: cut.isDry,
+          hover: sectionHover,
+          onHover: setSectionHover,
+        }
+      : null,
     spot,
     tide,
     depth,

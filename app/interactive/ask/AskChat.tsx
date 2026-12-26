@@ -36,7 +36,7 @@ import { feedbackUrl, type AnswerToReport } from "./feedback"
 import { inText } from "./places"
 import QuestionInput from "./QuestionInput"
 import { useShownScene } from "./SceneContext"
-import { withoutLinks, type Scene } from "./scenes"
+import { wantsSection, withoutLinks, type Scene } from "./scenes"
 
 const EXAMPLES = [
   "What is interesting in the water right now?",
@@ -148,6 +148,7 @@ export function AskProvider({
       const askedAt = Date.now()
       let lead: string | null = null
       let hasScenes = false
+      let any: Scene | undefined
       for await (const soFar of recorded(
         streamAnswer(conversation, context, abortSignal),
         asked,
@@ -156,9 +157,12 @@ export function AskProvider({
         const { text, tools, sources, scenes, choices, model } = soFar
         question = soFar.question ?? typed
         hasScenes = scenes.length > 0
-        const first =
-          (/\bdrift/i.test(question) && scenes.find(showsDrifters)) ||
-          scenes.at(0)
+        const section = scenes.find(({ layer }) => layer === "section")
+        any = scenes.at(0)
+        // The camera turns to a cross-section: not off to something else first
+        const first = wantsSection(question)
+          ? section
+          : (/\bdrift/i.test(question) && scenes.find(showsDrifters)) || any
         if (first && first.key !== lead) {
           lead = first.key
           onScene?.(first)
@@ -180,6 +184,8 @@ export function AskProvider({
           },
         }
       }
+      // One was asked for, but there is none of that water
+      if (!lead && any) onScene?.(any)
       // What a draft showed that did not count after all
       if (lead && !hasScenes) onScene?.(null)
     },

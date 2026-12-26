@@ -39,6 +39,7 @@ import {
   meansThePick,
   tideIn,
   wantsDrifters,
+  wantsSection,
   wantsTilt,
   watersNamedIn,
   type Scene,
@@ -174,7 +175,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
       waters: ids,
       isAsked: true,
       isTilted: wantsTilt(question),
-      isWaiting: wantsDrifters(question),
+      isWaiting: wantsDrifters(question) || wantsSection(question),
     })
   }
 
