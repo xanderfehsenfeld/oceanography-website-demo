@@ -54,7 +54,7 @@ export default function Privacy() {
       <p>
         Whatever you choose here, questions in Ask the Data go to
         Anthropic&rsquo;s Claude or Google&rsquo;s Gemini to be answered, and
-        Anthropic or Google may read and keep them.
+        Anthropic, Google or both may read and keep them.
       </p>
     </article>
   )

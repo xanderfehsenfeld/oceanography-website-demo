@@ -180,8 +180,8 @@ export function AskProvider({
 const Disclaimer = () => (
   <p className="text-[11px] leading-tight text-muted-foreground">
     Anthropic’s Claude or Google’s Gemini writes the answers from LiveOcean
-    model results and can be wrong. Anthropic or Google may read and keep what
-    you type. Not for navigation, spill response or rescue.
+    model results and can be wrong. Anthropic, Google or both may read and keep
+    what you type. Not for navigation, spill response or rescue.
     {isAnalyticsOn() && (
       <>
         {" "}
@@ -264,7 +264,7 @@ export function AskDock({
         <p role="alert" className="py-2 text-base text-destructive">
           The assistant is not switched on, so it cannot answer questions.
           {process.env.NODE_ENV === "development" &&
-            " Set GEMINI_API_KEY in backend/.env and restart the backend."}
+            " Set CLAUDE_API_KEY or GEMINI_API_KEY in backend/.env and restart the backend."}
         </p>
       </div>
     )

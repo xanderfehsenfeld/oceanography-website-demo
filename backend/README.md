@@ -138,9 +138,9 @@ here; the page only draws and asks:
   show, `"bottom [v5]": [30.87, 30.84]`. The model marks a phrase with that id,
   `[phrase](show: v5)`, so the variable, depth and water shown are those of the
   value itself. If the number in the phrase is not one of the id's, but of one
-  other, that one is shown. For what has no id, or when Gemini uses none, there
+  other, that one is shown. For what has no id, or when the model uses none, there
   are the marks in words below.
-- `ask/scenes.py` is what the map shows for a phrase. Gemini marks phrases as
+- `ask/scenes.py` is what the map shows for a phrase. The model marks phrases as
   `[phrase](show: layer@level; Water; from to until)`; a mark that makes sense
   becomes `[phrase](#1)` and a scene, any other becomes plain words.
 

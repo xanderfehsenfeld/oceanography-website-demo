@@ -112,7 +112,7 @@ High-level architecture
 - Main app: world/
   - models.py: LiveOceanDrifterForecast (cache of the latest forecast), DriftForecast and DrifterTrack (the archive), AskUsage.
   - archive.py, management/commands/archive_drifters.py: keep each day's forecast.
-  - ask/: the assistant (Gemini) and its read-only tools.
+  - ask/: the assistant (Claude, then Gemini) and its read-only tools.
   - model_topics.py, model_notes.py, management/commands/explain_model.py: how the model works things out, read from its code by Claude on a developer's machine. A new layer or tool needs a topic.
   - tests/: Django tests.
 - Entry point: manage.py (standard Django management commands).

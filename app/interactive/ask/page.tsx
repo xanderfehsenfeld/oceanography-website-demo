@@ -55,9 +55,9 @@ export default function Ask() {
           rivers feed a bay, comes from what it knows in general, and it says
           so. How the model works something out comes from notes that Claude
           made by reading LiveOcean&apos;s code; &ldquo;In the code&rdquo; links
-          to the lines they rest on. It can be wrong. Anthropic or Google may
-          read and keep what you type, so leave out anything personal. Not for
-          navigation, spill response or rescue.
+          to the lines they rest on. It can be wrong. Anthropic, Google or both
+          may read and keep what you type, so leave out anything personal. Not
+          for navigation, spill response or rescue.
         </p>
       </AskExplorer>
     </ExplorerPage>
