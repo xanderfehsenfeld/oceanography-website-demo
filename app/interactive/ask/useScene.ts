@@ -97,6 +97,7 @@ export const fieldOf = ({ layer, level = "surface" }: Scene) =>
             "sample",
             "place",
             "depth",
+            "grid",
           ].includes(layer)
         ? null
         : { variable: layer, level }
@@ -322,10 +323,12 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   // how high it is here beside elsewhere
   const isTide = scene?.layer === "tide"
   const isDepth = scene?.layer === "depth"
+  // Its lines end where the model's sea does
+  const isGrid = scene?.layer === "grid"
   /** Of the sheet or floor that the map is drawn on */
   const depth = scene && depthOf(scene)
   const seaFloor = useSWR(
-    depth !== null ? "ask-sea-floor" : null,
+    depth !== null || isGrid ? "ask-sea-floor" : null,
     fetchSeaFloor,
     ONCE
   )
@@ -517,7 +520,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   // ── where to look ─────────────────────────────────────────────────────────
   const error = (manifest.error ??
     grid.error ??
-    (isDepth ? seaFloor.error : undefined) ??
+    (isDepth || isGrid ? seaFloor.error : undefined) ??
     (field && ((manifest.data && !series) || frames.isGone)
       ? "no data"
       : undefined) ??
@@ -577,7 +580,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
       scene &&
       !error &&
       ((field && !(pair && grid.data)) ||
-        (isDepth && !seaFloor.data) ||
+        ((isDepth || isGrid) && !seaFloor.data) ||
         (isDrift && !drifts))
     ),
     error,

@@ -28,6 +28,7 @@ export interface Scene {
     | "samples"
     | "sample"
     | "place"
+    | "grid"
   /** The water's name, or the names of several */
   water: string
   /** The waters' ids; none for the whole map */
@@ -62,6 +63,9 @@ export interface Scene {
   /** How deep the bottles of each of the points were, m, shallowest first */
   depths?: number[][]
   casts?: number
+  /** For the model's grid: how many cells are in the water, and from how small
+   * to how large, m across; null when there are none */
+  cells?: { count: number; across: [number, number] | null }
   sample?: Sample
 }
 

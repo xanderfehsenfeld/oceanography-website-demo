@@ -11,6 +11,7 @@ from django.test import SimpleTestCase
 from world.ask import digest, fields, ocean, outlines, plumes, scenes, tools
 from world.ask.ocean import BASE, NO_DATA
 from world.ask.regions import model_cells, regions
+from world.ask.unmarked import Unmarked
 
 SIZE = 24
 LAT = [47.5 + 0.005 * i for i in range(SIZE)]
@@ -139,6 +140,41 @@ class FieldTests(SimpleTestCase):
         scene = scenes.scene_of("bathymetry; Elliott Bay")
         self.assertEqual((scene["layer"], scene["deepest"]),
                          ("depth", [round(LAT[6], 4), round(LON[20], 4), 60]))
+
+    def test_the_grid_of_a_water(self):
+        for name in ("grid", "mesh", "Grid lines"):
+            scene = scenes.scene_of(f"{name}; Elliott Bay")
+            self.assertEqual((scene["layer"], scene["cells"]["count"]), ("grid", 22 * 12))
+            self.assertNotIn("from", scene)
+        # 556 m by about 563 m
+        least, most = scene["cells"]["across"]
+        self.assertTrue(555 < least <= most < 565, (least, most))
+        self.assertEqual(scenes.scene_of("grid; Everywhere")["cells"]["count"], 22 * 24)
+        self.assertEqual(scenes.scene_of("grid")["water"], "Everywhere")
+        # Too small for the grid: the lines go past it
+        self.assertEqual(scenes.scene_of("grid; Hood Canal")["cells"], {"count": 0, "across": None})
+
+    def test_an_answer_that_speaks_of_the_grid_shows_it(self):
+        def marked(text, waters=()):
+            found = [*(unmarked := Unmarked([], {}, list(waters))).feed(text), *unmarked.finish()]
+            return ("".join(e.get("text", "") for e in found),
+                    [(e["scene"]["layer"], e["scene"]["water"]) for e in found if "scene" in e])
+
+        # Once, and over the whole region when no water is meant
+        text, found = marked("It solves equations on a grid of uneven cells. The grid is finest here.")
+        self.assertEqual(text, "It solves equations on a [grid of uneven cells](#1). "
+                               "The grid is finest here.")
+        self.assertEqual(found, [("grid", "Everywhere")])
+        self.assertEqual(marked("In Hood Canal the model's cells are small.", ["Elliott Bay"])[1],
+                         [("grid", "Elliott Bay")])
+        # As it says it itself
+        for text, phrase in (
+            ("The model splits the water into boxes, each cut into 30 layers.",
+             "splits the water into boxes"),
+            ("It uses cells about 500 metres across.", "cells about 500 metres across")):
+            self.assertIn(f"[{phrase}](#1)", marked(text)[0])
+        for other in ("Plankton cells are small.", "General knowledge: a grid is a net."):
+            self.assertEqual(marked(other), (other, []))
 
     def test_a_plume_is_the_fresh_patch_at_the_mouth_only(self):
         self.salt(1, self.plume())

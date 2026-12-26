@@ -27,13 +27,15 @@ FIELDS = ["temp", "salt", "oxygen", "phytoplankton", "NO3", "PH", "ARAG"]
 LEVELS = ["surface", "10", "30", "100", "bottom"]
 # What else can be shown: the sea level, drifters that are in a water or that
 # come into it, single drifters by their ids, fresh plumes, where samples
-# were taken, one sample beside the model, or only where it is
+# were taken, one sample beside the model, only where it is, or the lines of
+# the model's own grid
 OTHERS = ["tide", "depth", "drifters", "arriving", "drifter", "plumes", "samples", "sample",
-          "place"]
+          "place", "grid"]
 DRIFTERS = ["drifters", "arriving", "drifter"]
 # Other names for one, such as that of the forecast's own variable
 ALSO = {"zeta": "tide", "height": "tide", "water height": "tide", "sea level": "tide",
-        "bathymetry": "depth", "sea floor": "depth", "seafloor": "depth", "sea_floor": "depth"}
+        "bathymetry": "depth", "sea floor": "depth", "seafloor": "depth", "sea_floor": "depth",
+        "grid lines": "grid", "cells": "grid", "mesh": "grid", "resolution": "grid"}
 MAX_WATERS = 4
 MAX_POINTS = 400
 # The fresh water's own subject: elsewhere the rivers' names would be clutter
@@ -183,6 +185,9 @@ def scene_of(text) -> dict | None:
         return None
     if layer == "drifter":
         return _single_drifters(waters)
+    if layer == "grid":
+        # Often marked without a water, when the model in general is meant
+        waters = waters or "Everywhere"
     names, numbers = [], frozenset()
     try:
         for water in waters.split("+")[:MAX_WATERS]:
@@ -203,6 +208,14 @@ def scene_of(text) -> dict | None:
         except requests.RequestException:
             return None
         return scene | ({"deepest": [*deepest[:2], round(deepest[2])]} if deepest else {})
+    if layer == "grid":
+        # A water without cells is shown too: how it falls between the lines
+        try:
+            sizes = fields.cell_sizes(fields.cells_in(numbers))
+        except requests.RequestException:
+            return None
+        return scene | {"cells": {"count": sizes.size, "across": [
+            round(float(sizes.min())), round(float(sizes.max()))] if sizes.size else None}}
     if layer == "samples":
         checks = [find_water(name)[1] for name in names]
         casts = samples.casts_in(lambda region: any(is_in(region) for is_in in checks))

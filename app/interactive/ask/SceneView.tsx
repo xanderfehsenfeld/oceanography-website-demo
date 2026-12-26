@@ -2,12 +2,18 @@
 
 import { useMemo, type ReactNode } from "react"
 import type { LayersList } from "@deck.gl/core"
-import { ScatterplotLayer, TextLayer } from "@deck.gl/layers"
+import { LineLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers"
 import { LuPause, LuPlay } from "react-icons/lu"
 import { RxCross2 } from "react-icons/rx"
 
+import { everyNthLine, gridLines, type GridLine } from "@/lib/ocean/grid-lines"
 import { tideAt, tideTrend } from "@/lib/ocean/tide"
-import { shownUnit, signedLevel, type UnitSystem } from "@/lib/units"
+import {
+  shownUnit,
+  signedLevel,
+  wordedMeasure,
+  type UnitSystem,
+} from "@/lib/units"
 import ColorLegend from "@/components/charts/color-legend"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import {
@@ -38,6 +44,7 @@ import {
 
 import SampleProfile from "./SampleProfile"
 import { SAMPLED, type River, type Scene } from "./scenes"
+import type { SeaFloor } from "./seaFloor"
 import { fieldOf, placeAt, type Drift, type useScene } from "./useScene"
 
 type Stage = ReturnType<typeof useScene>
@@ -73,6 +80,7 @@ export function titleOf(scene: Scene, system: UnitSystem): string {
   if (scene.sample)
     return `Real sample: ${SAMPLED[scene.sample.variable].label.toLowerCase()}`
   if (scene.layer === "place") return scene.water
+  if (scene.layer === "grid") return "The model’s grid"
   const level = scene.level ?? "surface"
   return `${variableById(scene.layer).label}, ${
     level === "surface" || level === "bottom"
@@ -218,6 +226,55 @@ export function sampleLayers(
       getLineWidth: 1,
       lineWidthUnits: "pixels",
       updateTriggers: { getRadius: hasFloor },
+      parameters: { depthCompare: "always", depthWriteEnabled: false },
+    }),
+  ]
+}
+
+/** The lines are nowhere closer together than this */
+const LINE_GAP_PX = 7
+const linesOf = new WeakMap<SeaFloor, Map<number, GridLine[]>>()
+/** Every so many of the grid's lines: the same list each time */
+function linesOfGrid(seaFloor: SeaFloor, every: number) {
+  const found = linesOf.get(seaFloor) ?? new Map<number, GridLine[]>()
+  linesOf.set(seaFloor, found)
+  let lines = found.get(every)
+  if (!lines) {
+    const { array } = seaFloor.depths
+    lines = gridLines(
+      seaFloor.grid,
+      (cell) => !Number.isNaN(array[cell]),
+      every
+    )
+    found.set(every, lines)
+  }
+  return lines
+}
+
+/**
+ * The model's grid, for the map's `overlayLayers`: it is not cut along the
+ * coast, as the model's own coast goes in steps.
+ */
+export function modelGridLayers(
+  scene: Scene,
+  { seaFloor }: Pick<Stage, "seaFloor">,
+  isDark: boolean,
+  zoom: number
+): LayersList {
+  if (scene.layer !== "grid" || !seaFloor) return []
+  return [
+    new LineLayer<GridLine>({
+      id: "scene-grid",
+      data: linesOfGrid(
+        seaFloor,
+        everyNthLine(seaFloor.grid, zoom, LINE_GAP_PX)
+      ),
+      getSourcePosition: ([from]) => from,
+      getTargetPosition: ([, to]) => to,
+      getColor: isDark ? [186, 230, 253, 150] : [3, 60, 100, 150],
+      getWidth: 1,
+      widthUnits: "pixels",
+      updateTriggers: { getColor: isDark },
       parameters: { depthCompare: "always", depthWriteEnabled: false },
     }),
   ]
@@ -405,6 +462,24 @@ export function SceneLegend({
           <p>No simulated drifter does this in these hours.</p>
         ))}
       {scene.sample && <SampleProfile sample={scene.sample} />}
+      {scene.cells && (
+        <p>
+          {scene.cells.across
+            ? `${scene.cells.count.toLocaleString("en-US")} cells, ${wordedMeasure(
+                // One size, where they are as good as the same
+                [...new Set(scene.cells.across.map((m) => +m.toPrecision(2)))],
+                "m",
+                system
+              )} across`
+            : "Too small for the grid: no cell is in this water"}
+        </p>
+      )}
+      {scene.layer === "grid" && !isSmall && (
+        <p className="opacity-80">
+          The model has one value for each cell and layer of depth. Zoomed out,
+          only every few lines are drawn.
+        </p>
+      )}
       {scene.casts !== undefined && (
         <p>
           {scene.casts.toLocaleString("en-US")} times that bottles were lowered

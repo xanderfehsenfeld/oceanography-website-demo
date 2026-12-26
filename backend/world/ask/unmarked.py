@@ -1,5 +1,6 @@
 """Marks for the sentences that the model forgot to mark: one that gives a
-value of the forecast can always be shown on the map."""
+value of the forecast, or speaks of the model's grid, can always be shown on
+the map."""
 
 import re
 from collections.abc import Iterator
@@ -23,6 +24,11 @@ SUBJECTS = [(re.compile(rf"\b(?:{words})\b", re.IGNORECASE), layer) for words, l
     (r"drifters?", "drifters"),
     (r"deepest|bathymetry", "depth"),
 )]
+# How the model divides the sea up, with the words that lead to it: shown
+# without a number too. Cells can also be alive
+GRID = re.compile(
+    r"\b(?:(?:splits?|divides?|cuts?) (?:\w+ ){1,4}into (?:\w+ ){0,2})?"
+    r"(?:grid|boxes|(?<!plankton )(?<!algal )(?<!algae )(?<!living )cells?)\b", re.IGNORECASE)
 # Not about the forecast, though it has a number
 NOT_FORECAST = re.compile(
     r"general knowledge|\b(samples?|sampled|bottles?|measured|measurements?|surveys?|"
@@ -88,8 +94,15 @@ class Unmarked:
         yield {"text": sentence}
 
     def _scene(self, sentence):
-        if ("](" in sentence or not re.search(r"\d", sentence)
-                or NOT_FORECAST.search(sentence)):
+        if "](" in sentence or NOT_FORECAST.search(sentence):
+            return None, None
+        # Once is enough. Of the model in general it is all of the grid, whatever
+        # water is named beside it: how uneven it is shows only there
+        if ((where := _phrase(sentence, GRID))
+                and not any(scene["layer"] == "grid" for scene in self.scenes)):
+            waters = self.waters or ["Everywhere"]
+            return self._new(f"grid; {' + '.join(waters)}", where, sentence)
+        if not re.search(r"\d", sentence):
             return None, None
         subjects = sorted(((found.start(), subject, layer) for subject, layer in SUBJECTS
                            if (found := subject.search(sentence))), key=lambda found: found[0])

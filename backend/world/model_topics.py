@@ -29,7 +29,7 @@ TOPICS = {
         "and run. The nested finer models and which water each covers.",
         ("LO/README.md", "LO/dot_in/README.md", "LO/dot_in/cas7_t2_x11b", "LO_roms_user/x11b/x11b.h",
          "LO/driver/crontabs", "LO/pgrid/gfun_user.py"),
-        ("water_report", "notable_now", "list_data")),
+        ("grid", "water_report", "notable_now", "list_data")),
     "places": Topic(
         "how the model treats different places: inlets, the Sound, the coast, the bays, the ocean",
         "What the same model does differently from one kind of place to another, and why: narrow "
