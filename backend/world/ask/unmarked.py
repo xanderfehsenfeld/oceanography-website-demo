@@ -4,7 +4,8 @@ value of the forecast can always be shown on the map."""
 import re
 from collections.abc import Iterator
 
-from .scenes import at_level, at_time, scene_of
+from .cited import DECIMAL, Cited
+from .scenes import FIELDS, at_level, at_time, level_said, scene_of
 from .waters import named_in, namesakes
 
 SUBJECTS = [(re.compile(rf"\b(?:{words})\b", re.IGNORECASE), layer) for words, layer in (
@@ -56,7 +57,8 @@ class Unmarked:
     """Passes on an answer a sentence at a time. `scenes` are those of the
     model's own marks, to which these are added"""
 
-    def __init__(self, scenes, meant, waters, level="surface", when=""):
+    def __init__(self, scenes, meant, waters, level="surface", when="", cited=None):
+        self.cited = cited or Cited()
         self.scenes, self.meant, self.level, self.when = scenes, meant, level, when
         self.waters = [w for w in waters if w.lower() not in namesakes()]
         self.held = ""
@@ -86,13 +88,16 @@ class Unmarked:
         if ("](" in sentence or not re.search(r"\d", sentence)
                 or NOT_FORECAST.search(sentence)):
             return None, None
-        first = min(((found.start(), subject, layer) for subject, layer in SUBJECTS
-                     if (found := subject.search(sentence))), default=None,
-                    key=lambda found: found[0])
-        where = first and _phrase(sentence, first[1])
+        subjects = sorted(((found.start(), subject, layer) for subject, layer in SUBJECTS
+                           if (found := subject.search(sentence))), key=lambda found: found[0])
+        for _, subject, layer in subjects:
+            where = _phrase(sentence, subject)
+            if where and (asked := self._by_number(sentence, layer, where)):
+                return self._new(asked, where)
+        where = subjects and _phrase(sentence, subjects[0][1])
         if not where:
             return None, None
-        layer = first[2]
+        layer = subjects[0][2]
         named = [w for w in named_in(sentence, self.meant) if w.lower() not in namesakes()]
         # The waters named with drifters are mostly those where they end
         waters = self.waters if layer == "drifters" else named or self.waters
@@ -100,6 +105,24 @@ class Unmarked:
             return None, None
         asked = at_level(f"{layer}; {' + '.join(waters)}", self.level,
                          sentence[:where[1]], sentence[where[1]:])
+        return self._new(asked, where)
+
+    def _by_number(self, sentence, layer, where) -> str | None:
+        """The mark for the value that is given: the tools found it, so it is
+        known where. Of several with the same value it is the one in the water
+        and at the depth that the sentence is about"""
+        if layer not in FIELDS:
+            return None
+        start, end = where
+        given = [*DECIMAL.findall(sentence[start:]), *DECIMAL.findall(sentence[:start])[::-1]]
+        named = named_in(sentence, self.meant) or self.waters
+        level = level_said(sentence[:end], sentence[end:]) or self.level
+        for number in given:
+            if found := self.cited.of_number(number, layer):
+                return max(found, key=lambda view: (view.water in named, view.level == level)).mark
+        return None
+
+    def _new(self, asked, where):
         scene = scene_of(at_time(asked, self.when))
         if not scene:
             return None, None

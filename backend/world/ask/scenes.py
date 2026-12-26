@@ -1,7 +1,9 @@
 """What the map shows for a phrase of an answer.
 
-The model marks a phrase with what to show for it:
+The model marks a phrase with what to show for it, by the id that came with
+the values (cited.py) or, for what has none, in words:
 
+    [much saltier below](show: v5)
     [drifting out past West Point](show: drifters; Elliott Bay; 2026-12-23T12:00 to 2026-12-23T18:00)
 
 Each mark is checked here and becomes a scene for the page, and the phrase a
@@ -14,7 +16,8 @@ from datetime import UTC, datetime, timedelta
 
 import requests
 
-from . import digest, fields, plumes, samples, tools
+from . import fields, plumes, samples, tools
+from .cited import ID, Cited
 from .regions import regions
 from .waters import UnknownWater, find_water, numbers_of, which
 
@@ -47,7 +50,7 @@ IS_LINK = re.compile(r"\s*(https?:|/|#)")
 # A mark round no words: "(show: tide; Elliott Bay)", also in brackets
 BARE = re.compile(rf"\[?\s*\(\s*show:({INNER})\)\s*\]?")
 # One in the wrong brackets: "[temp@100; Elliott Bay]", "[show: sample@salt; 12]"
-SQUARE = re.compile(r"\[\s*(?:show:([^\[\]\n]*)|(\w+(?:@\w+)?\s*;[^\[\]\n]*))\]")
+SQUARE = re.compile(r"\[\s*(?:show:([^\[\]\n]*)|(\w+(?:@\w+)?\s*;[^\[\]\n]*|v\d+(?:,\s*v\d+)*))\]")
 # Where a mark can begin, though only its first letters may have come
 BEGINS = re.compile(r"\[|\(\s*(?:show:|(?:s|sh|sho|show)?$)")
 # The longest a mark can be: text is held back no longer for one
@@ -282,23 +285,6 @@ def level_said(said, then="") -> str | None:
     return next(iter([*_depths_in(said)[-1:], *_depths_in(then)[:1]]), None)
 
 
-def _deep_level(layer, waters, text) -> str:
-    """Which level "the deep water" is: the one with the value that is given
-    for it, or else the bottom"""
-    values = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", text)]
-    try:
-        name, _ = numbers_of(waters.split("+")[0])
-        days = digest.read(fields.latest())["waters"][name]["days"][layer]
-    except (KeyError, UnknownWater, requests.RequestException):
-        return "bottom"
-    # The bottom first: it is taken where two are as near
-    off = {level: min(abs(value - mean) for value in values for mean in days[level]
-                      if mean is not None)
-           for level in ("bottom", "100", "30") if values and any(
-               mean is not None for mean in days.get(level) or [])}
-    return min(off, key=off.get) if off else "bottom"
-
-
 def at_time(asked, when) -> str:
     """A mark with the hours that the question is about, `when.time_asked`, if
     it gives none. When the question names no time it is about the whole
@@ -313,13 +299,11 @@ def at_level(asked, level, said="", then="") -> str:
     the model knows better than its wording tells"""
     mark, _, rest = asked.partition(";")
     layer, _, given = (part.strip() for part in mark.partition("@"))
-    known = next((field for field in FIELDS if field.lower() == layer.lower()), None)
-    if known is None or given:
+    if layer.lower() not in [field.lower() for field in FIELDS] or given:
         return asked
     here = level_said(said, then)
     if here == DEEP:
-        here = level if level != "surface" else _deep_level(
-            known, rest.split(";")[0], said + then)
+        here = level if level != "surface" else "bottom"
     return f"{layer}@{here or level};{rest}"
 
 
@@ -329,11 +313,23 @@ SENTENCE_END = re.compile(r"[.!?]\s|\n")
 class Marks:
     """Turns marks into scenes in a text that comes in pieces"""
 
-    def __init__(self, meant=None, level="surface", when=""):
+    def __init__(self, meant=None, level="surface", when="", cited=None):
         self.meant, self.level, self.when = meant or {}, level, when
+        self.cited = cited or Cited()
         self.held = ""
         self.said = ""  # of the sentence so far
         self.scenes: list[dict] = []
+
+    def _asked(self, asked, said="", phrase="") -> str:
+        """The mark in full. By its id it is known what it shows; in words the
+        depth is that of the sentence"""
+        if ID.match(asked):
+            # An id that was never given out shows nothing
+            asked = self.cited.mark(asked, phrase) or ""
+            has_hours = bool(asked and asked.split(";")[2].strip())
+            return asked if has_hours and self.when == "" else at_time(asked, self.when)
+        return at_level(self._meant(self.cited.in_words(asked, phrase)), self.level,
+                        said + phrase)
 
     def _meant(self, asked) -> str:
         return at_time(";".join(which(part, self.meant) for part in asked.split(";")), self.when)
@@ -351,10 +347,8 @@ class Marks:
             ready, self.held = ready + self.held[:start], self.held[start:]
             if (mark := MARK.match(self.held)) and not IS_LINK.match(mark[2]):
                 phrase, asked = mark.groups()
-                asked = self._meant(asked)
-                asked = at_level(asked, self.level,
-                                 SENTENCE_END.split(self.said + ready)[-1] + phrase)
-                scene = scene_of(asked)
+                scene = scene_of(self._asked(
+                    asked, SENTENCE_END.split(self.said + ready)[-1], phrase))
                 if scene:
                     scene = {"id": len(self.scenes) + 1, **scene}
                     self.scenes.append(scene)
@@ -367,7 +361,8 @@ class Marks:
                 # There are no words to link, but the map can show it: first,
                 # if there is nothing else yet
                 asked = next(filter(None, bare.groups()), "")
-                if not self.scenes and (scene := scene_of(self._meant(asked))):
+                if not self.scenes and (scene := scene_of(
+                        self._asked(asked) if ID.match(asked) else self._meant(asked))):
                     self.scenes.append({"id": 1, **scene})
                     new.append(self.scenes[0])
                 self.held = self.held[bare.end():]
