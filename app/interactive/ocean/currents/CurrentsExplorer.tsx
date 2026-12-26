@@ -40,6 +40,8 @@ import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 
 import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout"
+import { ModelCheckNote } from "@/components/map/model-check"
+import { DRIFT_CHECK } from "../_shared/modelCheck"
 import MapLegend from "../_shared/MapLegend"
 import { useStartCamera } from "../_shared/useStartCamera"
 import TimeDock from "../_shared/TimeDock"
@@ -325,6 +327,11 @@ export default function CurrentsExplorer({
       <div className="mt-1 text-[11px] opacity-80" data-testid="legend-note">
         Monthly mean: the tides are averaged out.
       </div>
+      <ModelCheckNote
+        check={undefined}
+        cells={null}
+        spec={{ question: null, note: DRIFT_CHECK }}
+      />
     </MapLegend>
   )
 
