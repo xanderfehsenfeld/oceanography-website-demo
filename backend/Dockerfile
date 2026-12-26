@@ -18,6 +18,9 @@ ENV UV_NO_DEV=1
 # dependencies (psycopg2-binary) have no prebuilt wheels.
 ENV UV_PYTHON=python3.14
 ENV UV_PYTHON_DOWNLOADS=never
+# Compile the dependencies now. Otherwise every new instance does it when it
+# starts, and on Cloud Run the files it writes take up its memory.
+ENV UV_COMPILE_BYTECODE=1
 
 
 
