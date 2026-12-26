@@ -9,6 +9,7 @@ import Note from "@/components/markdown/note"
 import { Step, StepItem } from "@/components/markdown/step"
 import { Video } from "@/components/video"
 import BasinsFigure from "@/components/map/basins-figure"
+import TerrainFigure from "@/components/map/terrain-figure"
 import ForecastMovie from "@/components/forecast-movie/ForecastMovie"
 
 import Script from 'next/script'
@@ -37,6 +38,7 @@ export const components = {
   TabsContent,
   TabsList,
   TabsTrigger,
+  TerrainFigure,
   Video,
   Script,
   Image,

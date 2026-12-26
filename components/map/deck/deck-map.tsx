@@ -78,6 +78,7 @@ import {
   useSeaFloorChoice,
   useTerrainMode,
 } from "./use-terrain-mode"
+import { turned, useOrbit } from "./use-orbit"
 import { stackLayers, waterMaskLayer } from "./water-mask"
 
 export const MAX_BOUNDS = {
@@ -193,7 +194,9 @@ const LIGHTING = {
 const TERRAIN_MATERIAL = {
   ambient: 1,
   diffuse: 1,
-  shininess: 0,
+  // No highlights (see specularColor), but not 0: the shader's pow(0, 0) is
+  // undefined, and drew black dashes on slopes that face away from the camera
+  shininess: 1,
   specularColor: [0, 0, 0] as [number, number, number],
 }
 
@@ -376,6 +379,16 @@ export interface DeckMapProps {
   footer?: ReactNode
   /** The page's own switches, under the map's buttons at the top left */
   switches?: MapSwitch[]
+  /**
+   * The map is in a text that scrolls: the plain wheel, and a finger moved up
+   * or down, scroll the page. Zooming is by double click, pinch, or the wheel
+   * with Ctrl or Cmd. In fullscreen it is a map like any other.
+   */
+  isInArticle?: boolean
+  /** The camera circles slowly round the middle of the map */
+  isOrbiting?: boolean
+  /** The reader has taken hold of the camera: `isOrbiting` is to go off */
+  onOrbitEnd?: () => void
 }
 
 export interface MapFocus {
@@ -610,6 +623,9 @@ function DeckMap({
   staysPut = false,
   sidePanel,
   footer,
+  isInArticle = false,
+  isOrbiting = false,
+  onOrbitEnd,
 }: DeckMapProps) {
   // On a page whose map fills the window, the map is as large as the frame
   // the page puts round it; on a phone it is a block like any other
@@ -902,15 +918,25 @@ function DeckMap({
   // The plain wheel scrolls the page past a figure: deck.gl, which would
   // zoom and stop the page, only gets to see it with Ctrl or Cmd (a pinch
   // on a trackpad arrives as Ctrl too)
+  const scrollsPage = zoomable || (isInArticle && !isFullscreen)
   useEffect(() => {
     const el = mapContainerRef.current
-    if (!zoomable || !el) return
+    if (!scrollsPage || !el) return
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) e.stopPropagation()
     }
     el.addEventListener("wheel", onWheel, { capture: true, passive: true })
     return () => el.removeEventListener("wheel", onWheel, { capture: true })
-  }, [zoomable])
+  }, [scrollsPage])
+
+  // ── circling ──────────────────────────────────────────────────────────────
+  useOrbit(isOrbiting, mapContainerRef, (ms) =>
+    setViewState((vs) => ({
+      ...vs,
+      bearing: turned(vs.bearing ?? 0, ms),
+      transitionDuration: 0,
+    }))
+  )
 
   // ── fullscreen scales: only as long as the space between the controls ─────
   const topLeftRef = useRef<HTMLDivElement>(null)
@@ -969,6 +995,7 @@ function DeckMap({
   // ── 2D / 3D ───────────────────────────────────────────────────────────────
   const is3D = (viewState.pitch ?? 0) > 2 || Math.abs(viewState.bearing ?? 0) > 1
   const toggle3D = () => {
+    onOrbitEnd?.()
     setViewState((vs) => ({
       ...vs,
       pitch: is3D ? 0 : DEFAULT_3D_PITCH,
@@ -1245,6 +1272,7 @@ function DeckMap({
         state.isZooming
     )
     isInteracting.current = interacting
+    if (interacting) onOrbitEnd?.()
     onInteractingChange?.(interacting)
   }
 
@@ -1321,7 +1349,13 @@ function DeckMap({
               inertia: 300,
             }
           }
-          touchAction={fixedBounds ? "pan-x pan-y" : "none"}
+          touchAction={
+            fixedBounds
+              ? "pan-x pan-y"
+              : isInArticle && !isFullscreen
+                ? "pan-y"
+                : "none"
+          }
           effects={effects}
           layers={allLayers}
           onHover={handleHover}
