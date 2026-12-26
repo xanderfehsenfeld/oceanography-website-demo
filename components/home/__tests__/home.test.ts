@@ -36,10 +36,12 @@ describe("content", () => {
           ...(still ? [] : [`${theme}/${media}.mp4`]),
         ])
       ),
-      ...MOVIES.flatMap(({ media }) => [
-        `movies/${media}.webp`,
-        `movies/${media}.mp4`,
-      ]),
+      ...MOVIES.flatMap(({ media }) =>
+        ["light", "dark"].flatMap((theme) => [
+          `${theme}/movies/${media}.webp`,
+          `${theme}/movies/${media}.mp4`,
+        ])
+      ),
     ].filter((file) => !inPublic(file))
     expect(missing).toEqual([])
   })

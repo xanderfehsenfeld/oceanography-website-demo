@@ -13,6 +13,7 @@ import {
 
 import { Button } from "@/components/ui/button"
 
+import { AskFeature } from "./ask-feature"
 import { DrifterHero } from "./drifter-hero"
 import { Movies } from "./movies"
 import { AboutProject, Reading } from "./reading"
@@ -30,6 +31,11 @@ const ASK = TOOLS.find(({ href }) => href === "/interactive/ask")!
 const DRIFTERS = TOOLS.find(
   ({ href }) => href === "/interactive/drifters/pugetsound"
 )!
+/** Ask the Data is shown larger, above the others */
+const OTHER_FORECASTS = {
+  ...FORECAST_TOOLS,
+  links: FORECAST_TOOLS.links.filter((tool) => tool !== ASK),
+}
 
 const Content = ({ children }: { children: React.ReactNode }) => (
   <div className="mx-auto max-w-7xl space-y-16 px-5 py-12 sm:px-8 sm:py-16">
@@ -38,8 +44,8 @@ const Content = ({ children }: { children: React.ReactNode }) => (
 )
 
 /**
- * Opens on today's forecast, moving; then a card for every forecast tool,
- * the movies, and the tools for the past
+ * Opens on today's forecast, moving; then Ask the Data, a card for every
+ * other forecast tool, the movies, and the tools for the past
  */
 export function HomePage() {
   return (
@@ -67,7 +73,10 @@ export function HomePage() {
               </Link>
             </Button>
             <Button asChild size="lg" variant="map">
-              <Link href={DRIFTERS.href}>{DRIFTERS.title}</Link>
+              <Link href={DRIFTERS.href}>
+                <DRIFTERS.icon aria-hidden />
+                {DRIFTERS.title}
+              </Link>
             </Button>
             <Button asChild size="lg" variant="map">
               <a href={`#home-${MOVIE_SECTIONS[0].id}`}>
@@ -80,7 +89,9 @@ export function HomePage() {
         </div>
       </DrifterHero>
       <Content>
-        <ToolSections section={FORECAST_TOOLS} />
+        <ToolSections section={OTHER_FORECASTS}>
+          <AskFeature tool={ASK} />
+        </ToolSections>
         <Movies />
         {/* The past after the present: the hindcast and the measurements */}
         <ToolSections section={HINDCAST_TOOLS} />
