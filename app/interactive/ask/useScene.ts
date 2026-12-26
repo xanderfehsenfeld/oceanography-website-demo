@@ -61,8 +61,6 @@ const MAX_HOURS_PER_S = 10
 const ABYSS_M = 800
 /** Cells from the middle of a small water to the nearest that has a tide */
 const TIDE_CELLS = 4
-/** No fewer hours than this are played, as the assistant has it */
-export const MIN_HOURS = 3
 /** How long the end is held before it starts again */
 const HOLD_MS = 1500
 /** A long gap between animation frames (a hidden tab) must not skip hours */
@@ -208,21 +206,6 @@ export function driftsOf(
   })
 }
 
-/**
- * How many hours of a scene pass before any of its drifters is there: they may
- * all come in later (driftsOf), or be released later. Whole hours, as the time dock has them
- */
-export const emptyHours = (drifts: Drift[], span: number) =>
-  drifts.length
-    ? Math.max(
-        0,
-        Math.min(
-          Math.floor(Math.min(...drifts.map(({ hours }) => hours[0]))),
-          Math.floor(span - MIN_HOURS)
-        )
-      )
-    : 0
-
 /** Where a drifter is at an hour of its scene */
 export function placeAt({ path, hours }: Drift, hour: number) {
   const { step, next, blend } = bracket(hours, hour)
@@ -301,63 +284,9 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     to: number
   } | null>(null)
   const chosen = scene && clip?.of === scene.key ? clip : null
-  const asked = chosen?.from ?? (scene?.from ? Date.parse(scene.from) : null)
+  const from = chosen?.from ?? (scene?.from ? Date.parse(scene.from) : null)
   const to = chosen?.to ?? (scene?.to ? Date.parse(scene.to) : null)
-
-  // ── drifters ──────────────────────────────────────────────────────────────
-  // Fetched for any scene, such as that of the water a question names: it
-  // takes a second or two to keep their paths off the land, and by the time
-  // an answer wants them they are here
-  const circle = useMemo(
-    () => (waterBounds ? circleRound(waterBounds) : null),
-    [waterBounds]
-  )
-  const setId = scene ? (circle ? drifterSetAt(circle) : "PS") : null
-  const drifters = useSWR(
-    setId ? ["ask-drifters", setId] : null,
-    () => loadSmoothDrifters(setId!),
-    ONCE
-  )
-  const single = useSWR(
-    scene?.paths ? ["ask-paths", scene.key] : null,
-    () => smoothPaths(scene!.paths!, scene!.hours ?? []),
-    ONCE
-  )
-  const isFound = isDrift && !scene.paths
-  const found = useMemo(
-    () =>
-      scene && isFound && drifters.data && waters && asked !== null && to
-        ? driftsOf(hoursOf(drifters.data, asked, to), scene, waters)
-        : null,
-    [scene, isFound, drifters.data, waters, asked, to]
-  )
-  // Where none is there at first the scene starts with the first that is, not
-  // with hours of an empty map
-  const empty =
-    found && asked !== null && to !== null
-      ? emptyHours(found, (to - asked) / HOUR_MS)
-      : 0
-  const from = asked === null ? null : asked + empty * HOUR_MS
   const span = from !== null && to !== null ? (to - from) / HOUR_MS : 0
-  const played = useMemo(
-    () =>
-      empty && found
-        ? found.map(({ path, hours }) => ({
-            path,
-            hours: hours.map((hour) => hour - empty),
-          }))
-        : found,
-    [found, empty]
-  )
-  const drifts = scene?.paths ? (single.data ?? null) : played
-  /** To look through all of them with the pointer too */
-  const driftHours = useMemo(
-    () =>
-      isDrift && drifters.data && from !== null && to !== null
-        ? hoursOf(drifters.data, from, to)
-        : null,
-    [isDrift, drifters.data, from, to]
-  )
 
   // ── a map of the forecast ─────────────────────────────────────────────────
   const manifest = useSWR(
@@ -383,6 +312,10 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     series ? series.hours : null,
     offset,
     span
+  )
+  const circle = useMemo(
+    () => (waterBounds ? circleRound(waterBounds) : null),
+    [waterBounds]
   )
   const variable = field?.variable ?? null
   // Its colour is one all over, and its heights are as over the whole region:
@@ -501,14 +434,40 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     }
   }, [isTide, scene, spot, frames, encoded, cells, manifest.data])
 
+  // ── drifters ──────────────────────────────────────────────────────────────
+  // Fetched for any scene, such as that of the water a question names: it
+  // takes a second or two to keep their paths off the land, and by the time
+  // an answer wants them they are here
+  const setId = scene ? (circle ? drifterSetAt(circle) : "PS") : null
+  const drifters = useSWR(
+    setId ? ["ask-drifters", setId] : null,
+    () => loadSmoothDrifters(setId!),
+    ONCE
+  )
+  const single = useSWR(
+    scene?.paths ? ["ask-paths", scene.key] : null,
+    () => smoothPaths(scene!.paths!, scene!.hours ?? []),
+    ONCE
+  )
+  /** To look through all of them with the pointer too */
+  const driftHours = useMemo(
+    () =>
+      isDrift && drifters.data && from !== null && to !== null
+        ? hoursOf(drifters.data, from, to)
+        : null,
+    [isDrift, drifters.data, from, to]
+  )
+  const found = useMemo(
+    () =>
+      scene && !scene.paths && driftHours && waters
+        ? driftsOf(driftHours, scene, waters)
+        : null,
+    [scene, driftHours, waters]
+  )
+  const drifts = scene?.paths ? (single.data ?? null) : found
+
   // ── the clock ─────────────────────────────────────────────────────────────
-  const [clock, setClock] = useState({
-    key: "",
-    hour: 0,
-    /** The hours left out before the hour 0 that `hour` counts from */
-    empty: 0,
-    playing: false,
-  })
+  const [clock, setClock] = useState({ key: "", hour: 0, playing: false })
   const key = scene?.key ?? ""
   if (clock.key !== key)
     setClock({
@@ -518,15 +477,7 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
         reducedMotion && from !== null
           ? Math.min(span, Math.max(0, (Date.now() - from) / HOUR_MS))
           : 0,
-      empty,
       playing: !reducedMotion && span > 0,
-    })
-  // The same time, once it is known when the first drifter is there
-  else if (clock.empty !== empty)
-    setClock({
-      ...clock,
-      hour: Math.min(span, Math.max(0, clock.hour + clock.empty - empty)),
-      empty,
     })
   const isReady = (hour: number) =>
     field ? frames.has(offset + hour) : !isDrift || drifts !== null
@@ -668,13 +619,6 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     seaFloor: seaFloor.data ?? null,
     colours,
     drifts,
-    /** None of them is there at first, and not because they are only released
-     * after the hours asked for begin */
-    comeLater:
-      empty > 0 &&
-      asked !== null &&
-      drifters.data !== undefined &&
-      asked + empty * HOUR_MS > drifters.data.times[0],
     driftHours,
     /** UTC ms, or null for a scene without a time */
     from,
@@ -690,18 +634,14 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     /** Play other hours of the forecast, UTC ms: on from the time shown, or
      * from the nearest to it that is still played */
     setHours: (first: number, last: number) => {
-      if (!scene || from === null || asked === null) return
-      // With the start left where the first drifter is there, the others that
-      // come later are still wanted: those from then on would be only the first
-      const isSameStart = empty > 0 && Math.abs(first - from) < HOUR_MS / 2
-      setClip({ of: scene.key, from: isSameStart ? asked : first, to: last })
+      if (!scene || from === null) return
+      setClip({ of: scene.key, from: first, to: last })
       setClock((clock) => ({
         ...clock,
         hour:
           Math.min(last, Math.max(first, from + clock.hour * HOUR_MS)) /
             HOUR_MS -
           first / HOUR_MS,
-        empty: isSameStart ? empty : 0,
       }))
     },
   }

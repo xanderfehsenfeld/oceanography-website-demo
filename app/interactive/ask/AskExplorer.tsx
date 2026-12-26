@@ -247,7 +247,6 @@ function AskMap({
       ? {
           ...answer,
           drifts: found.drifts,
-          comeLater: found.drifts.every(({ hours }) => hours[0] > 0),
           hour: found.hour,
           time: answer.from + found.hour * HOUR_MS,
         }

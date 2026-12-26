@@ -38,13 +38,7 @@ import {
 
 import SampleProfile from "./SampleProfile"
 import { SAMPLED, type River, type Scene } from "./scenes"
-import {
-  fieldOf,
-  MIN_HOURS,
-  placeAt,
-  type Drift,
-  type useScene,
-} from "./useScene"
+import { fieldOf, placeAt, type Drift, type useScene } from "./useScene"
 
 type Stage = ReturnType<typeof useScene>
 
@@ -58,6 +52,8 @@ const clock = new Intl.DateTimeFormat("en-US", {
 const MAX_DRAWN = 600
 /** A step of the time dock's arrows, hours */
 const STEP_HOURS = 1
+/** No fewer than this can be picked to play, as the assistant has it */
+const MIN_HOURS = 3
 /** The tide's curve has this many points an hour, for its dot to glide */
 const PER_HOUR = 12
 /** What is pointed at, on the map or in an answer */
@@ -400,7 +396,7 @@ export function SceneLegend({
                 {stage.drifts.length === 1 ? "drifter" : "drifters"}
                 {/* None are there at first (driftsOf) */}
                 {scene.layer === "drifters" &&
-                  stage.comeLater &&
+                  stage.drifts.every(({ hours }) => hours[0] > 0) &&
                   ", from where they come in"}
               </p>
             )}
@@ -503,10 +499,7 @@ export function SceneDock({
   const { from, span } = stage
   const { tide } = scene
   const system = useUnitSystem()
-  // Also when it starts later than asked, with the first drifter there is
-  const isPart =
-    isPartOfForecast(scene) ||
-    (from !== null && Boolean(scene.from) && from > Date.parse(scene.from!))
+  const isPart = isPartOfForecast(scene)
   const strip = useMemo(() => {
     if (from === null || !tide) return null
     const metres = tide.metres.map((level) => level ?? NaN)
