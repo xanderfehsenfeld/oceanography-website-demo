@@ -625,6 +625,40 @@ class SceneTests(SimpleTestCase):
                             ["Elliott Bay"], "bottom")[1]
         self.assertEqual([level for _, level, _ in found], ["surface"])
 
+    def test_a_sentence_about_deep_water_is_shown_there(self, *_):
+        """Whatever the question was about, and whether the model marked it"""
+        days = {"salt": {"surface": [29.4, 29.5], "30": [30.1, 30.2], "100": [30.87, 30.9],
+                         "bottom": [30.6, 30.5]}}
+        said = "While the surface is well-oxygenated, the deep water below remains much "
+        with patch("world.ask.scenes.digest.read",
+                   return_value={"waters": {"Elliott Bay": {"days": days}}}):
+            for value, level in (("30.87", "100"), ("30.55", "bottom"), ("30.1", "30")):
+                text, [found] = self.marked(f"{said}saltier at around {value} psu.")
+                self.assertEqual(text, f"{said}[saltier at around {value} psu](#1).")
+                self.assertEqual(found, ("salt", level, "Elliott Bay"))
+            for mark, level in (("salt", "100"), ("salt@surface", "surface")):
+                _, [scene] = scenes.Marks().feed(
+                    f"{said}[saltier at around 30.87 psu](show: {mark}; Elliott Bay)")
+                self.assertEqual(scene["level"], level)
+        # Without the forecast's own values
+        with patch("world.ask.scenes.digest.read", return_value={"waters": {}}):
+            _, [found] = self.marked(f"{said}saltier at around 30.87 psu.")
+            self.assertEqual(found[1], "bottom")
+
+    def test_the_depth_that_is_said(self, *_):
+        for text, level in (
+            ("the deep water below is salty", "deep"), ("deeper down it is colder", "deep"),
+            ("below the surface it is colder", "deep"), ("just below the surface", None),
+            ("at 30 m it is 9 °C", "30"), ("100 m deep it is 9 °C", "100"),
+            ("at a depth of about 90 metres", "100"), ("at 100 feet deep", "30"),
+            ("near the sea floor", "bottom"), ("falls to 220 near the bottom", "bottom"),
+            ("the surface is fresher than the deep water", "surface"),
+            ("fresher than the water at the bottom", None), ("saltier than at the surface", None),
+            ("Deep Bay is 9 °C", None), ("with waves 2 m high and wind of 5 m/s", None),
+            ("the surface is fresh and the bottom salty", "bottom"), ("it is 9 °C", None)):
+            self.assertEqual(scenes.level_said(text), level, text)
+        self.assertEqual(scenes.level_said("It is 9 °C", " at the surface, 10 °C deeper"), "surface")
+
     def test_a_mark_round_no_words_is_shown_when_there_is_no_other(self, *_):
         for mark in ("[place; Elliott Bay]", "(show: place; Elliott Bay)", "[(show: place; Elliott Bay)]"):
             marks = scenes.Marks()

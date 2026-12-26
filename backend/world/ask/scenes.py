@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 
 import requests
 
-from . import fields, plumes, samples, tools
+from . import digest, fields, plumes, samples, tools
 from .regions import regions
 from .waters import UnknownWater, find_water, numbers_of, which
 
@@ -231,21 +231,72 @@ def level_asked(question) -> str:
                       question, re.IGNORECASE)
     if not found or not int(found[1]):
         return "surface"
-    return min(("10", "30", "100"), key=lambda level: abs(int(level) - int(found[1])))
+    return _nearest_level(int(found[1]))
 
 
-# "warmer than the surface" is not about the surface
-COMPARED = re.compile(r"\b(?:than|from|to|with|as|below|under|beneath)\s+(?:\w+\s+){0,3}surface\b",
-                      re.IGNORECASE)
-DEPTH_SAID = re.compile(r"\b(?:(surface)|\d+ ?(?:m|met(?:er|re)s?)|bottom|sea ?floor|seabed|deep(?:er|est)?|depths?)\b",
-                        re.IGNORECASE)
+def _nearest_level(metres) -> str:
+    return min(LEVELS[:-1], key=lambda level: abs(
+        (0 if level == "surface" else int(level)) - metres))
 
 
-def is_on_surface(said, then="") -> bool:
-    """Whether a phrase is about the surface: the last depth that is `said`, up
-    to its end, or else the first one `then`"""
-    before, after = (DEPTH_SAID.findall(COMPARED.sub("", text)) for text in (said, then))
-    return bool([*before[-1:], *after[:1], ""][0])
+BELOW = re.compile(r"(?<!\bjust )\b(?:below|beneath|under) the surface\b", re.IGNORECASE)
+# "warmer than the surface" is not about the surface, nor "fresher than the
+# deep water" about that
+COMPARED = re.compile(
+    r"\b(?:than|from|to|with|as|below|under|beneath)\s+(?:\w+\s+){0,3}surface\b|"
+    r"\b(?:than\s+(?:\w+\s+){0,4}|(?:from|to|with|as|by)\s+(?:the\s+)?)"
+    r"(?:bottom|sea ?floor|seabed|deep(?:er|est)?|depths)\b", re.IGNORECASE)
+# A number is a depth only where it is said to be: not "2 m waves", "5 m/s"
+_METRES = r"(\d+)[ -]?(m|met(?:er|re)s?|ft|feet|foot)\b(?!/| (?:away|wide|long|high|tall))"
+DEPTH_SAID = re.compile(
+    rf"\b(?:at|near|around|about|roughly|below|beneath|under|depths? of)\s+(?:about |around )?{_METRES}|"
+    rf"(?<![\d.]){_METRES}(?= (?:deep|down)\b)|"
+    r"\b(surface|bottom|sea ?floor|seabed)\b|"
+    # Not Deep Bay
+    r"\b((?-i:[Dd]eep(?:er|est)?\b(?! [A-Z]))|depths?\b)", re.IGNORECASE)
+NUMBERED_DEEP = re.compile(rf"({_METRES}) (?:deep|down)\b", re.IGNORECASE)
+DEEP = "deep"
+METRES_PER_FOOT = 0.3048
+
+
+def _depths_in(text) -> list[str]:
+    text = COMPARED.sub("", BELOW.sub(DEEP, text))
+    # "30 m deep" is one depth, not two
+    text = NUMBERED_DEEP.sub(r"at \1", text)
+    found = []
+    for number, unit, _, _, named, vague in DEPTH_SAID.findall(text):
+        if number:
+            metres = int(number) * (METRES_PER_FOOT if unit.lower().startswith("f") else 1)
+            found.append(_nearest_level(metres))
+        elif named:
+            found.append("surface" if named.lower() == "surface" else "bottom")
+        elif vague:
+            found.append(DEEP)
+    return found
+
+
+def level_said(said, then="") -> str | None:
+    """The level that a phrase is about: the last depth that is `said`, up to
+    its end, or else the first one `then`. DEEP where it is only said to be
+    deep, None where no depth is"""
+    return next(iter([*_depths_in(said)[-1:], *_depths_in(then)[:1]]), None)
+
+
+def _deep_level(layer, waters, text) -> str:
+    """Which level "the deep water" is: the one with the value that is given
+    for it, or else the bottom"""
+    values = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", text)]
+    try:
+        name, _ = numbers_of(waters.split("+")[0])
+        days = digest.read(fields.latest())["waters"][name]["days"][layer]
+    except (KeyError, UnknownWater, requests.RequestException):
+        return "bottom"
+    # The bottom first: it is taken where two are as near
+    off = {level: min(abs(value - mean) for value in values for mean in days[level]
+                      if mean is not None)
+           for level in ("bottom", "100", "30") if values and any(
+               mean is not None for mean in days.get(level) or [])}
+    return min(off, key=off.get) if off else "bottom"
 
 
 def at_time(asked, when) -> str:
@@ -256,12 +307,20 @@ def at_time(asked, when) -> str:
     return f"{layer};{waters};{'' if when is None else given.strip() or when}"
 
 
-def at_level(asked, level) -> str:
-    """A mark that does not say at which depth is about the one asked about"""
-    layer, *rest = asked.split(";")
-    if level == "surface" or layer.strip().lower() not in [field.lower() for field in FIELDS]:
+def at_level(asked, level, said="", then="") -> str:
+    """A mark at the depth that its sentence says, whatever the question was
+    about, or else at the `level` asked about. One that has a depth keeps it:
+    the model knows better than its wording tells"""
+    mark, _, rest = asked.partition(";")
+    layer, _, given = (part.strip() for part in mark.partition("@"))
+    known = next((field for field in FIELDS if field.lower() == layer.lower()), None)
+    if known is None or given:
         return asked
-    return ";".join([f"{layer.strip()}@{level}", *rest])
+    here = level_said(said, then)
+    if here == DEEP:
+        here = level if level != "surface" else _deep_level(
+            known, rest.split(";")[0], said + then)
+    return f"{layer}@{here or level};{rest}"
 
 
 SENTENCE_END = re.compile(r"[.!?]\s|\n")
@@ -293,8 +352,8 @@ class Marks:
             if (mark := MARK.match(self.held)) and not IS_LINK.match(mark[2]):
                 phrase, asked = mark.groups()
                 asked = self._meant(asked)
-                if not is_on_surface(SENTENCE_END.split(self.said + ready)[-1] + phrase):
-                    asked = at_level(asked, self.level)
+                asked = at_level(asked, self.level,
+                                 SENTENCE_END.split(self.said + ready)[-1] + phrase)
                 scene = scene_of(asked)
                 if scene:
                     scene = {"id": len(self.scenes) + 1, **scene}

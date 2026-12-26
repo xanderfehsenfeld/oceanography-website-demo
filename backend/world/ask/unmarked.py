@@ -4,7 +4,7 @@ value of the forecast can always be shown on the map."""
 import re
 from collections.abc import Iterator
 
-from .scenes import at_level, at_time, is_on_surface, scene_of
+from .scenes import at_level, at_time, scene_of
 from .waters import named_in, namesakes
 
 SUBJECTS = [(re.compile(rf"\b(?:{words})\b", re.IGNORECASE), layer) for words, layer in (
@@ -23,8 +23,6 @@ SUBJECTS = [(re.compile(rf"\b(?:{words})\b", re.IGNORECASE), layer) for words, l
 NOT_FORECAST = re.compile(
     r"general knowledge|\b(samples?|sampled|bottles?|measured|measurements?|surveys?|"
     r"in (\w+ )?(19|20)\d\d)\b", re.IGNORECASE)
-BOTTOM = re.compile(r"\b(at|near|on|along) the (bottom|sea ?floor|seabed)\b|\bbottom (water|\w+ is)|"
-                    r"\bbottom oxygen\b", re.IGNORECASE)
 # "0.1" does not end one, nor does anything in a phrase that is marked already
 LINK = r"\[[^\[\]\n]*\]\(#\d+\)"
 SENTENCE = re.compile(rf"(?:{LINK}|(?!{LINK}).)*?(?:[.!?](?=\s)|\n)", re.DOTALL)
@@ -100,11 +98,8 @@ class Unmarked:
         waters = self.waters if layer == "drifters" else named or self.waters
         if not waters:
             return None, None
-        on_surface = is_on_surface(sentence[:where[1]], sentence[where[1]:])
-        depth = "bottom" if BOTTOM.search(sentence) and not on_surface and layer not in ("tide", "drifters", "depth") else None
-        asked = f"{layer}{'@' + depth if depth else ''}; {' + '.join(waters)}"
-        if not on_surface:
-            asked = at_level(asked, self.level)
+        asked = at_level(f"{layer}; {' + '.join(waters)}", self.level,
+                         sentence[:where[1]], sentence[where[1]:])
         scene = scene_of(at_time(asked, self.when))
         if not scene:
             return None, None
