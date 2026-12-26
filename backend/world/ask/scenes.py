@@ -18,7 +18,7 @@ import requests
 from django.utils import timezone
 
 from . import fields, plumes, samples, tools
-from .cited import ID, Cited
+from .cited import DECIMAL, ID, Cited
 from .regions import regions
 from .waters import UnknownWater, find_water, numbers_of, which
 from .when import time_told
@@ -52,9 +52,15 @@ MARK = re.compile(
     rf"\[([^\[\]\n]{{1,300}})\]\(\s*(?:show:)?([^()\n;]*(?:;{INNER})?)\)")
 IS_LINK = re.compile(r"\s*(https?:|/|#)")
 # A mark round no words: "(show: tide; Elliott Bay)", also in brackets
-BARE = re.compile(rf"\[?\s*\(\s*show:({INNER})\)\s*\]?")
+BARE = re.compile(rf"(?:\[\s*)?\(\s*show:({INNER})\)(?:\s*\])?")
 # One in the wrong brackets: "[temp@100; Elliott Bay]", "[show: sample@salt; 12]"
 SQUARE = re.compile(r"\[\s*(?:show:([^\[\]\n]*)|(\w+(?:@\w+)?\s*;[^\[\]\n]*|v\d+(?:,\s*v\d+)*))\]")
+# An id is only for the mark: "[v1](show: v1)" is a mark round no words too
+ONLY_IDS = re.compile(r"\s*v\d+(?:(?:,|\s|and)+v\d+)*\s*")
+# Up to so many words, without the punctuation or signs between them
+WORD = r"(?:[^\s,.;:!?()\[\]*—]|[.,](?=\d))+"
+LAST_WORDS = re.compile(rf"{WORD}(?: {WORD}){{0,7}}$")
+LOOSE_START = re.compile(r"(?:(?:and|or|but|while|with|is|are|was|the|a|an|of|to|at) )+", re.IGNORECASE)
 # Where a mark can begin, though only its first letters may have come
 BEGINS = re.compile(r"\[|\(\s*(?:show:|(?:s|sh|sho|show)?$)")
 # The longest a mark can be: text is held back no longer for one
@@ -71,11 +77,14 @@ def _moment(text) -> datetime | None:
     return moment.astimezone(UTC)
 
 
-def _window(text) -> tuple[datetime, datetime]:
-    """The hours to play, within the forecast's three days: all of them when
-    none are given, or none that are in it."""
+def _forecast_hours() -> tuple[datetime, datetime]:
     start = datetime.fromisoformat(fields.latest()["start"]).astimezone(UTC)
-    end = start + timedelta(hours=FORECAST_HOURS)
+    return start, start + timedelta(hours=FORECAST_HOURS)
+
+
+def _window(text, start, end) -> tuple[datetime, datetime]:
+    """The hours to play, within a forecast's three days: all of them when
+    none are given, or none that are in it."""
     first, _, last = text.partition(" to ")
     begin, until = _moment(first), _moment(last)
     if begin is None or begin >= end or (until or begin) < start:
@@ -230,10 +239,14 @@ def scene_of(text) -> dict | None:
             scene |= _rivers(numbers)
         if layer == "place":
             return scene
-        begin, until = _window(when)
+        # The drifters have a forecast of their own, often a day ahead
+        begin, until = _window(when, *(
+            tools.drifter_hours(None if is_whole else fields.cells_in(numbers))
+            if layer in DRIFTERS else _forecast_hours()))
         scene |= {"from": begin.isoformat(), "to": until.isoformat()}
         scene |= _tide(names[0], numbers)
-        if layer == "plumes":
+        # The whole map has the plumes of many rivers
+        if layer == "plumes" and not is_whole:
             scene |= _plume_edge(numbers)
     except (requests.RequestException, tools.ToolError):
         return None
@@ -322,16 +335,79 @@ def at_level(asked, level, said="", then="") -> str:
     return f"{layer}@{here or level};{rest}"
 
 
+# What a phrase about a sample is about. "mmol/m³" alone could be several
+SAMPLED = [(re.compile(words, re.IGNORECASE), variable) for words, variable in (
+    (r"\btemperature|\b(?:warm|cold|cool)(?:er|est)?\b|°C", "temp"),
+    (r"\bsalinity|\bsalt(?:y|ier|iest)\b|\bfresh(?:er|est)\b|\bg/kg|\bpsu\b", "salt"),
+    (r"\boxygen|\bmmol O2", "oxygen"),
+    (r"\bnitrate|\bmmol N\b", "NO3"),
+    (r"\bDIC\b|\binorganic carbon", "DIC"),
+    (r"\balkalinity", "alkalinity"),
+)]
+SAMPLE_MARK = re.compile(r"\s*sample@(\w+)\s*;\s*(\d+)")
+
+
+def of_variable(asked, said, phrase) -> str:
+    """A sample's mark with the variable that its phrase, or else the sentence
+    so far, is about: the same sample if that was measured in it, or else all
+    those of its water"""
+    if not (mark := SAMPLE_MARK.match(asked)):
+        return asked
+    told = next(filter(None, ([variable for words, variable in SAMPLED if words.search(text)]
+                              for text in (phrase, said))), [])
+    cast = samples.cast_by_number(int(mark[2]))
+    if not told or mark[1] in told or cast is None:
+        return asked
+    for variable in told:
+        if samples.off_by(cast, variable) is not None:
+            return f"sample@{variable}; {mark[2]}"
+    return f"samples; {cast.region['name']}" if cast.region else ""
+
+
+_YEAR = r"\b(?:19|20)\d\d\b(?! ?k?m\b)"
+YEAR = re.compile(_YEAR)
+# "warmer than usual in 2013-2024" is about now
+AGAINST_YEARS = re.compile(
+    r"(?:\b(?:than|usual(?:ly)?|unusual(?:ly)?|typical|normal|compared|against|unlike|\w+est since|"
+    r"(?:above|below) (?:the )?(?:average|median|mean|(?=\d{4})))\b|%)"
+    rf"[^;\n]{{0,60}}?{_YEAR}(?:(?: ?[-–] ?| to | and | through ){_YEAR})?", re.IGNORECASE)
+NOW = re.compile(r"\b(?:now|currently|today|tonight|tomorrow|forecast|this (?:week|morning|"
+                 r"afternoon|evening)|next)\b", re.IGNORECASE)
+PRESENT = re.compile(r"\b(?:is|are|stays?|remains?|will)\b", re.IGNORECASE)
+
+
+def tells_of_past(text) -> bool:
+    """Whether it is about past years, not about now against them"""
+    this_year = timezone.now().year
+    return not NOW.search(text) and any(
+        int(year) < this_year for year in YEAR.findall(AGAINST_YEARS.sub("", text)))
+
+
+def last_words(text) -> int | None:
+    """Where the words begin that a mark right after them is about: at the
+    value, if they give one"""
+    if not (words := LAST_WORDS.search(text)):
+        return None
+    if value := DECIMAL.search(words[0]):
+        return words.start() + words[0].rfind(" ", 0, value.start()) + 1
+    loose = LOOSE_START.match(words[0])
+    return words.start() + (loose.end() if loose else 0)
+
+
 SENTENCE_END = re.compile(r"[.!?]\s|\n")
 
 
 class Marks:
-    """Turns marks into scenes in a text that comes in pieces"""
+    """Turns marks into scenes in a text that comes in pieces. A mark that only
+    follows its words, "8.27 °C (show: v1)", becomes a link without any,
+    "8.27 °C[](#1)": they may have been passed on, so unmarked.py, which has
+    the whole sentence, puts them in"""
 
     def __init__(self, meant=None, level="surface", when="", cited=None):
         self.meant, self.level, self.when = meant or {}, level, when
         self.cited = cited or Cited()
         self.held = ""
+        self.spaces = ""  # before what comes next, which go if that is dropped
         self.said = ""  # of the sentence so far
         self.scenes: list[dict] = []
 
@@ -341,9 +417,22 @@ class Marks:
         when = time_told(phrase, said, self.when, timezone.now())
         if ID.match(asked):
             # An id that was never given out shows nothing
-            return at_time(self.cited.mark(asked, phrase) or "", when)
-        return at_level(self._meant(self.cited.in_words(asked, phrase), when), self.level,
-                        said + phrase)
+            mark = at_time(self.cited.mark(asked, phrase) or "", when)
+        else:
+            mark = at_level(self._meant(self.cited.in_words(asked, phrase), when), self.level,
+                            said + phrase)
+        return "" if self._is_past(mark, said, phrase) else of_variable(mark, said, phrase)
+
+    def _is_past(self, mark, said, phrase) -> bool:
+        """Whether a mark of the forecast is on words about past years only"""
+        layer = re.split("[@;]", mark)[0].strip()
+        if layer.lower() not in [field.lower() for field in FIELDS]:
+            return False
+        if tells_of_past(phrase):
+            return True
+        numbers = DECIMAL.findall(phrase)
+        return (tells_of_past(said) and not NOW.search(phrase) and not PRESENT.search(phrase)
+                and not (numbers and all(self.cited.of_number(n, layer) for n in numbers)))
 
     def _meant(self, asked, when) -> str:
         return at_time(";".join(which(part, self.meant) for part in asked.split(";")), when)
@@ -351,7 +440,7 @@ class Marks:
     def feed(self, piece) -> tuple[str, list[dict]]:
         """The text that is ready, and the scenes it links to"""
         self.held += piece
-        ready, new = "", []
+        ready, new = self.spaces, []
         while True:
             begins = BEGINS.search(self.held)
             if not begins:
@@ -359,7 +448,9 @@ class Marks:
                 break
             start = begins.start()
             ready, self.held = ready + self.held[:start], self.held[start:]
-            if (mark := MARK.match(self.held)) and not IS_LINK.match(mark[2]):
+            mark = MARK.match(self.held)
+            only_ids = mark and ID.match(mark[2]) and ONLY_IDS.fullmatch(mark[1])
+            if mark and not IS_LINK.match(mark[2]) and not only_ids:
                 phrase, asked = mark.groups()
                 scene = scene_of(self._asked(
                     asked, SENTENCE_END.split(self.said + ready)[-1], phrase))
@@ -369,17 +460,24 @@ class Marks:
                     new.append(scene)
                     phrase = f"[{phrase}](#{scene['id']})"
                 ready, self.held = ready + phrase, self.held[mark.end():]
-            elif self._may_become_a_mark():
+            elif not only_ids and self._may_become_a_mark():
                 break
-            elif bare := BARE.match(self.held) or SQUARE.match(self.held):
-                # There are no words to link, but the map can show it: first,
-                # if there is nothing else yet
-                asked = next(filter(None, bare.groups()), "")
-                if not self.scenes and (scene := scene_of(
-                        self._asked(asked) if ID.match(asked) else self._meant(asked, self.when))):
-                    self.scenes.append({"id": 1, **scene})
-                    new.append(self.scenes[0])
-                self.held = self.held[bare.end():]
+            elif bare := (mark if only_ids else
+                          BARE.match(self.held) or SQUARE.match(self.held)):
+                asked = mark[2] if only_ids else next(filter(None, bare.groups()), "")
+                ready, self.held = ready.rstrip(" "), self.held[bare.end():]
+                said = SENTENCE_END.split(self.said + ready)[-1]
+                start = last_words(said)
+                # Without words to link the map can still show it: first, if
+                # there is nothing else yet
+                if (start is not None or not self.scenes) and (scene := scene_of(
+                        self._asked(asked) if start is None else
+                        self._asked(asked, said[:start], said[start:]))):
+                    scene = {"id": len(self.scenes) + 1, **scene}
+                    self.scenes.append(scene)
+                    new.append(scene)
+                    if start is not None:
+                        ready += f"[](#{scene['id']})"
             elif self.held[0] == "(":
                 ready, self.held = ready + "(", self.held[1:]
             else:
@@ -387,6 +485,9 @@ class Marks:
                 broken = re.match(rf"\[([^\[\]\n]*)\]\(\s*show:{INNER}\)?", self.held)
                 ready += broken[1] if broken else "["
                 self.held = self.held[broken.end() if broken else 1:]
+        # Not after a sentence, which can be passed on now
+        passed = re.sub(r"(?<![.!? ]) +$", "", ready)
+        ready, self.spaces = passed, ready[len(passed):]
         self.said = SENTENCE_END.split(self.said + ready)[-1]
         return ready, new
 
@@ -398,9 +499,11 @@ class Marks:
 
     def finish(self) -> str:
         """What was held back, when nothing more comes"""
-        self.held = SQUARE.sub("", self.held)
-        broken = re.match(r"\[([^\[\]\n]*)|\(\s*show:()", self.held)
-        rest, self.held = ((broken[1] or "") if broken else self.held), ""
+        rest = SQUARE.sub("", self.held)
+        if broken := re.match(r"\[([^\[\]\n]*)|\(\s*show:()", rest):
+            rest = broken[1] or ""
+        rest = self.spaces + rest if rest else ""
+        self.held = self.spaces = ""
         return rest
 
 

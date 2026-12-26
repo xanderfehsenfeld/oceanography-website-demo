@@ -148,6 +148,21 @@ class DrifterToolTests(TestCase):
         result = tools.run("drifters_released_near", {
             "lat": 47.6, "lon": -122.5, "area": "puget_sound", "first_date": "2020-01-01"})
         self.assertIn("no archived forecast", result["error"])
+        # Those of the days to come are in the latest forecast
+        for tool in ("drifters_released_near", "find_drifters"):
+            result = tools.run(tool, {"first_date": "2026-12-23", **(
+                {"lat": 47.6, "lon": -122.5} if "near" in tool else {})})
+            self.assertIn("Leave both dates out", result["error"])
+
+    def test_drifters_play_the_hours_of_their_own_forecast(self):
+        with patch("world.ask.scenes._tide", return_value={}), \
+                patch("world.ask.scenes.fields.cells_in"), \
+                patch("world.ask.tools._drifter_area", return_value="puget_sound"):
+            for hours, begins, ends in (
+                ("", "2026-12-22T00", "2026-12-25T00"),
+                ("2026-12-24T14:00 to 2026-12-24T20:00", "2026-12-24T21", "2026-12-25T00")):
+                scene = scenes.scene_of(f"drifters; Elliott Bay; {hours}")
+                self.assertEqual((scene["from"][:13], scene["to"][:13]), (begins, ends), hours)
 
 
 class ToolTests(SimpleTestCase):
@@ -519,6 +534,9 @@ class AskViewTests(TestCase):
         self.assertEqual(self.ask().status_code, 503)
 
 
+@patch("world.ask.scenes.tools.drifter_hours", return_value=(
+    datetime(2026, 12, 22, tzinfo=UTC), datetime(2026, 12, 25, tzinfo=UTC)))
+@patch("world.ask.scenes.fields.cells_in")
 @patch("world.ask.scenes._rivers", return_value={"rivers": [["Test River", 47, -122]]})
 @patch("world.ask.scenes._tide", return_value={"tide": "of Hood Canal"})
 @patch("world.ask.scenes.fields.latest", return_value={"start": "2026-12-22T00:00:00Z"})
@@ -712,7 +730,7 @@ class SceneTests(SimpleTestCase):
         text, found = scenes.Marks(cited=cited).feed("[It is salty](show: v99).")
         self.assertEqual((text, found), ("It is salty.", []))
         # An id in brackets of its own is not to be read
-        self.assertEqual(scenes.Marks(cited=cited).feed("It is salty [v3].")[0], "It is salty .")
+        self.assertEqual(scenes.Marks(cited=cited).feed("[v9] is salty [v9].")[0], " is salty.")
         # The same thing found again has the same id
         again = cited.tag("forecast_conditions", {"variable": "salt", "level": "bottom"}, {
             "water": "Elliott Bay", "average": {"now": 30.9},
@@ -757,7 +775,7 @@ class SceneTests(SimpleTestCase):
         for mark in ("[place; Elliott Bay]", "(show: place; Elliott Bay)", "[(show: place; Elliott Bay)]"):
             marks = scenes.Marks()
             text, found = marks.feed(f"It ends there {mark}.")
-            self.assertEqual((text, [s["water"] for s in found]), ("It ends there .", ["Elliott Bay"]))
+            self.assertEqual((text, [s["water"] for s in found]), ("It ends there[](#1).", ["Elliott Bay"]))
             self.assertEqual(marks.feed(f"{mark} [now](show: place; Hood Canal)")[1][0]["id"], 2)
 
     def test_a_depth_below_the_sea_floor_is_the_bottom(self, *_):
@@ -775,6 +793,37 @@ class SceneTests(SimpleTestCase):
             self.assertEqual(ready + marks.finish(),
                              "It is [cold today](#1), and calm (they say).")
             self.assertEqual([scene["water"] for scene in found], ["Johnstone Strait (East)"])
+
+    def test_a_mark_after_its_words_is_put_round_them(self, *_):
+        cited, _ = self.cited()
+        for text, expected in (
+            ("The water in it is 8.62°C at the surface (show: v4) and 10.31°C at 30 m deep (show: v5).",
+             "The water in it is [8.62°C at the surface](#1) and [10.31°C at 30 m deep](#2)."),
+            ("It is 8.62°C at the surface [v4]. Yes.", "It is [8.62°C at the surface](#1). Yes."),
+            ("The path is 85.2 km, traveled by drifter [v1](show: v1).",
+             "The path is 85.2 km, [traveled by drifter](#1)."),
+            ("[It is salty](show: v1) (show: v2), by drifter v7.", "[It is salty](#1), by drifter."),
+        ):
+            for pieces in (text, [text]):
+                marks = scenes.Marks(cited=cited)
+                unmarked = Unmarked(marks.scenes, {}, [], cited=cited)
+                events = [e for piece in pieces for e in unmarked.feed(marks.feed(piece)[0])]
+                events += [*unmarked.feed(marks.finish()), *unmarked.finish()]
+                self.assertEqual("".join(e.get("text", "") for e in events), expected)
+
+    def test_past_years_are_not_shown_as_the_forecast(self, *_):
+        cited, _ = self.cited()
+        for text, shown in (
+            ("From 2013 to 2024 it [ranged from 10.7°C to 12.3°C](show: v4)", 0),
+            ("[It averaged 8.6°C in 2015](show: temp; Elliott Bay)", 0),
+            ("[8.7°C, warmer than 88.5% of late-December days since 2013](show: v4)", 1),
+            ("[8.7°C, warmer than usual in 2013-2024](show: v4)", 1),
+            ("Compared with 2013-2024, it was [unusually cold](show: v4)", 1),
+            ("After a mild 2015 the surface [has 8.73°C](show: v4)", 1),
+            ("In 2015 it was sampled [in many places](show: samples; Elliott Bay)", 1)):
+            self.assertEqual(len(scenes.Marks(cited=cited).feed(text)[1]), shown, text)
+        text = "The temperature went from 10.7°C in 2013 to 12.3°C in 2024."
+        self.assertEqual(self.marked(text), (text, []))
 
     def test_nothing_is_marked_inside_a_mark(self, *_):
         for text in ("The [salinity is 28.3 psu. It falls](#1) later.",
@@ -798,6 +847,14 @@ class SceneTests(SimpleTestCase):
         self.assertEqual(scene["depths"], [sample["depths"]])
         self.assertEqual(sample["day"], cast.day)
         self.assertEqual(len(sample["measured"]), len(sample["model"]))
+        # The variable is the one that the words are about
+        for bottles, layer in (("NO3", "sample"), (None, "samples")):
+            cast = next(c for c in samples.casts() if c.region and "salt" in c.profiles
+                        and ("NO3" in c.profiles) == bool(bottles))
+            _, [scene] = scenes.Marks().feed(
+                f"Nitrate was [25.39 mmol N/m³ at the surface](show: sample@salt; {cast.number})")
+            self.assertEqual((scene["layer"], scene.get("sample", {}).get("variable")),
+                             (layer, bottles))
         for wrong in ("sample@salt; 99999999", "sample@salt; Elliott Bay"):
             self.assertIsNone(scenes.scene_of(wrong), wrong)
 
@@ -805,11 +862,11 @@ class SceneTests(SimpleTestCase):
         for text, expected in (
             ("a [b] c", "a [b] c"), ("[x](http://y.z)", "[x](http://y.z)"),
             ("the [plume](show: plumes; Elliott", "the plume"), ("an open [bracket", "an open bracket"),
-            ("no words [ (show: sample@temp; 7060) ].", "no words ."), ("nor (show: tide; x) here", "nor  here"),
-            ("cooler [temp@100; Hood Canal]. Yes", "cooler . Yes"),
-            ("that day [show: sample@salt; 7065]", "that day "),
+            ("no words [ (show: sample@temp; 7060) ].", "no words[](#1)."), ("nor (show: tide; x) here", "nor here"),
+            ("cooler [temp@100; Hood Canal]. Yes", "cooler[](#1). Yes"),
+            ("that day [show: sample@salt; 7065]", "that day"),
             ("[warm](how_usual; temp; Hood Canal) now", "warm now"),
-            ("cut off (show: ti", "cut off "), ("a (see b) c (s", "a (see b) c (s"),
+            ("cut off (show: ti", "cut off"), ("a (see b) c (s", "a (see b) c (s"),
         ):
             marks = scenes.Marks()
             ready = "".join(marks.feed(letter)[0] for letter in text)
@@ -831,6 +888,7 @@ class SampleTests(SimpleTestCase):
                 "water": "Puget Sound", "year": 2014, "calendar_month": 10})
         self.assertEqual(result["how_many"], sum(
             int(share.split()[0]) for share in result["model_was"].values()))
+        self.assertIn(" samples from October 2014.", result["for_example"])
         self.assertTrue(all("October 2014" in s["taken"] for s in result["samples"]))
         self.assertEqual(len({s["id"] for s in result["samples"]}), len(result["samples"]))
 

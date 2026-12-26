@@ -112,9 +112,13 @@ export const depthOf = (scene: Scene): number | null => {
   return level === "surface" ? null : level === "bottom" ? Infinity : +level
 }
 
-/** Which of the two forecasts of drifters covers a place */
+/**
+ * Which of the two forecasts of drifters reaches a place: the coast's go up
+ * the shelf, Puget Sound's only out into the Strait of Juan de Fuca. As in
+ * _on_coast (world/ask/tools.py)
+ */
 export const drifterSetAt = ({ lat, lng }: Circle): DrifterSetId =>
-  lat < 47.2 && lng < -123.5 ? "wgh0" : "PS"
+  lat < 48 && lng < -123.5 ? "wgh0" : "PS"
 
 /** The part of a forecast's drifters that is in a scene's hours */
 export interface DriftHours {
@@ -277,6 +281,20 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     [scene, waters]
   )
 
+  const circle = useMemo(
+    () => (waterBounds ? circleRound(waterBounds) : null),
+    [waterBounds]
+  )
+  // Fetched for any scene, such as that of the water a question names: it
+  // takes a second or two to keep their paths off the land, and by the time
+  // an answer wants them they are here
+  const setId = scene ? (circle ? drifterSetAt(circle) : "PS") : null
+  const drifters = useSWR(
+    setId ? ["ask-drifters", setId] : null,
+    () => loadSmoothDrifters(setId!),
+    ONCE
+  )
+
   // ── its hours ─────────────────────────────────────────────────────────────
   // Those of the answer, until the reader makes them more or fewer
   const [clip, setClip] = useState<{
@@ -285,8 +303,15 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     to: number
   } | null>(null)
   const chosen = scene && clip?.of === scene.key ? clip : null
-  const from = chosen?.from ?? (scene?.from ? Date.parse(scene.from) : null)
+  const asked = chosen?.from ?? (scene?.from ? Date.parse(scene.from) : null)
   const to = chosen?.to ?? (scene?.to ? Date.parse(scene.to) : null)
+  // The drifters here can be newer than those the answer knew: for some hours
+  // a day, until they are archived. Before their first hour there are none
+  const released = isDrift && !scene.paths ? drifters.data?.times[0] : undefined
+  const from =
+    released && asked !== null && to !== null && to > released
+      ? Math.max(asked, released)
+      : asked
   const span = from !== null && to !== null ? (to - from) / HOUR_MS : 0
 
   // ── a map of the forecast ─────────────────────────────────────────────────
@@ -313,10 +338,6 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
     series ? series.hours : null,
     offset,
     span
-  )
-  const circle = useMemo(
-    () => (waterBounds ? circleRound(waterBounds) : null),
-    [waterBounds]
   )
   const variable = field?.variable ?? null
   // Its colour is one all over, and its heights are as over the whole region:
@@ -438,15 +459,6 @@ export function useScene(scene: Scene | null, waters: OceanWaters | null) {
   }, [isTide, scene, spot, frames, encoded, cells, manifest.data])
 
   // ── drifters ──────────────────────────────────────────────────────────────
-  // Fetched for any scene, such as that of the water a question names: it
-  // takes a second or two to keep their paths off the land, and by the time
-  // an answer wants them they are here
-  const setId = scene ? (circle ? drifterSetAt(circle) : "PS") : null
-  const drifters = useSWR(
-    setId ? ["ask-drifters", setId] : null,
-    () => loadSmoothDrifters(setId!),
-    ONCE
-  )
   const single = useSWR(
     scene?.paths ? ["ask-paths", scene.key] : null,
     () => smoothPaths(scene!.paths!, scene!.hours ?? []),
