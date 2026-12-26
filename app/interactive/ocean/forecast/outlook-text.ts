@@ -6,6 +6,7 @@
  */
 
 import type { OutlookClass, Ranked } from "@/lib/ocean/outlook"
+import type { UnitSystem } from "@/lib/units"
 
 import type { Outlook, OutlookItem } from "./useOutlook"
 import { formatValue, variableById } from "./variables"
@@ -24,6 +25,8 @@ export interface Blurb {
 }
 
 export interface BlurbContext {
+  /** the units values are written in */
+  system: UnitSystem
   /** "the water on screen", "Pin 1" */
   where: string
   /** a day's name, by forecast day */
@@ -192,7 +195,7 @@ function changeSentence(
   const v = variableById(id)
   if (Math.abs(to - from) < spread)
     return `Steady through ${ctx.dayName(last)}.`
-  return `${to > from ? "Rising" : "Falling"} to ${formatValue(v, to)} by ${ctx.dayName(last)}.`
+  return `${to > from ? "Rising" : "Falling"} to ${formatValue(v, to, ctx.system)} by ${ctx.dayName(last)}.`
 }
 
 export function blurbFor(
@@ -213,11 +216,11 @@ export function blurbFor(
     const badgeYears = shortYears(outlook.baseline.from, outlook.baseline.to)
     const { status, tone } = statusOf(item.variable, r.class, badgeYears)
     const iqr = r.usual[3] - r.usual[1]
-    let text = `${formatValue(v, value)} at the surface, ${placePhrase(item.variable, r, ctx.season, years)}.`
+    let text = `${formatValue(v, value, ctx.system)} at the surface, ${placePhrase(item.variable, r, ctx.season, years)}.`
     const lastDay = item.days.length - 1
     const later = item.days[lastDay]
     if (later && lastDay > ctx.focus && later.class !== r.class) {
-      text += ` By ${ctx.dayName(lastDay)}: ${formatValue(v, later.value)}, ${statusOf(item.variable, later.class, badgeYears).status.toLowerCase()} for the date.`
+      text += ` By ${ctx.dayName(lastDay)}: ${formatValue(v, later.value, ctx.system)}, ${statusOf(item.variable, later.class, badgeYears).status.toLowerCase()} for the date.`
     } else {
       const change = changeSentence(item.variable, item.values, ctx, iqr / 2)
       if (change) text += ` ${change}`
@@ -260,7 +263,7 @@ export function blurbFor(
       title: TITLES[item.variable] ?? v.label,
       status: "Not compared",
       tone: "neutral",
-      text: `${formatValue(v, value)} at the surface. ${change ? `${change} ` : ""}${why}`,
+      text: `${formatValue(v, value, ctx.system)} at the surface. ${change ? `${change} ` : ""}${why}`,
     }
   }
 
@@ -297,8 +300,8 @@ export function blurbFor(
   const status = share > 0 ? "Hypoxic" : "No hypoxia"
   const text =
     share > 0
-      ? `${pct(share)} of ${floor} has hypoxic water, below 2 mg/L of oxygen; the average there is ${formatValue(v, value)}.${later} Fish and crabs leave such water or die in it.`
-      : `No hypoxic water on ${floor}: bottom oxygen averages ${formatValue(v, value)}, above the 2 mg/L that marks hypoxia.${later}`
+      ? `${pct(share)} of ${floor} has hypoxic water, below 2 mg/L of oxygen; the average there is ${formatValue(v, value, ctx.system)}.${later} Fish and crabs leave such water or die in it.`
+      : `No hypoxic water on ${floor}: bottom oxygen averages ${formatValue(v, value, ctx.system)}, above the 2 mg/L that marks hypoxia.${later}`
   return {
     id,
     title: "Bottom oxygen",

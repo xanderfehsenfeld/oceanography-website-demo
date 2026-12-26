@@ -209,44 +209,46 @@ describe("SurfaceFrames", () => {
     expect(load.mock.calls[0][1].id).toBe("2013-02")
     await settle()
 
-    const field = frames.frame("temp", 40)
+    const field = frames.frame("temp", 40) as Float32Array
     expect(field).toBeInstanceOf(Float32Array)
-    expect(Array.from(field!.slice(0, 4))).toEqual([40, 65, 115, 140])
+    expect(Array.from(field.slice(0, 4))).toEqual([40, 65, 115, 140])
     expect(frames.frame("temp", 40)).toBe(field)
     expect(frames.frame("temp", 41)).not.toBe(field)
     expect(frames.frame("temp", 40)).toBe(field)
     expect(load).toHaveBeenCalledTimes(1)
   })
 
-  it("has nothing for a month without a file, or a variable without files", () => {
+  it("has an error for a day outside the record", () => {
     const load = vi.fn(async (_v: string, m: FrameMonth) => monthBytes(m))
-    const frames = new SurfaceFrames(manifest(), load)
-    expect(frames.has("temp", 30)).toBe(true)
-    expect(frames.has("temp", 59)).toBe(false)
-    expect(frames.frame("temp", 59)).toBeUndefined()
-    expect(frames.frame("salt", 0)).toBeUndefined()
-    expect(frames.frame("temp", 90)).toBeUndefined()
+    expect(new SurfaceFrames(manifest(), load).frame("temp", 90)).toBe("error")
     expect(load).not.toHaveBeenCalled()
   })
 
-  it("gives up on a month that fails to load", async () => {
-    const load = vi.fn(async () => {
-      throw new Error("404")
-    })
+  it("reports a month that fails to load once, then tries again", async () => {
+    const load = vi.fn(async (_v: string, m: FrameMonth) => monthBytes(m))
+    load.mockRejectedValueOnce(new Error("404"))
     const frames = new SurfaceFrames(manifest(), load)
     expect(frames.frame("temp", 3)).toBeNull()
     await settle()
-    expect(frames.frame("temp", 3)).toBeUndefined()
-    expect(frames.has("temp", 3)).toBe(false)
+    // Only when it is reached
+    frames.prefetch("temp", 0, 3)
     expect(load).toHaveBeenCalledTimes(1)
+    expect(frames.frame("temp", 3)).toBe("error")
+    expect(frames.frame("temp", 3)).toBeNull()
+    await settle()
+    expect(frames.frame("temp", 3)).toBeInstanceOf(Float32Array)
   })
 
-  it("prefetches each published month in a span of days once", async () => {
+  it("prefetches each month in a span of days once", async () => {
     const load = vi.fn(async (_v: string, m: FrameMonth) => monthBytes(m))
     const frames = new SurfaceFrames(manifest(), load)
     frames.prefetch("temp", 20, 80)
     frames.prefetch("temp", 25, 85)
-    expect(load.mock.calls.map((c) => c[1].id)).toEqual(["2013-01", "2013-02"])
+    expect(load.mock.calls.map((c) => c[1].id)).toEqual([
+      "2013-01",
+      "2013-02",
+      "2013-03",
+    ])
     await settle()
     expect(frames.frame("temp", 20)).toBeInstanceOf(Float32Array)
   })

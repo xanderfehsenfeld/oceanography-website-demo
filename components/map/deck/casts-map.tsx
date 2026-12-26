@@ -1,14 +1,16 @@
 "use client"
 
-import { ReactNode, useEffect, useEffectEvent, useState } from "react"
+import { ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react"
 import type { PickingInfo, Viewport } from "@deck.gl/core"
 import { PathStyleExtension } from "@deck.gl/extensions"
 import { PathLayer, ScatterplotLayer } from "@deck.gl/layers"
 
 import type { Box } from "@/lib/ocean/types"
 
+import { castColumnLayers } from "./cast-layers"
 import DeckMap, { toSiteZoom } from "./deck-map"
 import { MapReadout, type MapCamera } from "./field-map"
+import { useSeaFloorShown } from "./use-terrain-mode"
 
 /** A place where something was measured */
 export interface CastPoint {
@@ -26,12 +28,23 @@ export interface CastGroup {
   radius: number
 }
 
+const NO_DEPTHS: readonly number[] = []
+const withDepths = (
+  casts: CastPoint[],
+  depthsOf: NonNullable<CastsMapProps["depthsOf"]>
+) => casts.map((cast) => ({ ...cast, depths: depthsOf(cast.id) ?? NO_DEPTHS }))
+
 export interface CastsMapProps {
   initialLat: number
   initialLong: number
   /** Initial zoom, in the site's (Leaflet) zoom scale */
   zoom: number
   groups: CastGroup[]
+  /**
+   * Where a cast's bottles were closed, m, shallowest first: drawn below it
+   * while the sea floor is shown. The same function until that changes.
+   */
+  depthsOf?: (id: string) => readonly number[] | undefined
   /** The cast to ring, wherever it is being pointed at */
   highlight: CastPoint | null
   onHover: (id: string | null) => void
@@ -71,6 +84,7 @@ export default function CastsMap({
   initialLong,
   zoom,
   groups,
+  depthsOf,
   highlight,
   onHover,
   onSelect,
@@ -86,6 +100,26 @@ export default function CastsMap({
   /** The area as it is being drawn */
   const [draft, setDraft] = useState<Box | null>(null)
   const outline = (drawing && draft) || area
+
+  const hasFloor = useSeaFloorShown()
+  const columns = useMemo(
+    () =>
+      hasFloor && depthsOf
+        ? groups.map((group) => ({
+            ...group,
+            casts: withDepths(group.casts, depthsOf),
+          }))
+        : [],
+    [groups, depthsOf, hasFloor]
+  )
+  // The one pointed at stands out among its neighbours, all the way down
+  const marked = useMemo(
+    () =>
+      hasFloor && depthsOf && highlight
+        ? withDepths([highlight], depthsOf)
+        : null,
+    [highlight, depthsOf, hasFloor]
+  )
 
   // The terrain is pickable too, so only react to the casts
   const castAt = (info: PickingInfo) =>
@@ -113,11 +147,32 @@ export default function CastsMap({
             zoom: toSiteZoom(viewport.zoom),
           }))
       }
-      overlayLayers={({ isDark }) => {
+      overlayLayers={({ isDark, viewState }) => {
         const ink: [number, number, number] = isDark
           ? [239, 239, 239]
           : [25, 25, 25]
         return [
+          ...columns.flatMap(({ id, casts, color, radius }) =>
+            castColumnLayers({
+              id: `${LAYER_PREFIX}${id}-below`,
+              casts,
+              color,
+              radius: radius * 0.55,
+              width: radius * 0.25,
+              zoom: viewState.zoom,
+              pickable: true,
+            })
+          ),
+          ...(marked
+            ? castColumnLayers({
+                id: "cast-highlight-below",
+                casts: marked,
+                color: [...ink, 255],
+                radius: 4,
+                width: 2.5,
+                zoom: viewState.zoom,
+              })
+            : []),
           // Not among the map's data layers, which are cut along the
           // coast: a dot is a marker, and in an inlet narrower than the dot
           // nothing readable would be left of it
@@ -127,7 +182,8 @@ export default function CastsMap({
                 id: LAYER_PREFIX + id,
                 data: casts,
                 getPosition: (d) => [d.lng, d.lat],
-                getRadius: radius,
+                // Smaller over its line, which it would hide
+                getRadius: columns.length ? radius * 0.7 : radius,
                 radiusUnits: "pixels",
                 getFillColor: color,
                 stroked: true,
@@ -137,7 +193,7 @@ export default function CastsMap({
                 lineWidthUnits: "pixels",
                 updateTriggers: {
                   getFillColor: color,
-                  getRadius: radius,
+                  getRadius: [radius, columns.length],
                   getLineColor: isDark,
                 },
                 pickable: true,

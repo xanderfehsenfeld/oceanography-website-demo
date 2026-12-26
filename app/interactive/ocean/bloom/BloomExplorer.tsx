@@ -25,10 +25,13 @@ import type { LandPanel } from "@/components/map/deck/land/land-overlay";
 
 
 
+import { shownUnit } from "@/lib/units"
+import { Measure } from "@/components/settings/measure"
 import DataNotice from "../_shared/DataNotice";
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout";
 import MapLegend from "../_shared/MapLegend";
 import { useStartCamera } from "../_shared/useStartCamera";
+import { checkSpec } from "../_shared/modelCheck"
 import PinList from "../_shared/PinList";
 import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins";
 import { placeRegions } from "../_shared/regionPlaces";
@@ -93,6 +96,9 @@ function shortTrend(t: BloomTrend): string {
 }
 
 const daysWord = (n: number) => `${n} day${n === 1 ? "" : "s"}`
+
+/** The legend is of dates */
+const NO_UNIT = shownUnit("", "metric")
 
 export default function BloomExplorer({
   children,
@@ -264,7 +270,7 @@ export default function BloomExplorer({
       {view === "diff" ? (
         <ColorLegend
           scale={scale}
-          units=""
+          unit={NO_UNIT}
           format={(v) =>
             v === 0
               ? "as usual"
@@ -299,7 +305,6 @@ export default function BloomExplorer({
         <ToggleGroupItem value="date">Start date</ToggleGroupItem>
         <ToggleGroupItem value="diff">Versus usual</ToggleGroupItem>
       </ToggleGroup>
-      <ModelNote short />
     </MapLegend>
   )
 
@@ -459,8 +464,9 @@ export default function BloomExplorer({
           <p className="text-xs text-[#666666] in-data-[land-panel]:hidden dark:text-[#9c9c9c]">
             Each curve is the average over a block of{" "}
             {manifest.blocks.blockSize} × {manifest.blocks.blockSize}{" "}
-            model cells around the pin (about 4 km across in Puget Sound,
-            wider offshore), stored in steps of 1 to 2%: the finest daily
+            model cells around the pin (about{" "}
+            <Measure of={4} unit="km" /> across in Puget Sound, wider
+            offshore), stored in steps of 1 to 2%: the finest daily
             series this site keeps. The start and threshold marked on it
             were found on that same block average, by the same rule as the
             map. The map dates every cell separately, so the pinned
@@ -554,6 +560,7 @@ export default function BloomExplorer({
               onCameraChange={(at) => record({ camera: camera.toLink(at) })}
               regions={mapRegions}
               legend={legend}
+              check={checkSpec({ variable: "phytoplankton" })}
               landPanels={landPanels}
               readout={readout}
               controls={controls}

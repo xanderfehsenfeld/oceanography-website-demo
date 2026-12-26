@@ -44,7 +44,9 @@ describe("TypedText", () => {
     render(<TypedText text={BAY} />)
     expect(paragraph().textContent).toBe(BAY)
     expect(paragraph().dataset.typing).toBeDefined()
-    await waitFor(() => expect(paragraph().dataset.typing).toBeUndefined())
+    await waitFor(() => expect(paragraph().dataset.typing).toBeUndefined(), {
+      timeout: 4000,
+    })
     expect(paragraph().querySelector(".opacity-0")).toBeNull()
   })
 

@@ -15,9 +15,9 @@
  *
  * Needs public/data/land-mask.bin (`pnpm run landmask:build`). The download
  * is cached in .cache/places; delete osm-waters.json there to fetch it anew.
+ * Afterwards run `pnpm run waters:build`, which starts from this file.
  */
-import { existsSync, promises as fs } from "fs"
-import path from "path"
+import { promises as fs } from "fs"
 
 import {
   decodeLandMask,
@@ -31,17 +31,13 @@ import {
   REGION_ZOOM,
   WaterRegion,
 } from "../../lib/places/regions"
+import { closedRings, loadOutlines, scan } from "./osm-waters"
 import { LngLat } from "./water"
 
 const OUT = "public/data/water-regions.bin"
 
 /** South, west, north, east: as the land mask */
 const BOUNDS = "45.5,-125,49.5,-121.95"
-const QUERY = `[out:json][timeout:170];
-(way["natural"~"^(bay|strait)$"]["name"](${BOUNDS});
-relation["natural"~"^(bay|strait)$"]["name"](${BOUNDS}););
-out geom;`
-const OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 const CACHE = ".cache/places/osm-waters.json"
 
 /** How far a region may grow into unnamed water, in cells of about 100 m */
@@ -164,94 +160,6 @@ const BASINS: { name: string; outline: LngLat[] }[] = [
   },
 ]
 
-interface OsmElement {
-  type: "way" | "relation"
-  id: number
-  tags: { name: string; "name:en"?: string }
-  geometry?: { lat: number; lon: number }[]
-  members?: { type: string; geometry?: { lat: number; lon: number }[] }[]
-}
-
-/** The outlines, from the cache if they are there. */
-async function loadOutlines(): Promise<OsmElement[]> {
-  if (!existsSync(CACHE)) {
-    const response = await fetch(OVERPASS_URL, {
-      method: "POST",
-      // Overpass turns away clients that do not name themselves
-      headers: { "User-Agent": "water-regions-build" },
-      body: new URLSearchParams({ data: QUERY }),
-    })
-    if (!response.ok)
-      throw new Error(`Overpass: HTTP ${response.status} (busy? try again)`)
-    const text = await response.text()
-    // A query that ran out of time still answers 200, with a remark
-    const { remark } = JSON.parse(text) as { remark?: string }
-    if (remark) throw new Error(`Overpass: ${remark}`)
-    await fs.mkdir(path.dirname(CACHE), { recursive: true })
-    await fs.writeFile(CACHE, text)
-  }
-  return JSON.parse(await fs.readFile(CACHE, "utf-8")).elements
-}
-
-/** Joins a relation's ways end to end into closed rings. */
-function closedRings(element: OsmElement): LngLat[][] | null {
-  const ways = (
-    element.type === "way"
-      ? [element.geometry]
-      : (element.members ?? [])
-          .filter((member) => member.type === "way")
-          .map((member) => member.geometry)
-  )
-    .filter((way) => way !== undefined)
-    .map((way) => way.map(({ lon, lat }): LngLat => [lon, lat]))
-  const same = (a: LngLat, b: LngLat) => a[0] === b[0] && a[1] === b[1]
-  const rings: LngLat[][] = []
-  while (ways.length) {
-    let ring = ways.pop()!
-    while (!same(ring[0], ring[ring.length - 1])) {
-      const end = ring[ring.length - 1]
-      const next = ways.findIndex(
-        (way) => same(way[0], end) || same(way[way.length - 1], end)
-      )
-      if (next < 0) return null
-      const [way] = ways.splice(next, 1)
-      if (!same(way[0], end)) way.reverse()
-      ring = ring.concat(way.slice(1))
-    }
-    rings.push(ring)
-  }
-  return rings.length ? rings : null
-}
-
-/** Calls `fill` for every run of cells whose middles are inside (even-odd). */
-function scan(
-  rings: LngLat[][],
-  rows: number,
-  toGrid: (point: LngLat) => LngLat,
-  fill: (row: number, from: number, to: number) => void
-) {
-  const crossings = new Map<number, number[]>()
-  for (const ring of rings) {
-    const points = ring.map(toGrid)
-    for (let i = 0; i + 1 < points.length; i++) {
-      let [a, b] = [points[i], points[i + 1]]
-      if (a[1] > b[1]) [a, b] = [b, a]
-      const last = Math.min(rows, Math.ceil(b[1] - 0.5))
-      for (let r = Math.max(0, Math.ceil(a[1] - 0.5)); r < last; r++) {
-        const x = a[0] + ((r + 0.5 - a[1]) / (b[1] - a[1])) * (b[0] - a[0])
-        const row = crossings.get(r)
-        if (row) row.push(x)
-        else crossings.set(r, [x])
-      }
-    }
-  }
-  for (const [r, xs] of crossings) {
-    xs.sort((a, b) => a - b)
-    for (let i = 0; i + 1 < xs.length; i += 2)
-      fill(r, Math.ceil(xs[i] - 0.5), Math.ceil(xs[i + 1] - 0.5))
-  }
-}
-
 async function main() {
   const maskFile = await fs.readFile("public/data/land-mask.bin")
   const mask = decodeLandMask(new Uint8Array(maskFile).buffer)
@@ -272,7 +180,7 @@ async function main() {
       if (!isLand(mask, mask.col0 + c, mask.row0 + r))
         wet[Math.floor(r / scale) * cols + Math.floor(c / scale)] = 1
 
-  const elements = await loadOutlines()
+  const elements = await loadOutlines(BOUNDS, CACHE)
 
   // ── the outlines, the large ones first so that a bay wins over its strait
   const waters = elements.flatMap((element) => {

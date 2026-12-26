@@ -307,16 +307,9 @@ export const fetchRegionSeries = (variable: string) =>
 
 // ------------------------------------------- daily surface, for playback
 
-/**
- * The manifest of the half-resolution playback frames, or null when they
- * have not been published (the pipeline's `surface_frames` step has not
- * run): playback then reads whole days, as the paused explorer does.
- */
+/** The manifest of the half-resolution playback frames. */
 export const fetchSurfaceFramesManifest = () =>
-  once("surface-frames-manifest", async () => {
-    const res = await fetch(`${OCEAN_DATA_BASE}/surface/frames/manifest.json`)
-    return res.ok ? ((await res.json()) as SurfaceFramesManifest) : null
-  })
+  fetchJson<SurfaceFramesManifest>("surface/frames/manifest.json")
 
 /** Where one variable's month of playback frames is. */
 export const surfaceFrameMonthUrl = (

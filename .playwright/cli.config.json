@@ -1,0 +1,10 @@
+{
+  "browser": {
+    "browserName": "chromium",
+    "launchOptions": {
+      "headless": true,
+      "args": ["--enable-gpu", "--ignore-gpu-blocklist"]
+    },
+    "contextOptions": { "viewport": { "width": 1440, "height": 900 } }
+  }
+}

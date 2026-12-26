@@ -5,6 +5,8 @@ import { scaleLinear, scalePow } from "d3"
 
 import type { ColorScale } from "@/lib/ocean/colormap"
 import { layerAtDepth, nearestIndex } from "@/lib/ocean/sections"
+import { shownUnit, ticksIn } from "@/lib/units"
+import { useUnitSystem } from "@/components/settings/unit-system"
 
 export interface SectionHover {
   station: number
@@ -49,7 +51,10 @@ const MARGIN = { top: 30, right: 10, bottom: 30, left: 48 }
 /** Solid ground: the same in both themes, and not a colour any ramp uses */
 const GROUND = "#5d564c"
 const GROUND_EDGE = "#2f2b26"
-const STRETCHED_TICKS = [0, 10, 25, 50, 100, 200, 300, 500, 1000, 1500, 2000, 3000]
+/** In whichever unit the depths are shown in */
+const STRETCHED_TICKS = [
+  0, 10, 25, 50, 100, 200, 300, 500, 1000, 1500, 2000, 3000, 5000, 7500, 10_000,
+]
 
 const VERTEX_SHADER = `#version 300 es
 in vec2 a_position; // km along the line, depth in m
@@ -267,6 +272,9 @@ export default function SectionPlot({
   height = 240,
   label,
 }: SectionPlotProps) {
+  const system = useUnitSystem()
+  const depthUnit = shownUnit("m", system)
+  const distanceUnit = shownUnit("km", system)
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const renderer = useRef<Renderer | null>(null)
@@ -445,14 +453,17 @@ export default function SectionPlot({
   }, [stations, km, seabed, x, y, plotWidth, plotHeight])
 
   const depthTicks = useMemo(() => {
-    if (!stretch) return y.ticks(5)
+    if (!stretch) return ticksIn(depthUnit, 0, maxDepth, 5)
     let last = -Infinity
-    return STRETCHED_TICKS.filter((t) => {
-      if (t > maxDepth || y(t) - last < 15) return false
-      last = y(t)
+    return STRETCHED_TICKS.map((value) => ({
+      value,
+      at: depthUnit.toMetric(value),
+    })).filter(({ at }) => {
+      if (at > maxDepth || y(at) - last < 15) return false
+      last = y(at)
       return true
     })
-  }, [stretch, y, maxDepth])
+  }, [stretch, y, maxDepth, depthUnit])
   const labels = useMemo(
     () => fitLabels(places, x, plotWidth),
     [places, x, plotWidth]
@@ -516,8 +527,8 @@ export default function SectionPlot({
             />
             <line x1={0} x2={plotWidth} y1={0} y2={0} stroke="currentColor" opacity={0.6} />
 
-            {depthTicks.map((t) => (
-              <g key={t} transform={`translate(0,${y(t)})`}>
+            {depthTicks.map(({ at, value }) => (
+              <g key={value} transform={`translate(0,${y(at)})`}>
                 <line x1={-4} x2={0} stroke="currentColor" opacity={0.6} />
                 <text
                   x={-7}
@@ -527,7 +538,7 @@ export default function SectionPlot({
                   className="tabular-nums"
                   opacity={0.85}
                 >
-                  {t}
+                  {value}
                 </text>
               </g>
             ))}
@@ -537,11 +548,16 @@ export default function SectionPlot({
               fill="currentColor"
               opacity={0.85}
             >
-              Depth, m
+              Depth, {depthUnit.name}
             </text>
 
-            {x.ticks(Math.max(2, Math.floor(plotWidth / 90))).map((t) => (
-              <g key={t} transform={`translate(${x(t)},${plotHeight})`}>
+            {ticksIn(
+              distanceUnit,
+              0,
+              length,
+              Math.max(2, Math.floor(plotWidth / 90))
+            ).map(({ at, value }) => (
+              <g key={value} transform={`translate(${x(at)},${plotHeight})`}>
                 <line y1={0} y2={4} stroke="currentColor" opacity={0.6} />
                 <text
                   y={15}
@@ -550,7 +566,7 @@ export default function SectionPlot({
                   className="tabular-nums"
                   opacity={0.85}
                 >
-                  {t}
+                  {value}
                 </text>
               </g>
             ))}
@@ -562,7 +578,7 @@ export default function SectionPlot({
               fill="currentColor"
               opacity={0.85}
             >
-              km along the line
+              {distanceUnit.name} along the line
             </text>
 
             {labels.map((l) => (

@@ -26,9 +26,12 @@ import type { LandPanel } from "@/components/map/deck/land/land-overlay";
 
 
 
+import { shownUnit } from "@/lib/units"
+import { useUnitSystem } from "@/components/settings/unit-system"
 import DataNotice from "../_shared/DataNotice";
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout";
 import MapLegend from "../_shared/MapLegend";
+import { checkSpec } from "../_shared/modelCheck"
 import PinList from "../_shared/PinList";
 import { PIN_COLOR_VARS, toMapPins, usePins } from "../_shared/pins";
 import { placeRegions } from "../_shared/regionPlaces";
@@ -69,9 +72,6 @@ const FIELD_CACHE = 6
 const STRIP_REGION = "all"
 const STRIP_REGION_NAME = "whole map"
 
-const fmtAnomaly = (v: number) => `${signed(v)} °C`
-const fmtTemp = (v: number) => `${v.toFixed(1)} °C`
-
 export default function HeatwaveExplorer({
   children,
   about,
@@ -81,6 +81,15 @@ export default function HeatwaveExplorer({
 }) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
+  const system = useUnitSystem()
+  const temperature = shownUnit("°C", system)
+  // An anomaly is a difference: °F by 9/5 alone, without the 32
+  const difference = shownUnit("°C", system, true)
+  const fmtAnomaly = useCallback(
+    (v: number) => `${signed(difference.toShown(v))} ${difference.name}`,
+    [difference]
+  )
+  const fmtTemp = useCallback((v: number) => temperature.text(v, 1), [temperature])
 
   const { values: url, set, record, ready } = useUrlState(URL_STATE)
   const reducedMotion = useReducedMotion()
@@ -107,6 +116,7 @@ export default function HeatwaveExplorer({
   const startYear = manifest?.start.year ?? 2014
   const cells = grid ? grid.rows * grid.cols : 0
   const view: View = url.view
+  const unit = view === "anomaly" ? difference : temperature
 
   const month =
     monthIndex(url.month, startYear, monthCount) ??
@@ -274,9 +284,9 @@ export default function HeatwaveExplorer({
     >
       <ColorLegend
         scale={mapScale}
-        units="°C"
-        format={
-          view === "anomaly" ? (v) => signed(v, 0) : (v) => v.toFixed(0)
+        unit={unit}
+        format={(v, digits = 0) =>
+          view === "anomaly" ? signed(v, digits) : v.toFixed(digits)
         }
         marker={view === "anomaly" ? hoverAnomaly : hoverTemperature}
       />
@@ -360,8 +370,8 @@ export default function HeatwaveExplorer({
       <PinList pins={pins} onRemove={remove} />
       <p className="mb-1 text-sm font-medium in-data-[land-panel]:text-xs">
         {view === "anomaly"
-          ? "Temperature anomaly at the pins, °C"
-          : "Surface temperature at the pins, °C"}
+          ? `Temperature anomaly at the pins, ${unit.name}`
+          : `Surface temperature at the pins, ${unit.name}`}
         {!allLoaded && " (loading…)"}
       </p>
       <TimeSeriesChart
@@ -386,6 +396,7 @@ export default function HeatwaveExplorer({
             values: s[view],
           })),
         ]}
+        unit={unit}
         selectedIndex={shownMonth}
         onSelectIndex={goTo}
         formatValue={
@@ -393,7 +404,7 @@ export default function HeatwaveExplorer({
         }
         formatTime={formatMonthTime}
         baseline={view === "anomaly" ? 0 : undefined}
-        label={`${view === "anomaly" ? "Temperature anomaly" : "Temperature"} at the pinned points by month, °C`}
+        label={`${view === "anomaly" ? "Temperature anomaly" : "Temperature"} at the pinned points by month, ${unit.name}`}
         csvName={`sst-${view}-at-pins`}
       />
     </div>
@@ -494,7 +505,7 @@ export default function HeatwaveExplorer({
           value: view === "anomaly" ? fmtAnomaly(value) : fmtTemp(value),
         }
       }),
-    [regionSeries, grid, view, shownMonth]
+    [regionSeries, grid, view, shownMonth, fmtAnomaly, fmtTemp]
   )
 
   const mapPins = useMemo(() => toMapPins(pins, isDark), [pins, isDark])
@@ -546,6 +557,14 @@ export default function HeatwaveExplorer({
               onCameraChange={(at) => record({ camera: camera.toLink(at) })}
               regions={mapRegions}
               legend={legend}
+              check={checkSpec({
+                variable: "temp",
+                month: (shownMonth % 12) + 1,
+                note:
+                  view === "anomaly"
+                    ? "An error that is there every year cancels out in the anomaly."
+                    : undefined,
+              })}
               landPanels={landPanels}
               readout={readout}
               controls={controls}

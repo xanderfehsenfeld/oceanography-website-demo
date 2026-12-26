@@ -6,6 +6,8 @@
  * current where they are.
  */
 
+import { DRIFTER_FILES, type DrifterSetId } from "./movies"
+
 const HOUR_MS = 3_600_000
 const EARTH_RADIUS = 6_371_000
 const RAD = Math.PI / 180
@@ -56,6 +58,21 @@ export function buildDrifters(
     lon: tracks.map((t) => toArray(t.x)),
     lat: tracks.map((t) => toArray(t.y)),
   }
+}
+
+/** LiveOcean's newest drifters, by way of the site's own proxy */
+export async function loadDrifters(id: DrifterSetId): Promise<DrifterSet> {
+  const get = async (file: string) => {
+    const res = await fetch(`/api/liveocean-web/${file}`)
+    if (!res.ok) throw new Error(`${res.status} for ${file}`)
+    return res.json()
+  }
+  const { tracks, times } = DRIFTER_FILES[id]
+  const [t, h] = await Promise.all([
+    get(tracks) as Promise<TrackJson[]>,
+    get(times) as Promise<{ t: string[] }[]>,
+  ])
+  return buildDrifters(t, h[0].t)
 }
 
 /** Metres between two points (equirectangular: fine for an hour's drift). */

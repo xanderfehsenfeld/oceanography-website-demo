@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import Link from "next/link"
 import type { HomeSection, ToolLink } from "@/settings/home"
 
@@ -25,7 +26,7 @@ export function ToolCard({
     >
       <Clip
         {...toolMedia(media, still)}
-        sizes="(min-width: 1024px) 310px, 50vw"
+        sizes="(min-width: 1024px) 240px, (min-width: 640px) 33vw, 50vw"
         className="aspect-[8/5] rounded-lg border transition-shadow duration-300 group-hover:shadow-lg"
       />
       <div className="flex gap-2.5 px-0.5 pt-3">
@@ -44,13 +45,17 @@ export function ToolCard({
 /** A group of the interactive tools, in the menu's order */
 export function ToolSections({
   section: { id, title, icon, links },
+  children,
 }: {
   section: HomeSection<ToolLink>
+  /** Above the cards: a tool shown larger, which is not among them */
+  children?: ReactNode
 }) {
   return (
     <section aria-labelledby={`home-${id}`}>
       <SectionHeading id={`home-${id}`} icon={icon} title={title} />
-      <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:gap-x-5 lg:grid-cols-4">
+      {children}
+      <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-5">
         {links.map((tool) => (
           <ToolCard key={tool.href} tool={tool} />
         ))}

@@ -61,6 +61,11 @@ export type FieldLayerProps = Omit<
   contour?: FieldContour | null
   /** Draw cells holding a marker value flat, instead of as a colour of the scale */
   noValue?: FieldNoValue | null
+  /**
+   * How much of the field to show in each cell, 0 to 1, for a map of only a
+   * part of it. All of it without. Pass the same array while it is the same.
+   */
+  within?: Float32Array | null
 }
 
 /** The marker `FieldNoValue` cells hold: far above any real value. */
@@ -116,7 +121,7 @@ export const fieldUniforms = {
  * The field's colour at a point, as GLSL: declarations to put before
  * `main`. `fieldColor(uv, color)` gives the colour at `uv` (0..1 across the
  * grid's rectangle, v running south) and is false where there is nothing
- * to draw. Shared by the flat layer below and by the sea floor's mesh
+ * to draw; `shownAt(uv)` is how much of it to show there. Shared by the flat layer below and by the sea floor's mesh
  * (terrain.ts), which draws the same field on its relief.
  */
 export const FIELD_GLSL = `\
@@ -256,6 +261,24 @@ bool fieldColor(vec2 uv, out vec4 color) {
 
   return true;
 }
+
+uniform highp sampler2D withinTexture;
+
+// How much of the field to show here; a texture of one cell is everywhere
+float shownAt(vec2 uv) {
+  ivec2 last = textureSize(withinTexture, 0) - 1;
+  vec2 p = vec2(
+    cellCoordinate(colLookupTexture, uv.x),
+    cellCoordinate(rowLookupTexture, uv.y)
+  ) - 0.5;
+  ivec2 base = ivec2(floor(p));
+  vec2 f = p - vec2(base);
+  float a = texelFetch(withinTexture, clamp(base, ivec2(0), last), 0).r;
+  float b = texelFetch(withinTexture, clamp(base + ivec2(1, 0), ivec2(0), last), 0).r;
+  float c = texelFetch(withinTexture, clamp(base + ivec2(0, 1), ivec2(0), last), 0).r;
+  float d = texelFetch(withinTexture, clamp(base + ivec2(1, 1), ivec2(0), last), 0).r;
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 `
 
 const fs = `\
@@ -270,12 +293,14 @@ in vec2 vTexPos;
 out vec4 fragColor;
 
 ${FIELD_GLSL}
-
 void main(void) {
+  // First, as it is cheap and the colour is not
+  float shown = shownAt(vTexCoord);
   vec4 color;
-  if (!fieldColor(vTexCoord, color)) {
+  if (shown <= 0.0 || !fieldColor(vTexCoord, color)) {
     discard;
   }
+  color.a *= shown;
   fragColor = vec4(color.rgb, color.a * layer.opacity);
 
   geometry.uv = vTexCoord;
@@ -303,8 +328,17 @@ type Device = NonNullable<BitmapLayer["context"]>["device"]
 /** What of a field's props decides its textures and uniforms */
 export type FieldSpec = Pick<
   FieldLayerProps,
-  "grid" | "values" | "scale" | "valuesNext" | "blend" | "contour" | "noValue"
+  | "grid"
+  | "values"
+  | "scale"
+  | "valuesNext"
+  | "blend"
+  | "contour"
+  | "noValue"
+  | "within"
 >
+
+const EVERYWHERE = new Float32Array([1])
 
 /**
  * A field on the GPU: its textures, and the uniforms that go with them.
@@ -318,6 +352,8 @@ export class FieldTextures {
   private colLookupTexture?: Texture
   private rowLookupTexture?: Texture
   private lutTexture?: Texture
+  private withinTexture?: Texture
+  private within?: Float32Array
   private lookupSize = 0
   private scratch?: Float32Array
   private grid?: OceanGrid
@@ -328,7 +364,10 @@ export class FieldTextures {
   hasValues = false
 
   /** Bring the textures up to date with `spec`; cheap when nothing changed. */
-  update(device: Device, { grid, values, scale, valuesNext }: FieldSpec) {
+  update(
+    device: Device,
+    { grid, values, scale, valuesNext, within }: FieldSpec
+  ) {
     const gridChanged = grid !== this.grid || !this.slots
     if (gridChanged) {
       this.destroy()
@@ -397,6 +436,19 @@ export class FieldTextures {
       }
     }
 
+    const shown = within ?? EVERYWHERE
+    if (gridChanged || shown !== this.within) {
+      this.withinTexture?.destroy()
+      this.withinTexture = device.createTexture({
+        format: "r32float",
+        width: within ? grid.cols : 1,
+        height: within ? grid.rows : 1,
+        sampler: NEAREST,
+      })
+      this.withinTexture.writeData(shown)
+      this.within = shown
+    }
+
     if (gridChanged || scale !== this.scale) {
       this.scale = scale
       // The scale's colours are RGBA bytes packed into little-endian words
@@ -421,6 +473,7 @@ export class FieldTextures {
       colLookupTexture: this.colLookupTexture,
       rowLookupTexture: this.rowLookupTexture,
       lutTexture: this.lutTexture,
+      withinTexture: this.withinTexture,
       domain: [transform(scale.domain[0]), transform(scale.domain[1])],
       gridSize: [grid.cols, grid.rows],
       lookupSize: this.lookupSize,
@@ -444,6 +497,8 @@ export class FieldTextures {
     this.colLookupTexture?.destroy()
     this.rowLookupTexture?.destroy()
     this.lutTexture?.destroy()
+    this.withinTexture?.destroy()
+    this.withinTexture = this.within = undefined
     this.colLookupTexture = this.rowLookupTexture = this.lutTexture = undefined
     this.hasValues = false
     this.values = this.valuesNext = undefined
@@ -460,6 +515,7 @@ const defaultProps: DefaultProps<FieldLayerProps> = {
   blend: { type: "number", value: 0 },
   contour: { type: "object", value: null },
   noValue: { type: "object", value: null },
+  within: { type: "object", value: null },
 }
 
 interface FieldState {
@@ -510,29 +566,43 @@ class FieldBitmapLayer extends BitmapLayer<FieldLayerProps> {
   }
 
   finalizeState(context: Parameters<BitmapLayer["finalizeState"]>[0]) {
-    ;(this.state as unknown as FieldState).textures?.destroy()
+    const { textures } = this.state as unknown as FieldState
+    textures?.destroy()
     super.finalizeState(context)
   }
 }
 
-const boundsOf = new WeakMap<OceanGrid, [number, number, number, number]>()
+type Corner = [number, number, number]
+const cornersOf = new WeakMap<OceanGrid, { z: number; corners: Corner[] }>()
 
-/** Layer for a gridded field, drawn flat at sea level. */
+/**
+ * Layer for a gridded field, drawn flat: at sea level, or `z` metres above
+ * it (below, when negative).
+ */
 export function fieldLayer({
   grid,
+  z = 0,
   ...props
-}: FieldLayerProps & { id: string }) {
+}: FieldLayerProps & { id: string; z?: number }) {
   // The same array each time: BitmapLayer rebuilds its mesh when it changes
-  let bounds = boundsOf.get(grid)
-  if (!bounds) {
+  let placed = cornersOf.get(grid)
+  if (placed?.z !== z) {
     const { west, south, east, north } = grid.bounds
-    bounds = [west, south, east, north]
-    boundsOf.set(grid, bounds)
+    placed = {
+      z,
+      corners: [
+        [west, south, z],
+        [west, north, z],
+        [east, north, z],
+        [east, south, z],
+      ],
+    }
+    cornersOf.set(grid, placed)
   }
   return new FieldBitmapLayer({
     ...props,
     grid,
-    bounds,
+    bounds: placed.corners,
     pickable: false,
   } as never)
 }

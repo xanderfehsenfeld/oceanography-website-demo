@@ -7,11 +7,7 @@ import {
   type SurfaceFrames,
 } from "@/lib/ocean/surface-frames-loader"
 
-import {
-  loadSurfaceDay,
-  prefetchSurfaceDay,
-  useSurfaceDay,
-} from "./useSurfaceDay"
+import { prefetchSurfaceDay, useSurfaceDay } from "./useSurfaceDay"
 
 /** Days a second while playing day by day */
 export const DAYS_PER_SECOND = 9
@@ -19,52 +15,9 @@ export const DAYS_PER_SECOND = 9
 export const STEPS_PER_SECOND = 4
 /** Months are fetched this far ahead of the playhead, in seconds of playback */
 const LOOKAHEAD_S = 3.5
-/** Whole days are fetched this many steps ahead where there are no month files */
-const DAYS_AHEAD = 8
-/** Whole days being fetched ahead of need at once (a day is ~1.1 MB) */
-const MAX_BACKGROUND = 3
 /** The longest time one animation frame may count for: a hidden tab resumes where it was */
 const MAX_FRAME_MS = 100
-
-// Whole days that playback can draw at once. loadSurfaceDay only gives
-// promises, and an animation loop needs an answer now. The arrays are the
-// loader's own, so this adds no copies.
-const MAX_READY = 16
-const ready = new Map<string, Float32Array>()
-const pending = new Set<string>()
-const failed = new Set<string>()
-
-/**
- * A full-resolution day if it has loaded, null while it is loading, or
- * "error". Starts the download, unless `background` and enough are running.
- */
-function peekDay(
-  variable: string,
-  day: number,
-  background = false
-): Float32Array | null | "error" {
-  const key = `${variable}/${day}`
-  const values = ready.get(key)
-  if (values) return values
-  // Reported once: the next request for the day tries again
-  if (failed.delete(key)) return "error"
-  if (pending.has(key) || (background && pending.size >= MAX_BACKGROUND)) {
-    return null
-  }
-  pending.add(key)
-  loadSurfaceDay(variable, day)
-    .then(
-      (loaded) => {
-        ready.set(key, loaded)
-        while (ready.size > MAX_READY) {
-          ready.delete(ready.keys().next().value as string)
-        }
-      },
-      () => failed.add(key)
-    )
-    .finally(() => pending.delete(key))
-  return null
-}
+const UNREADABLE = "Couldn't load the playback"
 
 interface Shown {
   /** the day this is, as the page knows it */
@@ -75,7 +28,6 @@ interface Shown {
   blend: number
   /** the field of `day` itself, to keep up when playback stops */
   settle: Float32Array
-  source: "frames" | "days"
 }
 
 export interface SurfacePlaybackOptions {
@@ -97,11 +49,11 @@ export interface SurfacePlaybackOptions {
  *
  * Paused, it is the full-resolution day (useSurfaceDay). Playing, a
  * fractional playhead advances on every animation frame and the map blends
- * between two fields: the prerendered half-resolution frames where they
- * exist (lib/ocean/surface-frames.ts), whole days otherwise. The playhead
- * never passes a field that has not loaded: it holds there and carries on
- * when the field arrives. When playback stops, the last field stays up
- * until the full-resolution day is in.
+ * between two of the prerendered half-resolution frames
+ * (lib/ocean/surface-frames.ts). The playhead never passes a field that has
+ * not loaded: it holds there and carries on when the field arrives. One that
+ * cannot be read stops it, with an error. When playback stops, the last field
+ * stays up until the full-resolution day is in.
  */
 export function useSurfacePlayback({
   variable,
@@ -118,15 +70,25 @@ export function useSurfacePlayback({
   if (!playing && pausedDay !== day) setPausedDay(day)
   const full = useSurfaceDay(variable, playing ? pausedDay : day)
 
-  // undefined until the manifest has been looked for; null when there is none
-  const [frames, setFrames] = useState<SurfaceFrames | null | undefined>()
+  // Looked for when the page opens, and again by pressing play if that failed
+  const [frames, setFrames] = useState<SurfaceFrames | null>(null)
+  const [playbackError, setPlaybackError] = useState<string | null>(null)
+  if (playing && playbackError) setPlaybackError(null)
   useEffect(() => {
+    if (frames) return
     let cancelled = false
-    void loadSurfaceFrames().then((f) => !cancelled && setFrames(f))
+    loadSurfaceFrames().then(
+      (loaded) => !cancelled && setFrames(loaded),
+      () => {
+        if (cancelled || !playing) return
+        setPlaybackError(UNREADABLE)
+        setPlaying(false)
+      }
+    )
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [frames, playing, setPlaying])
 
   const [shown, setShown] = useState<Shown | null>(null)
   const [waiting, setWaiting] = useState(false)
@@ -146,7 +108,7 @@ export function useSurfacePlayback({
   }, [playing, full.isLoading, day, stepDays, dayCount, variable])
 
   useEffect(() => {
-    if (!playing || frames === undefined) return
+    if (!playing || !frames) return
     const last = dayCount - 1
     const step = Math.max(1, stepDays)
     const daysPerMs =
@@ -166,10 +128,7 @@ export function useSurfacePlayback({
     let previous: Shown | null = null
 
     /** The field for a day if it is in memory; asks for it otherwise. */
-    const field = (d: number): Float32Array | null | "error" => {
-      const frame = frames?.frame(variable, d)
-      return frame !== undefined ? frame : peekDay(variable, d)
-    }
+    const field = (d: number) => frames.frame(variable, d)
     const keyAfter = (d: number) => Math.min(last, d + step)
     const keyAtOrBefore = (p: number) =>
       Math.min(last, anchor + Math.floor((p - anchor) / step) * step)
@@ -177,6 +136,11 @@ export function useSurfacePlayback({
     const stop = () => {
       setWaiting(false)
       setPlaying(false)
+    }
+
+    const fail = () => {
+      setPlaybackError(UNREADABLE)
+      stop()
     }
 
     let before = performance.now()
@@ -197,12 +161,12 @@ export function useSurfacePlayback({
       const from = keyAtOrBefore(playhead)
       let limit = playhead
       let found = field(from)
-      if (found === "error") return stop()
+      if (found === "error") return fail()
       if (found) {
         let reach = from
         while (reach < last && reach < wanted) {
           const next = field(keyAfter(reach))
-          if (next === "error") return stop()
+          if (next === "error") return fail()
           if (!next) break
           reach = keyAfter(reach)
         }
@@ -216,17 +180,11 @@ export function useSurfacePlayback({
       }
 
       // Ask for what comes next before it is needed
-      if (frames) {
-        frames.prefetch(
-          variable,
-          playhead,
-          playhead + Math.max(31, daysPerMs * 1000 * LOOKAHEAD_S)
-        )
-      }
-      for (let i = 1, d = from; i <= DAYS_AHEAD && d < last; i++) {
-        d = keyAfter(d)
-        if (!frames?.has(variable, d)) peekDay(variable, d, true)
-      }
+      frames.prefetch(
+        variable,
+        playhead,
+        playhead + Math.max(31, daysPerMs * 1000 * LOOKAHEAD_S)
+      )
 
       const base = keyAtOrBefore(playhead)
       if (base !== from) found = field(base)
@@ -243,7 +201,6 @@ export function useSurfacePlayback({
           valuesNext,
           blend: valuesNext ? blend : 0,
           settle: nearer === base ? found : (valuesNext ?? found),
-          source: frames?.has(variable, base) ? "frames" : "days",
         }
         if (
           !previous ||
@@ -286,8 +243,6 @@ export function useSurfacePlayback({
       /** Playing: holding for data. Paused: the full-resolution day is loading */
       isLoading: waiting || !current,
       error: null as string | null,
-      /** What playback draws from: month files, whole days, or nothing yet */
-      source: current?.source ?? null,
     }
   }
 
@@ -300,7 +255,6 @@ export function useSurfacePlayback({
     blend: 0,
     shownDay: settling ? day : loadedDay,
     isLoading: full.isLoading,
-    error: full.error,
-    source: null,
+    error: playbackError ?? (full.error && "Couldn't load this day"),
   }
 }

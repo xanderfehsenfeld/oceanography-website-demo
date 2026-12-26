@@ -6,6 +6,7 @@ import {
   latToCell,
   lngToCell,
 } from "@/lib/places/regions"
+import type { UnitSystem } from "@/lib/units"
 
 import {
   heading,
@@ -36,7 +37,8 @@ const times = (n: number, ...names: string[]) =>
   Array.from({ length: n }, () => route(...names))
 const PACE = " On average "
 /** The words, without the sentence on speed */
-const text = (routes: Route[]) => summarizeRoutes(routes)?.text.split(PACE)[0]
+const text = (routes: Route[]) =>
+  summarizeRoutes(routes, "metric")?.text.split(PACE)[0]
 
 describe("summarizeRoutes", () => {
   test("a start, a place on the way and an end", () => {
@@ -112,10 +114,13 @@ describe("summarizeRoutes", () => {
   })
 
   test("a stray drifter's end is left out", () => {
-    const summary = summarizeRoutes([
-      ...times(9, "Elliott Bay", "East Passage"),
-      ...times(1, "Elliott Bay", "Strait of Georgia"),
-    ])
+    const summary = summarizeRoutes(
+      [
+        ...times(9, "Elliott Bay", "East Passage"),
+        ...times(1, "Elliott Bay", "Strait of Georgia"),
+      ],
+      "metric"
+    )
     expect(summary?.text).toContain(
       "the drifters float south to East Passage after several hours. On average"
     )
@@ -134,19 +139,22 @@ describe("summarizeRoutes", () => {
   })
 
   test("speed, distance and how far that gets them", () => {
-    const pace = (...names: string[]) =>
-      summarizeRoutes(times(2, ...names))?.text.split(PACE)[1]
+    const pace = (system: UnitSystem, ...names: string[]) =>
+      summarizeRoutes(times(2, ...names), system)?.text.split(PACE)[1]
     // 48 km in 24 hours; East Passage is 28 km from Elliott Bay
-    expect(pace("Elliott Bay", "East Passage")).toBe(
-      "they move at about 1.2 mph (56 cm/s), covering 30 miles, and end 17 miles from where they began."
+    expect(pace("imperial", "Elliott Bay", "East Passage")).toBe(
+      "they move at about 1.2 mph, covering 30 miles, and end 17 miles from where they began."
     )
-    expect(pace("Elliott Bay", "East Passage", "Elliott Bay")).toContain(
-      "covering 30 miles, and end where they began."
+    expect(pace("metric", "Elliott Bay", "East Passage")).toBe(
+      "they move at about 56 cm/s, covering 48 km, and end 28 km from where they began."
     )
+    expect(
+      pace("imperial", "Elliott Bay", "East Passage", "Elliott Bay")
+    ).toContain("covering 30 miles, and end where they began.")
   })
 
   test("no drifters, no sentence", () => {
-    expect(summarizeRoutes([])).toBeNull()
+    expect(summarizeRoutes([], "metric")).toBeNull()
   })
 })
 

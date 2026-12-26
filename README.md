@@ -1,5 +1,7 @@
 # oceanography-website-demo
 
+[![AI tokens written](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fxanderfehsenfeld%2Foceanography-website-demo%2Fai-tokens%2Fbadge.json)](#ai-tokens)
+
 oceanography-website-demo is a [nextjs](https://nextjs.org/) app with some server-side-rendering. The content of the app is re-implementation of the static html website [LiveOcean](https://faculty.washington.edu/pmacc/LO/LiveOcean.html). the codebase began with the next.js template ["Documents"](https://github.com/rubixvi/rubix-documents).
 
 ## Repository layout
@@ -80,7 +82,7 @@ and kept in `public/home/`. After changing how a tool looks, make them again:
 ```bash
 pnpm run dev                       # in another terminal
 pnpm run home:media                # everything (about 15 minutes)
-pnpm run home:media currents bloom # only these
+pnpm run home:media currents ask   # only these
 ```
 
 The names, the camera of each clip and what happens in it are in
@@ -114,9 +116,22 @@ they exist, and whole days where they do not.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `BACKEND_URL` | the deployed Cloud Run service | Backend that `/api/forecast/drifters/…` is proxied to |
+| `BACKEND_URL` | the deployed Cloud Run service | Backend that `/api/forecast/drifters/…` and `/api/ask` are proxied to. In a production build the browser reads the assistant's answers from it directly, as Netlify cuts a response off after 30 seconds |
 | `NEXT_PUBLIC_OCEAN_DATA_BASE` | the `oceanography-gis-ocean-data` bucket | Where the ocean pipeline's output is read from; `/data/ocean` for output generated locally |
 | `NEXT_PUBLIC_TERRAIN_TILES_URL` | self-hosted bare-earth tiles | Another copy of our own elevation tiles (`…/{z}/{x}/{y}.bin`; the tile set's `manifest.json` names its real files), such as a local build from `tiles/terrain`; a production build ignores other hosts |
+| `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` | none: nothing is recorded | PostHog's public project token (`phc_…`). With it, visitors are asked whether their visit may be recorded |
+| `NEXT_PUBLIC_POSTHOG_HOST` | `https://us.i.posthog.com` | `https://eu.i.posthog.com` for a project in the EU |
+
+### Visitor analytics
+
+PostHog (`lib/analytics/`) records visits, with replays that include the maps,
+only of visitors who allow it in the banner or in Settings; its code is not
+loaded for others. Session replay must also be switched on in the PostHog
+project. All typing is masked in replays but the question in Ask the Data. That
+page also sends `ask_question`, then `ask_answer`, `ask_failed` or `ask_stopped`,
+and `ask_scene_opened`, `ask_place_opened` and `ask_feedback`
+(`app/interactive/ask/askEvents.ts`). What is recorded is told on `/privacy`:
+keep that page true when you change this.
 
 ### Tests
 
@@ -296,3 +311,22 @@ Project conventions (stack, component and styling patterns, map layers, data fet
 This project is licensed under the MIT License. See the [LICENSE](./LICENSE) file for details.
 
 ---
+
+## AI tokens
+
+`pnpm run tokens` counts the tokens that Claude Code used for each pull request,
+from its logs in `~/.claude/projects`. With `--publish` it also writes them in a
+comment on each pull request (one, which later runs update) and updates the badge
+above. It has to run on the computer where the work was done, with `gh` signed in.
+
+Claude Code runs it by itself, in the background, after each `git push` and
+`gh pr create` (the hook in `.claude/settings.json`, which needs `jq` and `flock`).
+
+- A reply counts for the pull request of the branch it was written on. Work often
+  starts before that branch is made: what was done on `main`, or on a branch that
+  was merged by then, counts for the next pull request of the same session. If
+  there is none, what was done on `main` is only in the total.
+- The logs are deleted after about a month, so the counts are kept by day in
+  `ledger.json` on the branch `ai-tokens`. Only counts are kept, no text.
+- It measures use, not effort. Nearly all tokens are the same conversation read
+  again from the cache, so the badge has those that the model wrote.

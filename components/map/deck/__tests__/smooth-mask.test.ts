@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 
-import { SmoothMaskExtension } from "../smooth-mask"
+import { ShoreLineExtension, SmoothMaskExtension } from "../smooth-mask"
 
 describe("SmoothMaskExtension", () => {
   const layer = {
@@ -25,4 +25,15 @@ describe("SmoothMaskExtension", () => {
     // luma.gl reads `inject` only when a module has no `instance` yet
     expect(mask.instance).toBeUndefined()
   })
+})
+
+test("the shore's line is not a fill where there is no mask", () => {
+  const layer = {
+    props: {},
+    state: {},
+    getAttributeManager: () => ({ attributes: {} }),
+  }
+  const [mask] = ShoreLineExtension.prototype.getShaders.call(layer as never)
+    .modules as { inject: Record<string, string> }[]
+  expect(mask.inject["fs:#main-start"]).toContain("if (!mask.enabled) discard;")
 })

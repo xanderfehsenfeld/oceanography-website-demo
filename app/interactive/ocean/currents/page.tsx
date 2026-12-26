@@ -2,6 +2,7 @@ import Link from "next/link"
 
 import { toMetadata } from "@/lib/search/metadata"
 import { Pagination } from "@/components/article/pagination"
+import { ByUnits } from "@/components/settings/measure"
 import ExplorerPage from "@/app/interactive/ocean/_shared/ExplorerPage"
 
 import CurrentsExplorer from "./CurrentsExplorer"
@@ -34,11 +35,15 @@ export default async function Pages() {
             These are monthly averages, not what a boat would feel.
           </strong>{" "}
           In the Salish Sea most of the current at any moment is the tide, which
-          runs one way and then the other, often at more than a metre per
-          second. Averaged over a month the tide nearly cancels. What is left,
-          and what this map shows, is the slow steady part underneath: usually a
-          few centimetres to a few tens of centimetres per second. For the tides
-          themselves, see{" "}
+          runs one way and then the other, often at more than{" "}
+          <ByUnits metric="a metre per second" imperial="2 miles per hour" />.
+          Averaged over a month the tide nearly cancels. What is left, and what
+          this map shows, is the slow steady part underneath: usually a few{" "}
+          <ByUnits
+            metric="centimetres to a few tens of centimetres per second"
+            imperial="tenths of a mile per hour or less"
+          />
+          . For the tides themselves, see{" "}
           <Link href="/docs/background/tides_background">
             How Tides Work in Puget Sound
           </Link>

@@ -2,6 +2,7 @@ import Link from "next/link"
 
 import { toMetadata } from "@/lib/search/metadata"
 import { Pagination } from "@/components/article/pagination"
+import { Measure } from "@/components/settings/measure"
 import ExplorerPage from "@/app/interactive/ocean/_shared/ExplorerPage"
 
 import BloomExplorer from "./BloomExplorer"
@@ -114,10 +115,11 @@ export default async function Pages() {
             How We Test the Model
           </Link>{" "}
           describes what has been). The regions are simple hand-drawn outlines:
-          the shelf is water 10 to 200 m deep off Washington and Oregon, and the
-          Puget Sound box includes Hood Canal. Regional medians count every grid
-          cell equally. In the Columbia and Fraser rivers the model has almost
-          no phytoplankton, and no start is found there.
+          the shelf is water <Measure of={[10, 200]} unit="m" /> deep off
+          Washington and Oregon, and the Puget Sound box includes Hood Canal.
+          Regional medians count every grid cell equally. In the Columbia and
+          Fraser rivers the model has almost no phytoplankton, and no start is
+          found there.
         </p>
         <Pagination pathname={"ocean/bloom"} prefix="interactive" />
       </BloomExplorer>

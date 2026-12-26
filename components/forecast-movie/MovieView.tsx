@@ -41,14 +41,22 @@ import {
   nearestDataCell,
 } from "@/lib/ocean/grid"
 import { hold } from "@/lib/ocean/held"
+import { cellsIn } from "@/lib/ocean/model-check"
 import { nights } from "@/lib/ocean/sun"
-import { FEET, signedFeet, tideTrend } from "@/lib/ocean/tide"
+import { tideTrend } from "@/lib/ocean/tide"
 import { KNOTS, windAt, windText } from "@/lib/ocean/wind"
+import { shownUnit, signedLevel, wordedMeasure } from "@/lib/units"
 import ColorLegend from "@/components/charts/color-legend"
 import HoverStrip from "@/components/charts/hover-strip"
 import TimelineStrip from "@/components/charts/timeline-strip"
 import type { MapPosition } from "@/components/map/deck/field-map"
 import { MapPanel } from "@/components/map/map-panel"
+import { ModelCheckNote, useModelCheck } from "@/components/map/model-check"
+import { useUnitSystem } from "@/components/settings/unit-system"
+import {
+  checkSpec,
+  DRIFT_CHECK,
+} from "@/app/interactive/ocean/_shared/modelCheck"
 import PanelButton from "@/app/interactive/ocean/_shared/PanelButton"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 import { playRange } from "@/app/interactive/ocean/forecast/auto-range"
@@ -60,19 +68,20 @@ import {
 } from "@/app/interactive/ocean/forecast/variables"
 
 import {
-  buildDrifters,
   driftersAt,
+  loadDrifters,
   metresBetween,
   trailOf,
   type DrifterSet,
-  type TrackJson,
 } from "./drifters"
 import { explorerLink } from "./explorer-link"
 import { isobaths as isobathsOf } from "./isobaths"
-import MovieMap, { aspectOf } from "./MovieMap"
-import { DRIFTER_FILES, type MovieSpec } from "./movies"
+import { aspectOf, closeUpHeight, FILL_ZOOM, mapHeight } from "./map-height"
+import MovieMap from "./MovieMap"
+import type { MovieInset, MovieSpec } from "./movies"
 
 const HOUR_MS = 3_600_000
+const NO_INSETS: MovieInset[] = []
 const PACIFIC = "America/Los_Angeles"
 const pacific = (options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("en-US", { timeZone: PACIFIC, ...options })
@@ -87,14 +96,18 @@ const longFormat = pacific({
 })
 const weekdayFormat = pacific({ weekday: "short", day: "numeric" })
 const hourOfDay = pacific({ hour: "numeric", hourCycle: "h23" })
-/** The main map at most this tall, px */
-const MAP_HEIGHT = 720
 /** A window's padding and the map's latitude scale, px */
 const MAP_FRAME = 20 + 18
-/** The narrowest the column beside the map may be, px, and the widest: the map gets the rest */
-const SIDE_MIN = 300
-const SIDE_MAX = 420
+/** The narrowest the column beside the map may be, px, and the widest where the map can use the rest */
+const SIDE_MIN = 280
+const SIDE_MAX = 380
+/** The map's window beside the charts is at least this wide, px */
+const MAP_MIN = 284
 const GAP = 12
+/** Figures at least this wide have a column beside the map, px */
+const SIDE_FROM = 560
+/** ... and this wide, one for the close-ups and another for the charts */
+const THREE_FROM = 660
 /** The forecast's name: its date as LiveOcean writes it, not a time */
 const forecastDate = new Intl.DateTimeFormat("en-US", {
   month: "long",
@@ -107,22 +120,6 @@ const TRAIL_HOURS = 6
 const CONCURRENCY = 6
 
 const SWR_ONCE = { revalidateOnFocus: false, refreshInterval: 30 * 60_000 }
-
-async function loadDrifters(
-  id: keyof typeof DRIFTER_FILES
-): Promise<DrifterSet> {
-  const get = async (file: string) => {
-    const res = await fetch(`/api/liveocean-web/${file}`)
-    if (!res.ok) throw new Error(`${res.status} for ${file}`)
-    return res.json()
-  }
-  const { tracks, times } = DRIFTER_FILES[id]
-  const [t, h] = await Promise.all([
-    get(tracks) as Promise<TrackJson[]>,
-    get(times) as Promise<{ t: string[] }[]>,
-  ])
-  return buildDrifters(t, h[0].t)
-}
 
 /** Depth of the sea floor on the whole region's grid, m */
 async function loadDepth(): Promise<Float32Array> {
@@ -200,6 +197,8 @@ function useFrames(
  * mooring underneath as the time slider, as in the movies.
  */
 export default function MovieView({ spec }: { spec: MovieSpec }) {
+  const system = useUnitSystem()
+  const speedUnit = shownUnit("m/s", system)
   const reducedMotion = useReducedMotion()
   const figureRef = useRef<HTMLElement>(null)
   const [figureWidth, setFigureWidth] = useState(0)
@@ -212,6 +211,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
+  const viewportHeight = useViewportHeight()
   const { data: latest, error: latestError } = useSWR<ForecastManifest>(
     "forecast/latest",
     fetchLatestForecast,
@@ -324,6 +324,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
   const time = start + hour * HOUR_MS
 
   const isField = spec.variable !== "speed"
+  const measured = useModelCheck(isField)
   const variable = isField ? variableById(spec.variable) : null
   const refs = useMemo(
     () =>
@@ -518,9 +519,9 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
       if (v === null) return null
       return (
         <>
-          <strong>{formatValue(variable, v)}</strong>
+          <strong>{formatValue(variable, v, system)}</strong>
           <span className="block opacity-75">
-            {levelLabel(spec.level)} {variable.label.toLowerCase()},{" "}
+            {levelLabel(spec.level, system)} {variable.label.toLowerCase()},{" "}
             {formatLatLng(at.lat, at.lng)}
           </span>
         </>
@@ -533,12 +534,13 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
     return (
       <>
         <strong>
-          {best.speed.toFixed(2)} m/s ({(best.speed * KNOTS).toFixed(1)} knots)
+          {speedUnit.text(best.speed, 2)} ({(best.speed * KNOTS).toFixed(1)}{" "}
+          knots)
         </strong>
         <span className="block opacity-75">
           Drifter heading {headingOf(best.u, best.v)}
           {travelled
-            ? `, ${(travelled / 1000).toFixed(1)} km since release`
+            ? `, ${shownUnit("km", system).text(travelled / 1000, 1)} since release`
             : ""}
         </span>
       </>
@@ -573,28 +575,29 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [times, sun[0], sun[1]]
   )
-  const feet = useMemo(() => series?.zeta.map((z) => z * FEET), [series])
 
   // ------------------------------------------------------------- display
 
   const scale = isField ? fieldScale : speedScale
   const legendTitle = variable
-    ? `${levelLabel(spec.level)} ${variable.label.toLowerCase()}`
+    ? `${levelLabel(spec.level, system)} ${variable.label.toLowerCase()}`
     : "Surface current speed"
-  const units = variable ? variable.units : "m/s"
+  const unit = shownUnit(variable ? variable.units : "m/s", system)
   const pointedValue = pointed
   const legend = scale && (
     <>
       <p className="mb-1 leading-tight font-semibold">{legendTitle}</p>
       <ColorLegend
         scale={scale}
-        units={units}
-        format={(v) =>
-          variable
-            ? v.toFixed(
-                Math.max(0, variable.digits - (Math.abs(v) >= 100 ? 1 : 0))
-              )
-            : v.toFixed(2)
+        unit={unit}
+        format={(v, digits) =>
+          digits !== undefined
+            ? v.toFixed(digits)
+            : variable
+              ? v.toFixed(
+                  Math.max(0, variable.digits - (Math.abs(v) >= 100 ? 1 : 0))
+                )
+              : v.toFixed(2)
         }
         marker={pointedValue}
         marks={variable?.threshold ? [variable.threshold.value] : undefined}
@@ -700,19 +703,35 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
     last,
   ])
 
-  const insets = spec.insets ?? []
-  // Tall maps (most of the movies are phone-shaped) go beside the rest when
-  // there is room: as tall as MAP_HEIGHT, and as wide as that makes them
+  const insets = spec.insets ?? NO_INSETS
+  // The charts go beside the map when there is room, and the map is only as
+  // tall as leaves the text below in sight
   const aspect = bounds ? aspectOf(bounds) : 0.6
-  const mapWidth = Math.round((MAP_HEIGHT - 20) * aspect) + MAP_FRAME
-  const side = figureWidth >= mapWidth + SIDE_MIN
-  const mainWidth = side
-    ? Math.max(mapWidth, figureWidth - SIDE_MAX - GAP)
-    : figureWidth
+  const side = figureWidth >= SIDE_FROM
+  const three = insets.length > 0 && figureWidth >= THREE_FROM
+  const maxHeight = mapHeight(
+    viewportHeight,
+    !side ? "stacked" : insets.length && !three ? "charts-below" : "beside"
+  )
+  const mapWidth = Math.round((maxHeight - 20) * aspect) + MAP_FRAME
+  // Wider than that by as much as the map can be zoomed in to fill it, but
+  // never so wide that the column beside it is too narrow to read
+  const filledWidth = (mapWidth - MAP_FRAME) * FILL_ZOOM + MAP_FRAME
+  const mainWidth = Math.min(
+    Math.max(
+      mapWidth,
+      MAP_MIN,
+      Math.min(filledWidth, figureWidth - SIDE_MAX - GAP)
+    ),
+    figureWidth - SIDE_MIN - GAP
+  )
+  const columns = three
+    ? "minmax(0, 7fr) minmax(0, 5fr) minmax(0, 7fr)"
+    : `${mainWidth}px minmax(0, 1fr)`
 
   // Only rendered in the browser (ForecastMovie), so there is a window
   const [more] = useState(() =>
-    explorerLink(spec, { width: innerWidth, height: innerHeight })
+    explorerLink(spec, { width: innerWidth, height: innerHeight }, system)
   )
 
   const main = (
@@ -741,10 +760,11 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
           insets={insets}
           legend={legend}
           stamp={stamp}
-          maxHeight={MAP_HEIGHT}
+          maxHeight={maxHeight}
+          opensFilled
         />
       ) : (
-        <MapSkeleton />
+        <MapSkeleton height={maxHeight} />
       )}
     </MovieWindow>
   )
@@ -756,7 +776,8 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
         bounds={inset.bounds}
         label={`${spec.title}: close-up of ${inset.label}`}
         star={inset.star}
-        maxHeight={side ? (MAP_HEIGHT - 70) / 2 : 360}
+        showScale={false}
+        maxHeight={side ? closeUpHeight(maxHeight) : 240}
       />
     </MovieWindow>
   ))
@@ -771,7 +792,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
           : "Sea surface height"
       }
     >
-      <MapPanel className="rounded border-0 bg-transparent px-1 py-1">
+      <MapPanel className="flex flex-1 flex-col rounded border-0 bg-transparent px-1 py-1">
         <div className="flex items-center gap-3">
           <div className="flex shrink-0 items-center gap-1">
             <PanelButton
@@ -803,11 +824,12 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
             <span className="block text-[11px] opacity-80">{status}</span>
           </div>
         </div>
-        <div className="mt-2">
+        <div className="mt-2 flex flex-1 flex-col">
           <HoverStrip
+            className="flex flex-1 flex-col"
             range={[first, final]}
             describe={(i) => {
-              const z = feet?.[i]
+              const z = series?.zeta[i]
               const w = series ? windAt(series.wind, i) : null
               return (
                 <>
@@ -815,7 +837,9 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
                     {longFormat.format(times[i])}
                   </strong>
                   {z !== undefined && z === z && (
-                    <span className="block">Sea level {signedFeet(z)}</span>
+                    <span className="block">
+                      Sea level {signedLevel(z, system)}
+                    </span>
                   )}
                   {w && <span className="block">Wind {windText(w)}</span>}
                 </>
@@ -823,8 +847,9 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
             }}
           >
             <TimelineStrip
+              fill
               times={times.length > 1 ? times : [0, 1]}
-              values={feet}
+              values={series?.zeta}
               range={[first, final]}
               selectedIndex={Math.round(hour)}
               onSelectIndex={goTo}
@@ -836,7 +861,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
               bands={bands}
               ticks={ticks}
               label="Hour of the forecast"
-              formatValue={(v) => `${v.toFixed(1)} ft`}
+              formatValue={(v) => signedLevel(v, system)}
               formatTime={(t) => longFormat.format(t)}
             />
           </HoverStrip>
@@ -849,7 +874,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
         <dt className="text-muted-foreground">Sea level</dt>
         <dd className="tabular-nums">
           {seaLevel !== undefined && seaLevel === seaLevel
-            ? `${signedFeet(seaLevel * FEET)}${tideTrend(series?.zeta, Math.round(hour))}`
+            ? `${signedLevel(seaLevel, system)}${tideTrend(series?.zeta, Math.round(hour))}`
             : "–"}
         </dd>
         <dt className="text-muted-foreground">Wind</dt>
@@ -857,10 +882,10 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
         {variable && (
           <>
             <dt className="text-muted-foreground">
-              {levelLabel(spec.level)} {variable.label.toLowerCase()}
+              {levelLabel(spec.level, system)} {variable.label.toLowerCase()}
             </dt>
             <dd className="tabular-nums">
-              {here !== null ? formatValue(variable, here) : "–"}
+              {here !== null ? formatValue(variable, here, system) : "–"}
             </dd>
           </>
         )}
@@ -878,7 +903,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
   )
 
   const pointTitle = variable
-    ? `${levelLabel(spec.level)} ${variable.label.toLowerCase()} ${
+    ? `${levelLabel(spec.level, system)} ${variable.label.toLowerCase()} ${
         picked
           ? `at ${formatLatLng(picked.lat, picked.lng)}`
           : mooring
@@ -890,8 +915,9 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
       : "Average speed of the drifters"
   const pointWindow = (
     <MovieWindow title={pointTitle}>
-      <MapPanel className="rounded border-0 bg-transparent px-1 py-1">
+      <MapPanel className="flex flex-1 flex-col rounded border-0 bg-transparent px-1 py-1">
         <TimelineStrip
+          fill
           times={times.length > 1 ? times : [0, 1]}
           values={pointSeries ?? undefined}
           range={[first, final]}
@@ -904,7 +930,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
             variable ? (variable.range[1] - variable.range[0]) / 10 : 0.2
           }
           formatValue={(v) =>
-            variable ? formatValue(variable, v) : `${v.toFixed(2)} m/s`
+            variable ? formatValue(variable, v, system) : speedUnit.text(v, 2)
           }
           formatTime={(t) => longFormat.format(t)}
         />
@@ -914,7 +940,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
           {variable
             ? "Click the map to chart another place."
             : "Click a drifter to follow it."}{" "}
-          Zoom in to look closer, then drag to move.
+          Zoom and drag to look around.
         </span>
         {(picked || pickedDrifter !== null) && (
           <button
@@ -930,6 +956,27 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
         )}
       </p>
     </MovieWindow>
+  )
+
+  // The model against measurements in the movie's water
+  const checked = checkSpec({
+    variable: spec.variable,
+    level: spec.level,
+    month: new Date(time).getUTCMonth() + 1,
+    isForecast: true,
+  })
+  const modelCheck = (
+    <ModelCheckNote
+      check={measured}
+      cells={
+        measured
+          ? spec.bounds
+            ? cellsIn(measured, spec.bounds)
+            : measured.cells
+          : null
+      }
+      spec={isField ? checked : { question: null, note: DRIFT_CHECK }}
+    />
   )
 
   const caption = (
@@ -948,7 +995,7 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
         : " (National Weather Service forecast)"}
       .
       {spec.isobaths?.length
-        ? ` The black line${spec.isobaths.length > 1 ? "s are" : " is"} the ${spec.isobaths.join(" and ")} m depth contour${spec.isobaths.length > 1 ? "s" : ""}.`
+        ? ` The black line${spec.isobaths.length > 1 ? "s are" : " is"} the ${wordedMeasure(spec.isobaths, "m", system, false, "and")} depth contour${spec.isobaths.length > 1 ? "s" : ""}.`
         : ""}
       {contour ? " Hypoxic water (under 2 mg/L) is outlined." : ""}
       {spec.note ? ` ${spec.note}` : ""}
@@ -971,40 +1018,36 @@ export default function MovieView({ spec }: { spec: MovieSpec }) {
       data-testid="forecast-movie"
     >
       {side ? (
-        <div
-          className="grid items-start gap-3"
-          style={{ gridTemplateColumns: `${mainWidth}px minmax(0, 1fr)` }}
-        >
+        <div className="grid gap-3" style={{ gridTemplateColumns: columns }}>
           {main}
-          <div className="flex min-w-0 flex-col gap-3">
-            {insets.length ? (
-              closeUps
-            ) : (
-              <>
-                {timeWindow}
-                {pointWindow}
-              </>
-            )}
-            {!insets.length && caption}
-          </div>
+          {insets.length > 0 && (
+            <div className="flex min-w-0 flex-col gap-3">{closeUps}</div>
+          )}
+          {(three || !insets.length) && (
+            <div className="flex min-w-0 flex-col gap-3">
+              {timeWindow}
+              {pointWindow}
+            </div>
+          )}
         </div>
       ) : (
         <>
           {main}
           {insets.length > 0 && (
-            <div className="grid gap-3 sm:grid-cols-2">{closeUps}</div>
+            <div className="grid grid-cols-2 gap-3">{closeUps}</div>
           )}
-          {!insets.length && timeWindow}
-          {!insets.length && pointWindow}
+          {timeWindow}
+          {pointWindow}
         </>
       )}
-      {insets.length > 0 && (
-        <div className="grid gap-3 md:grid-cols-2">
+      {side && insets.length > 0 && !three && (
+        <div className="grid grid-cols-2 gap-3">
           {timeWindow}
           {pointWindow}
         </div>
       )}
-      {(insets.length > 0 || !side) && caption}
+      {modelCheck}
+      {caption}
     </figure>
   )
 }
@@ -1075,11 +1118,17 @@ function MovieWindow({
   return (
     <section
       aria-label={title}
-      className="min-w-0 rounded-md border bg-card p-2 shadow-sm"
+      className="flex min-w-0 flex-1 flex-col rounded-md border bg-card p-2 shadow-sm"
       style={color ? { borderColor: color, borderWidth: 2 } : undefined}
     >
       <div className="mb-1.5 flex items-baseline justify-between gap-3 px-1">
-        <h3 className="text-sm font-semibold">{title}</h3>
+        {/* The map's title is the page's too: one line of it will do */}
+        <h3
+          className={`text-sm font-semibold ${action ? "min-w-0 truncate" : ""}`}
+          title={action ? title : undefined}
+        >
+          {title}
+        </h3>
         {action}
       </div>
       {children}
@@ -1087,6 +1136,22 @@ function MovieWindow({
   )
 }
 
-function MapSkeleton() {
-  return <div className="h-[28rem] animate-pulse rounded bg-muted" />
+function MapSkeleton({ height }: { height: number }) {
+  return <div className="animate-pulse rounded bg-muted" style={{ height }} />
+}
+
+/**
+ * The window's height, px. The document element's, not innerHeight, which
+ * changes as a phone's address bar hides: the maps would resize on scrolling.
+ */
+function useViewportHeight() {
+  const [height, setHeight] = useState(
+    () => document.documentElement.clientHeight
+  )
+  useEffect(() => {
+    const update = () => setHeight(document.documentElement.clientHeight)
+    window.addEventListener("resize", update)
+    return () => window.removeEventListener("resize", update)
+  }, [])
+  return height
 }

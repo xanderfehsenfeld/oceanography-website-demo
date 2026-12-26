@@ -1,4 +1,4 @@
-import { seaFloorHeight } from "./bathymetry"
+import { DEPTH_SCALE, landRise, seaFloorHeight } from "./bathymetry"
 import { Martini } from "./martini"
 import { decodeHq16 } from "./hq16"
 import { decodePng, type DecodedPng } from "./png"
@@ -228,6 +228,10 @@ export function flattenWater(h: Float32Array) {
   return hasWater
 }
 
+/** Height the land is drawn at: from the flattened level up (bathymetry.ts) */
+export const landHeight = (height: number) =>
+  WATER_LEVEL_M + landRise(height - WATER_LEVEL_M)
+
 const minmod = (a: number, b: number) =>
   a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b
 
@@ -346,7 +350,8 @@ export function buildMesh(heights: Float32Array, job: TileJob): TileMesh {
     if (job.legacy) heights = despike(heights, TILE_PX, TILE_PX)
     inland = !flattenWater(heights)
   }
-  const grid = depthGrid ? depthGrid.map(seaFloorHeight) : cornerGrid(heights)
+  const ground = depthGrid ?? cornerGrid(heights)
+  const grid = ground.map(isFloor ? seaFloorHeight : landHeight)
 
   martini ??= new Martini(GRID)
   const maxError = job.meshMaxError * (inland ? INLAND_ERROR_FACTOR : 1)
@@ -365,7 +370,8 @@ export function buildMesh(heights: Float32Array, job: TileJob): TileMesh {
   // one half its resolution.
   const metres = metersPerUnit(minY, maxY)
   const pixelMeters = ((maxX - minX) / TILE_PX) * metres
-  const skirt = 2 * maxError + 0.25 * pixelMeters * TERRAIN_EXAGGERATION
+  const skirt =
+    2 * maxError + 0.25 * pixelMeters * TERRAIN_EXAGGERATION * DEPTH_SCALE
   const sides: number[][] = [[], [], [], []]
   for (let i = 0; i < surfaceVertices; i++) {
     const x = vertices[i * 2]
@@ -393,7 +399,9 @@ export function buildMesh(heights: Float32Array, job: TileJob): TileMesh {
   const indices = new Uint32Array(triangles.length + skirtTriangles * 3)
   indices.set(triangles)
 
-  const smooth = blur(grid, GRID, GRID)
+  // The land is shaded by its true shape: as steep as it is drawn, every slope
+  // away from the sun would be the same darkest grey
+  const smooth = blur(isFloor ? grid : ground, GRID, GRID)
   const sample = (x: number, y: number) =>
     smooth[
       Math.min(GRID - 1, Math.max(0, y)) * GRID +
@@ -418,7 +426,7 @@ export function buildMesh(heights: Float32Array, job: TileJob): TileMesh {
     texCoords[i * 2 + 1] = y / TILE_PX
     if (depths && depthGrid)
       depths.fill(depthGrid[y * GRID + x], i * 3, i * 3 + 3)
-    // Gradient of the exaggerated surface
+    // Gradient of that surface, exaggerated
     const dzdx =
       ((sample(x + 1, y) - sample(x - 1, y)) / (2 * pixelMeters)) *
       TERRAIN_EXAGGERATION

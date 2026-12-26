@@ -1,5 +1,7 @@
 import type { Page } from "playwright"
 
+import type { ForecastManifest } from "@/lib/ocean/forecast"
+
 /**
  * What the home page's pictures and clips show. Each is taken from the site
  * itself by `pnpm run home:media` (see build.ts), so a change to a tool is
@@ -27,8 +29,14 @@ export interface ToolClip {
   flat?: boolean
   /** Shown instead of the map: the element that is the picture */
   element?: string
-  /** The window it is filmed in, for a picture that is not a map */
+  /** The window it is filmed in: what is on the map is larger in a small one */
   window?: { width: number; height: number }
+  /** How wide the clip is, px; the picture is half as wide again */
+  width?: number
+  /** Kept in the picture with the map: what lies on it, by its selector */
+  keep?: string
+  /** Its folder in public/home/<theme>/ */
+  folder?: string
   /** Seconds to let the data and the terrain load before filming */
   settle?: number
   /** Seconds filmed */
@@ -37,15 +45,33 @@ export interface ToolClip {
   poster?: number
   /** Runs once the page has settled, before filming */
   prepare?: (page: Page) => Promise<void>
-  /** Runs while filming */
-  during?: (page: Page) => Promise<void>
+  /** Runs while filming. It can say when two rounds of what plays began, UTC
+   * ms: the clip is then from the one to the other, and loops exactly */
+  during?: (page: Page) => Promise<[from: number, to: number] | void>
 }
 
 const SALISH: Camera = { lat: 48.1, lng: -123.1, zoom: 9 }
 // No further west: the model's grid ends at 127.2 W
 const COAST: Camera = { lat: 47.5, lng: -124.3, zoom: 8.4 }
 
+/** The water's name and level, on the raised sea */
+const LEVEL_TAG = "span.map-surface[aria-hidden]"
+
 export const TOOL_CLIPS: ToolClip[] = [
+  {
+    // The tide of a water that was asked about: the sea stands as high as the
+    // tide, from one low water to the next. Needs the data service.
+    id: "ask",
+    path: "/interactive/ask",
+    window: { width: 960, height: 600 },
+    width: 960,
+    keep: LEVEL_TAG,
+    settle: 10,
+    prepare: askForTide,
+    during: onceRound,
+    // High water, soon after the start
+    poster: 1.4,
+  },
   {
     // Surface salinity playing hour by hour: the plumes and the tide
     id: "forecast",
@@ -57,6 +83,8 @@ export const TOOL_CLIPS: ToolClip[] = [
     id: "drifters-pugetsound",
     path: "/interactive/drifters/pugetsound",
     camera: { lat: 48.05, lng: -122.8, zoom: 9.6 },
+    // Not as they are released, in rows
+    poster: 4.5,
   },
   {
     id: "drifters-pathways",
@@ -155,44 +183,123 @@ async function play(page: Page) {
   if (await button.count()) await button.dispatchEvent("click")
 }
 
-/**
- * The forecast's own movies (public/videos), cropped to the map. `crop` is
- * ffmpeg's: width:height:x:y in the movie's pixels.
- */
-export interface MovieClip {
-  id: string
-  file: string
-  crop: string
+const TIDE_WATER = { name: "Admiralty Inlet", id: "r13317022" }
+/** From a low water to the one a day later */
+const TIDE_HOURS = 25
+const FORECASTS =
+  "https://storage.googleapis.com/oceanography-gis-ocean-data/ocean/forecast"
+
+/** The lowest water of the latest forecast that has a whole day after it */
+async function lowestWater() {
+  const get = async (file: string) =>
+    (await fetch(`${FORECASTS}/${file}`)).json()
+  // Never a cached one: the page has the newest, which may be a minute old
+  const { start, tides } = (await get(
+    (await get(`latest.json?v=${Date.now()}`)).manifest
+  )) as ForecastManifest
+  const levels = tides!.find(({ id }) => id === "seattle")!.values
+  const those = levels.slice(0, levels.length - TIDE_HOURS)
+  const hour = those.indexOf(Math.min(...those))
+  return Date.parse(start) + hour * 3_600_000
 }
 
-/** The map in the tall movies, without its axis labels */
-const TALL = "500:625:76:300"
+/**
+ * Asks for the tide of a water. The assistant is not asked: the answer is
+ * always this one, so the picture is too. The tide in it is the forecast's.
+ */
+async function askForTide(page: Page) {
+  const from = await lowestWater()
+  const scene = {
+    id: 1,
+    layer: "tide",
+    water: TIDE_WATER.name,
+    waters: [TIDE_WATER.id],
+    from: new Date(from).toISOString(),
+    to: new Date(from + TIDE_HOURS * 3_600_000).toISOString(),
+  }
+  await page.route("**/api/ask", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({
+          contentType: "application/x-ndjson",
+          body: [{ scene }, { text: "The [tide](#1)." }, { done: true }]
+            .map((event) => JSON.stringify(event) + "\n")
+            .join(""),
+        })
+      : route.continue()
+  )
+  // Next to nothing beside the map, or the camera keeps clear of it. Not
+  // nothing: it waits until the answers have a width
+  await page.addStyleTag({
+    content: `#map > [data-land-avoid] { width: 1px !important; height: 0 !important;
+      min-width: 0 !important; overflow: hidden !important }`,
+  })
+  // The name alone picks the water too, which outlines it
+  await page
+    .locator("#map textarea")
+    .first()
+    .evaluate((box, name) => {
+      const { set } = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )!
+      set!.call(box, name)
+      box.dispatchEvent(new Event("input", { bubbles: true }))
+    }, TIDE_WATER.name)
+  await page.waitForTimeout(500)
+  await page.locator('#map button[aria-label="Ask"]').dispatchEvent("click")
+  // The flight there, and all of the hours fetched
+  await page.waitForTimeout(15_000)
+}
 
-export const MOVIE_CLIPS: MovieClip[] = [
-  {
-    id: "p5_Phab_full_salt_top",
-    file: "Phab_full_salt_top",
-    crop: "500:625:50:300",
-  },
-  { id: "p5_full_oxygen_bot", file: "P1_full_oxygen_bot", crop: TALL },
-  { id: "p5_nshelf_oxygen_bot", file: "P1_nshelf_oxygen_bot", crop: TALL },
-  { id: "p5_PS_temp_top", file: "P1_PS_temp_top", crop: TALL },
-  { id: "p5_PS_speed_top", file: "P1_PS_speed_top", crop: TALL },
-  { id: "p5_willapa_ARAG_top", file: "P1_wgh_ARAG_top", crop: TALL },
-  { id: "p5_willapa_ARAG_bot", file: "P1_wgh_ARAG_bot", crop: TALL },
-  { id: "p5_willapa_temp_top", file: "P1_wgh_temp_top", crop: TALL },
-  { id: "p5_willapa_salt_top", file: "P1_wgh_salt_top", crop: TALL },
-  { id: "p5_willapa_speed_top", file: "P1_wgh_speed_top", crop: TALL },
-  {
-    id: "p5_oly_temp_top",
-    file: "P1_Psouth_temp_top",
-    crop: "496:620:330:290",
-  },
-  {
-    id: "p5_oly_salt_top",
-    file: "P1_Psouth_salt_top",
-    crop: "496:620:330:290",
-  },
+/**
+ * From one low water to the next, by what the map says. Not by the clock: how
+ * long the page rests at the end of the hours is not always the same.
+ */
+async function onceRound(page: Page): Promise<[number, number]> {
+  const says = async (pattern: string) => {
+    const at = await page.waitForFunction(
+      ([selector, pattern]) =>
+        new RegExp(pattern).test(
+          document.querySelector(selector)?.textContent ?? ""
+        ) && Date.now(),
+      [`#map ${LEVEL_TAG}`, pattern] as const
+    )
+    return Number(await at.jsonValue())
+  }
+  const lowWater = async () => {
+    await says("falling")
+    return says("−.*rising")
+  }
+  return [await lowWater(), await lowWater()]
+}
+
+/** A forecast movie's map, from its page, in the tall shape of its card */
+const movie = (section: string, id: string): ToolClip => ({
+  id,
+  path: `/docs/${section}/${id}`,
+  folder: "movies",
+  window: { width: 480, height: 600 },
+  width: 400,
+  settle: 14,
+})
+
+export const MOVIE_CLIPS: ToolClip[] = [
+  ...[
+    "p5_Phab_full_salt_top",
+    "p5_full_oxygen_bot",
+    "p5_nshelf_oxygen_bot",
+    "p5_PS_temp_top",
+    "p5_PS_speed_top",
+  ].map((id) => movie("forecastmovies", id)),
+  ...[
+    "p5_willapa_ARAG_top",
+    "p5_willapa_ARAG_bot",
+    "p5_willapa_temp_top",
+    "p5_willapa_salt_top",
+    "p5_willapa_speed_top",
+    "p5_oly_temp_top",
+    "p5_oly_salt_top",
+  ].map((id) => movie("highresolutionsubmodels", id)),
 ]
 
 /** The map under the home page's own drifters. */

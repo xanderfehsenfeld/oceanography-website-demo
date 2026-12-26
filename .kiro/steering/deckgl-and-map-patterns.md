@@ -24,6 +24,9 @@ page.tsx (server)
 | `initialLat`, `initialLong`, `zoom` | Initial camera. `zoom` is in the **site (Leaflet) scale** |
 | `initialPitch` | Default `DEFAULT_3D_PITCH` (45). `PathwaysMap` passes `0` |
 | `layers` | `(ctx: { isDark, viewState }) => LayersList` — called every render, drawn on top of the basemap |
+| `fillBounds` | Opens filled with this area instead of at `initialLong` and `zoom`, whatever the map's size |
+| `focus`, `staysPut` | What to fly to when its `key` changes. When it becomes `null` the map goes back to where it opened, or with `staysPut` stays (see "When the camera moves"). With a `bearing` and `points` it faces a line: the points, not the bounds, are fitted |
+| `depthScale` | Draws the sea floor this many times deeper than on other maps, under a cross-section (default 1) |
 | `onHover`, `onClick` | deck.gl `PickingInfo` callbacks |
 | `overlayLayers` | Same signature as `layers`, drawn last and not clipped to water: reticule, outlines, lines that cross land |
 | `hoverTarget` | `"none"` (default) or `"clickable"`: what the pointer is over, from the page's own hover state. `DeckMap` turns it into the cursor (`grab` / `pointer` / `grabbing`) |
@@ -37,6 +40,25 @@ page.tsx (server)
 | `fixedBounds` | Locks the map flat to an area, as a figure in an article: no pan, zoom, tilt or buttons (`BasinsMap`). Hover and tap still work |
 | `zoomable` | With `fixedBounds`: zoom in up to 8 times and pan, flat, never past the whole view (`hold-view.ts`; the forecast movies). The plain wheel still scrolls the page; Ctrl/Cmd + wheel zooms |
 | `landPanels` | `LandPanel[]`: legend, switches, charts. Drawn on the land when the view (flat or tilted) has room, at their home otherwise (see "Land panels") |
+
+### When the camera moves
+
+**The camera is the reader's. It moves at most once for each thing they do**, because every further flight loses them their place. This holds for every map:
+
+- Data that arrives, plays, or is cleared never moves the camera, and neither does a panel or card that opens or closes. Fit the view when the reader acts, not again when the data comes.
+- If where to look is only known with the data, wait and fly once then. Do not fly to a guess and correct it.
+- Tilting counts as a move. Tilt in the same flight.
+- The one exception is the figure in "About the Map" (`TerrainMap`), whose camera circles (`isOrbiting`, `use-orbit.ts`) until the reader takes hold of it. It has a button to stop it, stands still with reduced motion, and is not for maps with data.
+- Until the reader has moved a map, it may be fitted again without a transition when its size changes (`fillBounds`).
+
+In Ask the Data (`WaterMap.tsx`, `scenes.ts`) one question and its answer are one thing:
+
+- The camera flies to the water the question names while the answer is worked out, already tilted if the answer is likely to need it (`wantsTilt`). If it will likely be drifters, which leave that water, it waits for the answer (`wantsDrifters`). For a cross-section, seen low and from its side, it waits too (`wantsSection`), and passes over what the answer shows before it.
+- What comes with the answer (`isArriving`) is shown from there. The camera moves a second time only if the answer cannot be seen from where it is: out of view or a speck (`isInView`), or needing a tilt on a flat map.
+- Until there is something of the answer to show, light sweeps over all the water (`ShimmerLayer`, `isLoading`), like a skeleton. It asks for its own frames, so nothing in React changes meanwhile, and it stands still with reduced motion.
+- Pointing at a phrase moves nothing. A click on one may fly to it, once.
+- What is pointed at is shown only until the pointer leaves it. Then the scene last picked is back as it was, with its hour and the sea floor's switch.
+- The × clears the data and leaves the camera (`staysPut`). "Clear" starts the page over, and goes back to the opening view.
 
 ### Zoom scale
 
@@ -102,6 +124,16 @@ The ocean explorers: `FieldMap` (`field-map.tsx`; heatwaves, surface, hypoxia, b
 - **A field of bottom values is drawn on the floor.** `DeckMap`'s `floorField` (set by `FieldMap` with `surface="sea-floor"`) hands the field to the sea-floor `TerrainTilesLayer`, whose tiles (`FieldFloorMeshLayer`) colour themselves with the field layer's own shader code (`FIELD_GLSL`, `FieldTextures` in `field-layer.ts`) and shade it by the floor's slopes at part strength. The same field is also drawn flat underneath, without depth writes, so it shows where a floor tile is missing or loading; with the floor switched off (or a tile set without bathymetry) it is an ordinary flat field on the water.
 - **West of the tile set is sea.** The sea mask and the flat water reach far west of the tiles' bounds, so a wide map shows ocean there rather than uncut terrain.
 
+## Cross-section (`curtain-layer.ts`, `section-overlay.tsx`)
+
+`FieldMap`'s `section` shows a line that the reader draws and the water under it, instead of the field. `lib/ocean/draw-section.ts` lays it out and samples it; `useSection` (`ocean/forecast/`) loads its frames; `SectionPlot` draws the same arrays as a chart in the dock.
+
+- `curtainLayer` hangs at the map's own sea floor: the same `depthZ`, zoom relief and `depthScale`. Anything that marks a depth on it must use all three (`at` in `section-overlay.tsx`). `depthScaleOf` picks the scale from the line's length and depth. Labels give true depths.
+- It draws without a depth test, over land that would hide it, so its stretches are sorted from the back by the camera's bearing (`curtainOrder`).
+- The camera turns to face the line once, when it is placed. Dragging a corner moves nothing.
+- An attribute must not have the name of a prop: deck.gl takes that for its old way of passing attributes and logs an error each frame.
+- An attribute's `update` must read the props of the layer it is called on (`this` in a `function`), not of the one whose `initializeState` added it: deck.gl makes a new layer for each render, and the first one's props never change.
+
 ## Basemap (`components/map/deck/basemap.ts`)
 
 - `basemapLayers(isDark, zoom)` returns two `MVTLayer`s reading the OpenMapTiles TileJSON at `https://xanderfehsenfeld.github.io/openmap-tiles-demo/metadata.json` (tile zoom 6–13):
@@ -166,6 +198,7 @@ The effect depends only on `playbackSpeed` and cancels the rAF on cleanup. The P
 
 ## Picking, Hover and Click
 
+- **Hover never sticks.** It may change what is shown, but when the pointer leaves, the view goes back to what was last clicked. Keep the hovered and the selected thing in separate state and show `hovered ?? selected`.
 - `pickingRadius` is 2. Only layers with `pickable: true` report hits: `terrain` and `drifters`.
 - Identify hits with `info.layer?.id === "drifters" && info.index >= 0`; `info.index` is the drifter id.
 - deck's `isHovering` is always true over the pickable terrain, so say what the pointer is over from your own state: `hoverTarget={hovered ? "clickable" : "none"}`. `DeckMap` is the one place the cursor is decided.

@@ -3,8 +3,6 @@ import {
   companyname,
   description,
   feedbackedit,
-  gtm,
-  gtmconnected,
   imagealt,
   keywords,
   loadfromgithub,
@@ -23,8 +21,6 @@ interface AppSettings {
   name: string
   link: string
   branding: boolean
-  gtm: string
-  gtmconnected: boolean
   rightbar: boolean
   toc: boolean
   feedback: boolean
@@ -43,8 +39,6 @@ export const Settings: AppSettings = {
   name: companyname,
   link: "",
   branding,
-  gtm,
-  gtmconnected,
   rightbar: rightsidebar,
   toc: tableofcontent,
   feedback: feedbackedit,

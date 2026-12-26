@@ -1,9 +1,6 @@
 export const url = "https://rubix-documents.vercel.app"
 export const siteicon = "/icon.png"
 
-export const gtm = "GTM-XXXXXXX"
-export const gtmconnected = true
-
 export const sitename = "LiveOcean"
 export const description =
   "LiveOcean is a computer model simulating ocean water properties. It makes 3-day forecasts of currents, temperature, salinity and many biogeochemical fields including harmful algal blooms."

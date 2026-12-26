@@ -17,6 +17,7 @@ import {
   type RegionGrid,
   type WaterRegion,
 } from "@/lib/places/regions"
+import { shownUnit, type UnitSystem } from "@/lib/units"
 import { positionIndex, type TrackBuffer } from "@/app/interactive/trackBuffer"
 
 /** A drifter in a water: when it came to it, and where */
@@ -231,17 +232,27 @@ export function span(hours: number): string | null {
 
 const capitalized = (text: string) => text[0].toUpperCase() + text.slice(1)
 
-const MILES_PER_KM = 0.621371
-
-/** "14 miles", "1 mile", "0.4 miles" */
-function miles(km: number) {
-  const value = km * MILES_PER_KM
+/** "14 miles", "1 mile", "0.4 miles", "23 km" */
+function distance(km: number, system: UnitSystem) {
+  const value = shownUnit("km", system).toShown(km)
   const text = value < 0.95 ? value.toFixed(1) : String(Math.round(value))
+  if (system === "metric") return `${text} km`
   return `${text} ${text === "1" ? "mile" : "miles"}`
 }
 
+/** "about 1.2 mph", "about 56 cm/s" */
+function speedInWords(kmh: number, system: UnitSystem) {
+  if (system === "metric") return `about ${Math.round(kmh / 0.036)} cm/s`
+  // An hour, so a speed is converted as the distance is
+  const mph = shownUnit("km", system).toShown(kmh)
+  return `${mph < 0.095 ? "under 0.1" : `about ${mph.toFixed(1)}`} mph`
+}
+
+/** Ending nearer than this to the start is ending there */
+const BARELY_KM = 0.16
+
 /** How fast the drifters go, how far, and how far that gets them */
-function pace(routes: Route[]): string {
+function pace(routes: Route[], system: UnitSystem): string {
   const average = (values: number[]) =>
     values.reduce((sum, value) => sum + value, 0) / values.length
   const moving = routes.filter((route) => route.hours > 0)
@@ -253,15 +264,14 @@ function pace(routes: Route[]): string {
   )
   const [they, move, end] =
     routes.length === 1 ? ["it", "moves", "ends"] : ["they", "move", "end"]
-  const mph = kmh * MILES_PER_KM
-  const speed = `${mph < 0.095 ? "under 0.1" : `about ${mph.toFixed(1)}`} mph (${Math.round(kmh / 0.036)} cm/s)`
+  const speed = speedInWords(kmh, system)
   // Mostly back and forth: the speed alone would mislead
   const gets = net < km / 3 ? `yet ${end} only` : `and ${end}`
   const where =
-    net * MILES_PER_KM < 0.1
+    net < BARELY_KM
       ? `and ${end} where ${they} began`
-      : `${gets} ${miles(net)} from where ${they} began`
-  return ` On average ${they} ${move} at ${speed}, covering ${miles(km)}, ${where}.`
+      : `${gets} ${distance(net, system)} from where ${they} began`
+  return ` On average ${they} ${move} at ${speed}, covering ${distance(km, system)}, ${where}.`
 }
 
 /** "A", "A and B", "A, B and C" */
@@ -310,7 +320,10 @@ function tally(visits: Visit[]): Tally[] {
  * how fast they go.
  * Null when there are no routes.
  */
-export function summarizeRoutes(routes: Route[]): PathSummary | null {
+export function summarizeRoutes(
+  routes: Route[],
+  system: UnitSystem
+): PathSummary | null {
   routes = routes.filter((route) => route.visits.length)
   const total = routes.length
   if (!total) return null
@@ -466,7 +479,7 @@ export function summarizeRoutes(routes: Route[]): PathSummary | null {
     const aside = asides.length
       ? ` Some also pass through ${list(asides.map(say))}.`
       : ""
-    return { text: text + aside + pace(routes), places: [...places] }
+    return { text: text + aside + pace(routes, system), places: [...places] }
   }
 
   // ── one end ──

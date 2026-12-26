@@ -38,7 +38,15 @@ const eslintConfig = defineConfig([
     rules: { "react-hooks/rule-suppression": "error" },
   },
   {
-    ignores: [".next/", "next-env.d.ts"],
+    // Generated or third-party code; all of it is git-ignored
+    ignores: [
+      ".next/",
+      "build/",
+      "out/",
+      "next-env.d.ts",
+      "backend/.venv/",
+      "public/models/",
+    ],
   },
   ...storybook.configs["flat/recommended"]
 ])

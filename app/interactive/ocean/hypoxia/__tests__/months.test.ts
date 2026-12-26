@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { formatKm2, monthIndex, monthKey, splitByYear } from "../months"
+import { formatArea, monthIndex, monthKey, splitByYear } from "../months"
 
 describe("months", () => {
   it("converts between month indexes and YYYY-MM", () => {
@@ -29,6 +29,8 @@ describe("months", () => {
   })
 
   it("formats areas", () => {
-    expect(formatKm2(10949.3)).toBe("10,949 km²")
+    expect(formatArea(10949.3, "metric")).toBe("10,949 km²")
+    // 10949.3 / 1.609344²
+    expect(formatArea(10949.3, "imperial")).toBe("4,228 mi²")
   })
 })

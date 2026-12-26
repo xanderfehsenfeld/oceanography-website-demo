@@ -8,6 +8,7 @@ import TideLine from "@/components/charts/tide-line"
 import ClientMapView from "@/components/map/client-map-view"
 import { MapPanel } from "@/components/map/map-panel"
 import TimeControls from "@/components/map/time-controls"
+import { DRIFT_CHECK } from "@/app/interactive/ocean/_shared/modelCheck"
 
 import ExplorerLayout, {
   EXPLORER_MAP_HEIGHT,
@@ -83,7 +84,7 @@ export default function DrifterTracks({
 
   return (
     <ExplorerLayout
-      about={about}
+      about={{ ...about, check: DRIFT_CHECK }}
       map={
         <ClientMapView
           heightClassName={EXPLORER_MAP_HEIGHT}

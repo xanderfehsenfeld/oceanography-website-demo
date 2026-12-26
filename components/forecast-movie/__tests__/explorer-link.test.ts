@@ -7,13 +7,15 @@ import { explorerLink } from "../explorer-link"
 import { movieById, MOVIES } from "../movies"
 
 const WINDOW = { width: 1440, height: 900 }
-const link = (id: string) => explorerLink(movieById(id)!, WINDOW)
+const link = (id: string) => explorerLink(movieById(id)!, WINDOW, "metric")
 
 describe("a movie's View more link", () => {
   it.each(MOVIES.filter((m) => !m.drifters).map((m) => [m.id, m] as const))(
     "%s opens the forecast page on what the movie shows",
     (_, movie) => {
-      const [path, search] = explorerLink(movie, WINDOW).href.split("?")
+      const [path, search] = explorerLink(movie, WINDOW, "metric").href.split(
+        "?"
+      )
       expect(path).toBe("/interactive/ocean/forecast")
       const opened = parseSearch(FORECAST_URL_STATE, search ?? "")
       expect(opened).toMatchObject({

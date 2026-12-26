@@ -29,7 +29,10 @@ export function Footer() {
         >
           {Settings.name}
         </Link>
-        .
+        .{" "}
+        <Link href="/privacy" className="underline underline-offset-2">
+          Privacy
+        </Link>
       </p>
       {Settings.branding !== false && metadataContext.lastEdited && (
         <LastEdited

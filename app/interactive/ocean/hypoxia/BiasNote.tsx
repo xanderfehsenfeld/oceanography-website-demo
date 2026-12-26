@@ -2,17 +2,9 @@ import Link from "next/link"
 
 /**
  * The known bias in the model's bottom oxygen, as recorded on the Data
- * Access page. Shown wherever the numbers are: by the chart (full) and in
- * the map's legend (short).
+ * Access page. The map's legend has the measured error (`check` on FieldMap).
  */
-export default function BiasNote({ short = false }: { short?: boolean }) {
-  if (short) {
-    return (
-      <p className="mt-1 text-[11px] leading-snug opacity-90" role="note">
-        Caution: the model&rsquo;s bottom oxygen is sometimes biased low.
-      </p>
-    )
-  }
+export default function BiasNote() {
   return (
     <p
       role="note"

@@ -66,6 +66,18 @@ const nextConfig = {
         destination: `${BACKEND_URL}/api/forecast/drifters/:file`,
         basePath: false,
       },
+
+      {
+        // The assistant's questions (backend/world/ask/)
+        source: "/api/ask",
+        destination: `${BACKEND_URL}/api/ask`,
+        basePath: false,
+      },
+      {
+        source: "/api/ask/plumes",
+        destination: `${BACKEND_URL}/api/ask/plumes`,
+        basePath: false,
+      },
     ]
   },
 }
@@ -73,6 +85,13 @@ const nextConfig = {
 export default function config(phase) {
   if (phase === PHASE_DEVELOPMENT_SERVER || phase === PHASE_PRODUCTION_BUILD) {
     buildSearchIndex()
+  }
+  if (phase === PHASE_PRODUCTION_BUILD) {
+    return {
+      ...nextConfig,
+      // Past Netlify: see app/interactive/ask/askApi.ts
+      env: { NEXT_PUBLIC_ANSWERS_URL: `${BACKEND_URL}/api/ask` },
+    }
   }
   return nextConfig
 }

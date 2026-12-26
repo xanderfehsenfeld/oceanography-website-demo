@@ -2,6 +2,7 @@ import Link from "next/link"
 
 import { toMetadata } from "@/lib/search/metadata"
 import { Pagination } from "@/components/article/pagination"
+import { ByUnits, Measure } from "@/components/settings/measure"
 import ExplorerPage from "@/app/interactive/ocean/_shared/ExplorerPage"
 
 import HypoxiaExplorer from "./HypoxiaExplorer"
@@ -70,10 +71,11 @@ export default async function Pages() {
           <strong>Hood Canal</strong>, a long, deep fjord with a shallow sill
           and slow exchange with the rest of Puget Sound, the southern end is
           low in oxygen at the bottom by late summer in most years. Offshore,
-          where the sea floor is hundreds to thousands of metres down, the
-          bottom water is low in oxygen all year. That is the ocean&rsquo;s
-          natural <em>oxygen minimum zone</em>, not a seasonal event, and it is
-          why the &ldquo;Whole map&rdquo; area never goes to zero.
+          where the sea floor is hundreds to thousands of{" "}
+          <ByUnits metric="metres" imperial="feet" /> down, the bottom water is
+          low in oxygen all year. That is the ocean&rsquo;s natural{" "}
+          <em>oxygen minimum zone</em>, not a seasonal event, and it is why the
+          &ldquo;Whole map&rdquo; area never goes to zero.
         </p>
 
         <h4>About the data</h4>
@@ -96,8 +98,9 @@ export default async function Pages() {
           the deep Strait of Georgia the model&rsquo;s oxygen also drifts
           downward through 2014 and 2015, which is more likely the model
           settling than a real change. The regions are simple hand-drawn
-          outlines: the shelf is water 10 to 200 m deep off Washington and
-          Oregon, and the Puget Sound box includes Hood Canal.
+          outlines: the shelf is water <Measure of={[10, 200]} unit="m" /> deep
+          off Washington and Oregon, and the Puget Sound box includes Hood
+          Canal.
         </p>
         <Pagination pathname={"ocean/hypoxia"} prefix="interactive" />
       </HypoxiaExplorer>

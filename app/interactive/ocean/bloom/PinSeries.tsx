@@ -4,6 +4,7 @@ import { useMemo } from "react"
 
 import { dayOfYearTime, formatDayOfYear, runningMean } from "@/lib/ocean/bloom"
 import type { BloomDefinition } from "@/lib/ocean/types"
+import { shownUnit } from "@/lib/units"
 import TimeSeriesChart, {
   type ChartMarker,
 } from "@/components/charts/time-series-chart"
@@ -141,6 +142,7 @@ export default function PinSeries({
             width: 1.5,
           },
         ]}
+        unit={shownUnit(units, "metric")}
         markers={markers}
         // no time cursor: the chart shows the whole of the chosen year
         selectedIndex={-1}

@@ -281,7 +281,8 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
         </kbd>
       </CommandInput>
 
-      <p role="status" aria-live="polite" className="sr-only">
+      {/* ph-mask, ph-no-capture: what is searched for is not recorded */}
+      <p role="status" aria-live="polite" className="ph-mask sr-only">
         {announcement}
       </p>
 
@@ -328,7 +329,7 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
 
         {nothingFound && (
           <div className="space-y-3 px-4 py-6 text-sm">
-            <p>
+            <p className="ph-mask">
               No results for{" "}
               <span className="font-medium">“{text.trim()}”</span>.
             </p>
@@ -337,7 +338,7 @@ function SearchPanel({ onClose }: { onClose: () => void }) {
                 Did you mean{" "}
                 <button
                   type="button"
-                  className="cursor-pointer font-medium underline underline-offset-2"
+                  className="ph-no-capture cursor-pointer font-medium underline underline-offset-2"
                   onClick={() => setText(results.suggestion ?? "")}
                 >
                   {results.suggestion}

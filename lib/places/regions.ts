@@ -16,6 +16,10 @@ export const lngToCell = (lng: number) => ((lng + 180) / 360) * WORLD
 export const latToCell = (lat: number) =>
   ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * WORLD
 
+export const cellToLng = (col: number) => (col / WORLD) * 360 - 180
+export const cellToLat = (row: number) =>
+  (Math.atan(Math.sinh(Math.PI * (1 - (2 * row) / WORLD))) * 180) / Math.PI
+
 export interface WaterRegion {
   /** OpenStreetMap's id ("r13316235"): names repeat (there are two Mud Bays) */
   id: string
@@ -108,6 +112,22 @@ export function decodeRegions(buffer: ArrayBuffer): RegionGrid {
   return { ...header, runs, rowStart }
 }
 
+/** Calls `visit` for every run of cells of one region; `value - 1` is its index. */
+export function forEachRun(
+  grid: RegionGrid,
+  visit: (row: number, col: number, end: number, value: number) => void
+) {
+  for (let row = 0; row < grid.rows; row++) {
+    const at = { i: grid.rowStart[row] }
+    for (let col = 0; col < grid.cols; ) {
+      const value = readVarint(grid.runs, at)
+      const end = col + readVarint(grid.runs, at)
+      if (value) visit(row, col, end, value)
+      col = end
+    }
+  }
+}
+
 /**
  * How far from a region a point may be and still count as in it, in cells.
  * The ocean model's own shoreline is coarser than the map's, so drifters
@@ -159,19 +179,26 @@ export function regionAt(
 
 export const REGIONS_URL = "/data/water-regions.bin"
 
-let loading: Promise<RegionGrid | null> | undefined
+const loading = new Map<string, Promise<RegionGrid | null>>()
 
 /** The regions, downloaded once per visit. Null when they cannot be had. */
-export function loadRegions(): Promise<RegionGrid | null> {
-  loading ??= fetch(REGIONS_URL)
-    .then(async (response) => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      return decodeRegions(await response.arrayBuffer())
-    })
-    .catch((error) => {
-      console.warn("No names for the waters: the regions did not load.", error)
-      loading = undefined
-      return null
-    })
-  return loading
+export function loadRegions(url = REGIONS_URL): Promise<RegionGrid | null> {
+  let grid = loading.get(url)
+  if (!grid) {
+    grid = fetch(url)
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return decodeRegions(await response.arrayBuffer())
+      })
+      .catch((error) => {
+        console.warn(
+          "No names for the waters: the regions did not load.",
+          error
+        )
+        loading.delete(url)
+        return null
+      })
+    loading.set(url, grid)
+  }
+  return grid
 }

@@ -1,0 +1,93 @@
+---
+title: About the map
+description: The interactive tools on this site share one 3D map of the land and the sea floor, from Oregon to Vancouver Island. This page explains where its data comes from, how it is drawn, and how much its heights and depths are exaggerated.
+keywords: terrain, bathymetry, sea floor, exaggeration, elevation, 3D map, map data sources
+---
+
+<TerrainFigure />
+
+### What you are looking at
+
+The map is built from a few layers:
+
+- **The land**, a surface shaped by measured elevations.
+- **The sea floor**, a second surface shaped by measured depths, seen through tinted water.
+- **The coastline, rivers, lakes, parks and woods**, laid over the land.
+- **Place names**, which appear as you zoom in.
+- **The data**, such as temperature or drifters, which is drawn only on the water.
+
+It covers the area from 43.5° to 52° N and from about 118.5° to 129° W.
+
+### Where the data comes from
+
+| Part of the map | Source | Detail of the source |
+| --- | --- | --- |
+| Land, United States | [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program) | About 10 m |
+| Land, Canada | [NRCan MRDEM](https://open.canada.ca/data/en/dataset/18752265-bda3-498c-a4ba-9dfe68cb98da) | 30 m |
+| Sea floor, Puget Sound, the straits, and the Washington and Oregon coasts | NOAA NCEI coastal elevation models, including [CUDEM](https://doi.org/10.25921/ds9v-ky35) | About 3 to 10 m |
+| Sea floor, British Columbia | NOAA NCEI British Columbia elevation model, with finer ones for some areas | About 90 m, finer in places |
+| Sea floor, open ocean | [NOAA ETOPO 2022](https://doi.org/10.25921/fd45-gt74) | About 450 m |
+| Coastline, water, parks and woods | [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors | |
+| Place names | [USGS GNIS](https://www.usgs.gov/tools/geographic-names-information-system-gnis) and the [Canadian Geographical Names Database](https://open.canada.ca/en/open-government-licence-canada) | |
+
+The elevations are of the bare ground, without trees or buildings. The Canadian land data and place names contain information licensed under the Open Government Licence – Canada.
+
+### How the sources become one map
+
+The sources were made at different times, at different levels of detail, and with different ideas of where zero is. We combine them once, ahead of time:
+
+1. **Line up the depths.** Some surveys measure from mean high water and others from mean sea level. Each is shifted to roughly the zero that the land heights use in the United States, which is about 1.2 m below mean sea level here.
+2. **Blend the surveys.** Where two sea floor surveys meet, one fades into the other over 2.5 km. The more detailed one is normally on top.
+3. **Clean the land.** Isolated spikes and pits are removed, and the ground is smoothed very lightly, by 1 m at most.
+4. **Settle the coast.** OpenStreetMap's coastline decides what is sea and what is land, so that the shore and the terrain always agree.
+5. **Cut it into tiles.** Your browser loads only the pieces it needs, with more detail as you zoom in. At the finest, a tile has a height about every 13 m on some of the land in the United States and every 26 m elsewhere on land and along the shore.
+
+### How heights and depths are exaggerated
+
+The region is hundreds of kilometers wide, but its highest mountain is only 4.4 km tall. At its true height the map would look almost flat, and the channels and sills of Puget Sound would hardly show. So the map stretches everything vertically.
+
+**The stretch is strongest near sea level.** Gentle slopes need the most help, and the highest peaks and the deep ocean need the least. The land and the sea floor follow the same curve, so a hillside that continues under water keeps its steepness.
+
+| Height or depth | For example | Stretch, zoomed out | Stretch, zoomed in |
+| --- | --- | --- | --- |
+| 10 m | A low bluff, a shallow bay | 9.9 times | 4.9 times |
+| 100 m | A hill | 8.9 times | 4.5 times |
+| 280 m | About the deepest part of Puget Sound | 7.6 times | 3.8 times |
+| 1,000 m | A foothill, the upper continental slope | 5.0 times | 2.5 times |
+| 2,500 m | The deep ocean off the shelf | 3.2 times | 1.6 times |
+| 4,390 m | The summit of Mount Rainier | 2.3 times | 1.1 times |
+
+**The stretch fades as you zoom in**, down to half. Close up, the full stretch would turn rough ground into a field of needles.
+
+**This means you cannot compare heights by eye.** Mount Rainier is more than four times as high as a 1,000 m mountain, but it is drawn only about twice as high. Slopes look much steeper than they are.
+
+<Note title="For those who want the formula" type="note">
+  A height or depth of d meters is drawn 10 × 400 × ln(1 + d / 400) meters tall when zoomed out. That is multiplied by a factor that falls from 1 to 0.5 as you zoom in.
+</Note>
+
+### Light and water
+
+The light comes from the northwest, as on most shaded relief maps. The slopes of the sea floor are shaded as if they were three times steeper still. Otherwise, canyons and sills would be lost under the color of the water.
+
+The water over the sea floor is a tint: thin and pale in the shallows, darker where it is deep. It is there to show depth, and is not the real color or clarity of the water.
+
+### How data is placed on the map
+
+**Values at the surface** lie on a flat sea at one level. Land below about 3 m is also drawn flat, so that tidal flats and low ground do not hide the data. The tide does not move the shoreline.
+
+**Values at the bottom**, such as bottom oxygen, are painted onto the sea floor. If you switch the sea floor off, they are drawn flat instead.
+
+**Values at one depth** are drawn as a level sheet at that depth. The sea floor rises through it where the water is shallower.
+
+**Water height**, such as the tide, is the exception to the stretch described above. A meter of tide is far too small to see next to mountains, so it is always drawn about as tall on your screen, whatever the zoom. That can be thousands of times its real height.
+
+### What the map cannot tell you
+
+- **It is not for navigation.** Depths can be off by a meter or so from lining up the surveys alone, on top of the errors of the surveys.
+- **The detail varies.** On the open shelf and slope and in some of British Columbia's inlets, the sea floor is smoother than it really is.
+- **Some seams remain.** Where surveys of different years meet, there can be a small step, such as the one outside Willapa Bay.
+- **It is not the model's own sea floor.** LiveOcean calculates on a coarser grid, with cells of 500 m or more. Its bottom values are drawn on this more detailed floor. [How the model works](/docs/aboutthemodel/how_it_works) describes the model's grid.
+
+### The software
+
+The map is drawn in your browser with [deck.gl](https://deck.gl). The coastline and land cover follow the [OpenMapTiles](https://openmaptiles.org/) layout. The code that builds the map tiles, with the full list of surveys, is [on GitHub](https://github.com/xanderfehsenfeld/oceanography-website-demo/tree/main/tiles).

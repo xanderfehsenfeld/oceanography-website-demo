@@ -1,14 +1,20 @@
 import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
+
 import { Layer } from "@deck.gl/core"
 import { MaskExtension } from "@deck.gl/extensions"
 import { ScatterplotLayer } from "@deck.gl/layers"
 import { describe, expect, test, vi } from "vitest"
 
+import { seaFloorHeight } from "../bathymetry"
+import { fieldLayer } from "../field-layer"
 import {
+  depthZ,
   meshErrorForZoom,
   needsSharperCover,
+  reliefForZoom,
   resolveTilesUrl,
+  TERRAIN_EXAGGERATION,
   TILE_HOSTS,
 } from "../terrain"
 import { clipToMask, isSea, stackLayers } from "../water-mask"
@@ -39,8 +45,12 @@ describe("tile hosts", () => {
         if (!allowed.includes(host)) found.push(`${file}: ${host}`)
       }
       // tile URL templates must be ours
-      for (const [url] of source.matchAll(/https?:\/\/[^\s"'`]*\{z\}[^\s"'`]*/g)) {
-        expect(TILE_HOSTS, `${file}: ${url}`).toContain(new URL(url.replace(/[{}]/g, "")).hostname)
+      for (const [url] of source.matchAll(
+        /https?:\/\/[^\s"'`]*\{z\}[^\s"'`]*/g
+      )) {
+        expect(TILE_HOSTS, `${file}: ${url}`).toContain(
+          new URL(url.replace(/[{}]/g, "")).hostname
+        )
       }
       expect(source, file).not.toMatch(/amazonaws|elevation-tiles-prod|mapzen/i)
     }
@@ -74,11 +84,11 @@ describe("tile hosts", () => {
 })
 
 describe("terrain detail", () => {
-  test("mesh error is 3 m where tiles are finest and doubles per zoom out", () => {
-    expect(meshErrorForZoom(13)).toBe(3)
-    expect(meshErrorForZoom(12)).toBe(3)
-    expect(meshErrorForZoom(11)).toBe(6)
-    expect(meshErrorForZoom(8)).toBe(48)
+  test("mesh error is 9 m where tiles are finest and doubles per zoom out", () => {
+    expect(meshErrorForZoom(13)).toBe(9)
+    expect(meshErrorForZoom(12)).toBe(9)
+    expect(meshErrorForZoom(11)).toBe(18)
+    expect(meshErrorForZoom(8)).toBe(144)
     // and stops growing, so a far view still has relief
     expect(meshErrorForZoom(5)).toBe(meshErrorForZoom(7))
   })
@@ -102,7 +112,10 @@ describe("land above the data", () => {
     layer.props as unknown as { maskId?: string; maskByInstance?: boolean }
 
   test("every data layer is clipped to the water mask, per pixel", () => {
-    const out = clipToMask([dots("a"), [dots("b"), null, [dots("c")]], false], "water")
+    const out = clipToMask(
+      [dots("a"), [dots("b"), null, [dots("c")]], false],
+      "water"
+    )
     expect(out.map((layer) => layer.id)).toEqual(["a", "b", "c"])
     for (const layer of out) {
       expect(masked(layer)).toBe(true)
@@ -158,5 +171,29 @@ describe("land above the data", () => {
     expect(isSea({ properties: { class: "ocean" } } as never)).toBe(true)
     expect(isSea({ properties: { class: "lake" } } as never)).toBe(false)
     expect(isSea({ properties: { class: "river" } } as never)).toBe(false)
+  })
+})
+
+describe("a field of one depth", () => {
+  test("is level with a floor that deep, at every zoom", () => {
+    for (const zoom of [7, 9, 10.5, 13])
+      expect(depthZ(100, zoom)).toBeCloseTo(
+        seaFloorHeight(100) * TERRAIN_EXAGGERATION * reliefForZoom(zoom)
+      )
+    expect(depthZ(100, 8)).toBeLessThan(depthZ(30, 8))
+    expect(depthZ(30, 8)).toBeLessThan(depthZ(10, 8))
+  })
+
+  test("is a flat sheet at that height", () => {
+    const grid = { bounds: { west: -125, east: -122, south: 46, north: 49 } }
+    const corners = (z?: number) =>
+      (
+        fieldLayer({ id: "f", grid, values: null, scale: {}, z } as never)
+          .props as unknown as { bounds: number[][] }
+      ).bounds
+    expect(corners(-900).map((c) => c[2])).toEqual([-900, -900, -900, -900])
+    expect(corners().map((c) => c[2])).toEqual([0, 0, 0, 0])
+    // the same array while nothing changed: a new one rebuilds the mesh
+    expect(corners(-5)).toBe(corners(-5))
   })
 })

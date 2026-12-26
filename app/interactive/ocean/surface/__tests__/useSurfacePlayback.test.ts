@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { loadSurfaceFrames } from "@/lib/ocean/surface-frames-loader"
 
-import { loadSurfaceDay, useSurfaceDay } from "../useSurfaceDay"
+import { useSurfaceDay } from "../useSurfaceDay"
 import { useSurfacePlayback } from "../useSurfacePlayback"
 
 vi.mock(import("@/lib/ocean/surface-frames-loader"), () => ({
@@ -12,7 +12,6 @@ vi.mock(import("@/lib/ocean/surface-frames-loader"), () => ({
 }))
 vi.mock(import("../useSurfaceDay"), () => ({
   useSurfaceDay: vi.fn(),
-  loadSurfaceDay: vi.fn(),
   prefetchSurfaceDay: vi.fn(),
 }))
 
@@ -30,15 +29,15 @@ const fieldOf = (kind: string, variable: string, day: number) => {
   return fields.get(key)!
 }
 
-/** Stand-in for SurfaceFrames: days below `loadedBelow` are in memory. */
-function fakeFrames({ loadedBelow = DAY_COUNT, publishedBelow = DAY_COUNT }) {
-  const state = { loadedBelow, publishedBelow }
+/** Stand-in for SurfaceFrames: days below `loadedBelow` are in memory, and
+ * those from `brokenFrom` on cannot be read. */
+function fakeFrames({ loadedBelow = DAY_COUNT, brokenFrom = DAY_COUNT }) {
+  const state = { loadedBelow, brokenFrom }
   return {
     state,
-    has: (_v: string, day: number) => day < state.publishedBelow,
     frame: (variable: string, day: number) =>
-      day >= state.publishedBelow
-        ? undefined
+      day >= state.brokenFrom
+        ? "error"
         : day < state.loadedBelow
           ? fieldOf("frame", variable, day)
           : null,
@@ -119,9 +118,6 @@ beforeEach(() => {
       error: null,
     }
   })
-  vi.mocked(loadSurfaceDay).mockImplementation(async (variable, day) =>
-    fieldOf("full", variable, day)
-  )
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -150,14 +146,13 @@ describe("useSurfacePlayback, paused", () => {
   })
 })
 
-describe("useSurfacePlayback, with month files", () => {
+describe("useSurfacePlayback, playing", () => {
   it("plays every day in turn from the frames, then stops on the last day", async () => {
     vi.mocked(loadSurfaceFrames).mockResolvedValue(fakeFrames({}) as never)
     const { now, days } = start("whole", 2)
     act(() => now().setPlaying(true))
     await run(5)
     expect(now().playing).toBe(true)
-    expect(now().playback.source).toBe("frames")
     // the day named is the nearer of the two fields being blended
     const { values, valuesNext, blend } = now().playback
     expect([values, valuesNext]).toContain(fieldOf("frame", "whole", now().day))
@@ -168,7 +163,6 @@ describe("useSurfacePlayback, with month files", () => {
     expect(now().playing).toBe(false)
     expect(now().day).toBe(DAY_COUNT - 1)
     expect(days).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
-    expect(loadSurfaceDay).not.toHaveBeenCalled()
   })
 
   it("blends towards the next day's field between days", async () => {
@@ -220,7 +214,7 @@ describe("useSurfacePlayback, with month files", () => {
     expect(days).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   })
 
-  it("waits for the manifest before choosing where to read from", async () => {
+  it("waits for the manifest", async () => {
     let resolve: (frames: unknown) => void = () => undefined
     vi.mocked(loadSurfaceFrames).mockReturnValue(
       new Promise((r) => (resolve = r)) as never
@@ -234,11 +228,10 @@ describe("useSurfacePlayback, with month files", () => {
     expect(now().playback.isLoading).toBe(true)
     // the paused day stays up meanwhile
     expect(now().playback.values).toBe(fieldOf("full", "manifest", 1))
-    expect(loadSurfaceDay).not.toHaveBeenCalled()
 
     resolve(fakeFrames({}))
     await run(10)
-    expect(now().playback.source).toBe("frames")
+    expect(now().playback.isLoading).toBe(false)
   })
 
   it("keeps the last frame up when stopped, until the full-resolution day is in", async () => {
@@ -297,63 +290,35 @@ describe("useSurfacePlayback, with month files", () => {
   })
 })
 
-describe("useSurfacePlayback, without month files", () => {
-  it("plays whole days, blending, when there is no manifest", async () => {
-    vi.mocked(loadSurfaceFrames).mockResolvedValue(null)
-    const { now, days } = start("days", 6)
+describe("useSurfacePlayback, without the frames", () => {
+  it("stops with an error when there is no manifest, and play tries again", async () => {
+    vi.mocked(loadSurfaceFrames).mockRejectedValue(new Error("404"))
+    const { now } = start("none", 2)
+    await run(3)
+    // Nothing has been asked of it yet
+    expect(now().playback.error).toBeNull()
     act(() => now().setPlaying(true))
-    await run(8)
-    expect(now().playback.source).toBe("days")
-    expect([now().playback.values, now().playback.valuesNext]).toContain(
-      fieldOf("full", "days", now().day)
-    )
-    await run(400)
+    await run(3)
     expect(now().playing).toBe(false)
-    expect(days).toEqual([6, 7, 8, 9, 10, 11])
-  })
+    expect(now().day).toBe(2)
+    expect(now().playback.error).toBe("Couldn't load the playback")
 
-  it("holds while a day loads", async () => {
-    vi.mocked(loadSurfaceFrames).mockResolvedValue(null)
-    const held: (() => void)[] = []
-    vi.mocked(loadSurfaceDay).mockImplementation(async (variable, day) => {
-      if (day >= 9) await new Promise<void>((r) => held.push(r))
-      return fieldOf("full", variable, day)
-    })
-    const { now, days } = start("slow", 6)
+    vi.mocked(loadSurfaceFrames).mockResolvedValue(fakeFrames({}) as never)
     act(() => now().setPlaying(true))
-    await run(400)
+    await run(3)
     expect(now().playing).toBe(true)
-    expect(now().day).toBe(8)
-    expect(now().playback.isLoading).toBe(true)
-    expect(days).toEqual([6, 7, 8])
-    held.forEach((release) => release())
-    await run(20)
-    expect(now().day).toBeGreaterThan(8)
+    expect(now().playback.error).toBeNull()
   })
 
-  it("reads whole days for a month that has no file", async () => {
-    const frames = fakeFrames({ publishedBelow: 4 })
-    vi.mocked(loadSurfaceFrames).mockResolvedValue(frames as never)
-    const { now, days } = start("mixed", 0)
-    act(() => now().setPlaying(true))
-    await run(5)
-    expect(now().playback.source).toBe("frames")
-    await run(400)
-    expect(days).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
-    const whole = vi.mocked(loadSurfaceDay).mock.calls.map((c) => c[1])
-    expect(Math.min(...whole)).toBe(4)
-  })
-
-  it("stops when a day can't be read", async () => {
-    vi.mocked(loadSurfaceFrames).mockResolvedValue(null)
-    vi.mocked(loadSurfaceDay).mockImplementation(async (variable, day) => {
-      if (day === 5) throw new Error("503")
-      return fieldOf("full", variable, day)
-    })
+  it("stops with an error at a day that can't be read", async () => {
+    vi.mocked(loadSurfaceFrames).mockResolvedValue(
+      fakeFrames({ brokenFrom: 5 }) as never
+    )
     const { now } = start("broken", 2)
     act(() => now().setPlaying(true))
     await run(400)
     expect(now().playing).toBe(false)
     expect(now().day).toBe(4)
+    expect(now().playback.error).toBe("Couldn't load the playback")
   })
 })

@@ -39,6 +39,8 @@ import { CuratedPlace, PLACES } from "./curation"
 import { cached, LngLat, Water, WaterKind } from "./water"
 
 const OUT_FILE = path.join(process.cwd(), "public/data/places.json")
+/** Names and positions only, for the backend's assistant */
+const BACKEND_FILE = path.join(process.cwd(), "backend/world/data/places.json")
 
 /**
  * West, south, east, north: where the maps have a basemap to label. South
@@ -405,6 +407,16 @@ async function main() {
     "",
   ].join("\n")
   await fs.writeFile(OUT_FILE, json)
+
+  const forBackend = features.map(({ properties, geometry }) =>
+    JSON.stringify({
+      name: properties.name,
+      kind: properties.kind,
+      lat: geometry.coordinates[1],
+      lon: geometry.coordinates[0],
+    })
+  )
+  await fs.writeFile(BACKEND_FILE, `[\n  ${forBackend.join(",\n  ")}\n]\n`)
 
   const byRank = features.reduce<Record<number, number>>((count, feature) => {
     const { rank } = feature.properties

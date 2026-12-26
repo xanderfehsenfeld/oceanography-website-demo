@@ -30,6 +30,13 @@ export function useTerrainMode() {
  */
 export const useSeaFloorChoice = createSessionChoice(BATHYMETRY_STORAGE_KEY)
 
+/** Whether a map that has the sea floor shows it now */
+export function useSeaFloorShown() {
+  const { manifest } = useTerrainMode()
+  const [wanted] = useSeaFloorChoice()
+  return manifest?.bathymetry === true && wanted
+}
+
 /**
  * The reader's choice to have a map's legend and charts on the land (the
  * default) or at their usual places, kept for the browser session.

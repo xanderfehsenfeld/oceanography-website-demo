@@ -15,7 +15,7 @@ export function Movies() {
           <SectionHeading id={`home-${id}`} icon={icon} title={title}>
             {/* The pictures are kept with the site; the pages play today's */}
             {i === 0 &&
-              "The pictures here are from an earlier forecast; each page plays the latest one, as a map you can point at and scrub through."}
+              "Each is a map of the latest three-day forecast that you can point at, zoom and scrub through. The pictures here are from an earlier one."}
           </SectionHeading>
           <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-7">
             {links.map(({ href, title, media, icon: Icon }) => (
@@ -29,8 +29,6 @@ export function Movies() {
                     {...movieMedia(media)}
                     sizes="(min-width: 1024px) 180px, (min-width: 640px) 25vw, 50vw"
                     className="aspect-[4/5] rounded-lg border transition-shadow duration-300 group-hover:shadow-lg"
-                    // The movies are drawn on white, which glares on a dark page
-                    imageClassName="dark:brightness-[0.82]"
                   />
                   <h3 className="mt-2.5 flex items-start gap-1.5 text-sm font-semibold underline-offset-4 group-hover:underline">
                     <Icon

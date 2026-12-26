@@ -1,5 +1,6 @@
 import { toMetadata } from "@/lib/search/metadata"
 import { Pagination } from "@/components/article/pagination"
+import { Measure } from "@/components/settings/measure"
 import ExplorerPage from "@/app/interactive/ocean/_shared/ExplorerPage"
 
 import DrifterTracks from "../_tracks/DrifterTracks"
@@ -48,12 +49,12 @@ export default async function Pages() {
         </p>
         <p>
           The model used here is a high-resolution model of these two estuaries,
-          nested inside the larger LiveOcean model. It has 200 m horizontal
-          resolution, 30 vertical layers, and wetting-and-drying of the
-          intertidal. The particles stay at the ocean surface, and so can
-          accumulate along convergence fronts. The tides in this model tend to
-          lag real tides by about an hour. This is something that will be
-          improved in the next version of the model.
+          nested inside the larger LiveOcean model. It has{" "}
+          <Measure of={200} unit="m" /> horizontal resolution, 30 vertical
+          layers, and wetting-and-drying of the intertidal. The particles stay
+          at the ocean surface, and so can accumulate along convergence fronts.
+          The tides in this model tend to lag real tides by about an hour. This
+          is something that will be improved in the next version of the model.
         </p>
         <Pagination pathname={"drifters/custom"} prefix="interactive" />
       </DrifterTracks>

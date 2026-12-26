@@ -9,7 +9,8 @@ import {
 import { TileLayer, _Tileset2D as Tileset2D } from "@deck.gl/geo-layers"
 import { SimpleMeshLayer } from "@deck.gl/mesh-layers"
 
-import { FLOOR_SHADING_BOOST, WaterTint } from "./bathymetry"
+import { TILE_DEBOUNCE_MS } from "./basemap"
+import { FLOOR_SHADING_BOOST, seaFloorHeight, WaterTint } from "./bathymetry"
 import {
   FIELD_GLSL,
   FieldSpec,
@@ -122,22 +123,21 @@ export const ELEVATION_SOURCE = {
 // ─── which tiles ─────────────────────────────────────────────────────────────
 
 /**
- * Height error allowed in a shore tile's mesh, in exaggerated metres: 3 m
+ * Height error allowed in a shore tile's mesh, in exaggerated metres: 9 m
  * from zoom 12, where a tile pixel is 26 m of ground, doubling with each
- * zoom out to stay about a tenth of a pixel. A fixed 3 m made a regional
+ * zoom out to stay about a tenth of a pixel. A fixed error made a regional
  * view's tiles, whose pixels are hundreds of metres across, mesh nearly
  * every pixel. (Shading does not suffer: normals come from the height grid,
  * not from the triangles.)
  */
 export const meshErrorForZoom = (z: number) =>
-  3 * 2 ** Math.min(5, Math.max(0, 12 - z))
+  9 * 2 ** Math.min(5, Math.max(0, 12 - z))
 
 /**
- * The sea floor is drawn compressed and at half the land's relief (see
- * bathymetry.ts), so an error that is invisible on a mountainside would
- * flatten it away.
+ * The sea floor's shapes are gentler than the land's, so an error that is
+ * invisible on a mountainside would flatten them away.
  */
-const FLOOR_ERROR_DIVISOR = 8
+const FLOOR_ERROR_DIVISOR = 24
 
 type TileIndicesOptions = Parameters<Tileset2D["getTileIndices"]>[0]
 
@@ -353,12 +353,6 @@ export interface SeaFloorLook {
   /** The water's colour as it is on screen (it is not lit again) */
   waterColor: RGB
   tint: WaterTint
-  /**
-   * For a field of one depth (100 m, say): drawn only where the floor is at
-   * least this deep, m, so its edge is the floor's own and not the model's
-   * coarse cells. The bare floor shows where it is shallower. 0: everywhere.
-   */
-  fieldMinDepth?: number
 }
 
 /** How much of the floor's shading falls on a field drawn on it, 0 - 1 */
@@ -451,7 +445,6 @@ if (!bool(picking.isActive)) {
 const fieldPlaceBlock = `\
 layout(std140) uniform fieldPlaceUniforms {
   vec4 extent;
-  float minDepth;
 } fieldPlace;
 `
 
@@ -459,7 +452,7 @@ const fieldPlaceUniforms = {
   name: "fieldPlace",
   vs: fieldPlaceBlock,
   fs: fieldPlaceBlock,
-  uniformTypes: { extent: "vec4<f32>", minDepth: "f32" },
+  uniformTypes: { extent: "vec4<f32>" },
 } as const
 
 /** A field for the sea floor to wear, and where its grid lies */
@@ -519,12 +512,13 @@ if (!bool(picking.isActive)) {
 
   vec4 data;
   bool inside = vFieldUv.x >= 0.0 && vFieldUv.x <= 1.0 && vFieldUv.y >= 0.0 && vFieldUv.y <= 1.0;
-  if (inside && depth >= fieldPlace.minDepth && fieldColor(vFieldUv, data)) {
+  float shown = inside ? shownAt(vFieldUv) : 0.0;
+  if (shown > 0.0 && fieldColor(vFieldUv, data)) {
     // Brightness of this slope relative to level ground
     float lit = lighting_getLightColor(vec3(1.0), cameraPosition, position_commonspace.xyz, steep).g;
     float level = lighting_getLightColor(vec3(1.0), cameraPosition, position_commonspace.xyz, vec3(0.0, 0.0, 1.0)).g;
     float shade = mix(1.0, lit / max(level, 1e-3), ${FIELD_RELIEF_SHADE.toFixed(2)});
-    fragColor.rgb = mix(fragColor.rgb, clamp(data.rgb * shade, 0.0, 1.0), data.a);
+    fragColor.rgb = mix(fragColor.rgb, clamp(data.rgb * shade, 0.0, 1.0), data.a * shown);
   }
 }
 `,
@@ -558,7 +552,7 @@ if (!bool(picking.isActive)) {
         field.spec,
         this.context.device.canvasContext?.cssToDeviceRatio() ?? 1
       ),
-      fieldPlace: { extent: field.extent, minDepth: look.fieldMinDepth ?? 0 },
+      fieldPlace: { extent: field.extent },
     })
     super.draw(opts)
   }
@@ -601,17 +595,24 @@ export interface TerrainTilesLayerProps {
 
 /**
  * How tall the land is drawn at a camera zoom, relative to the mesh (which
- * is built at TERRAIN_EXAGGERATION, twice true height). A regional view
+ * is built taller than true height, see bathymetry.ts). A regional view
  * needs that much or the mountains read as flat. Close up it does harm:
  * ground cut by many small ravines (the Willapa Hills, say) becomes a field
  * of needles that look like trees. So the exaggeration fades out as the
- * camera closes in, to true height from deck.gl zoom 12. In steps, so that
+ * camera closes in, to half of that from deck.gl zoom 12. In steps, so that
  * zooming does not rebuild every tile's layer on every frame.
  */
 export function reliefForZoom(zoom: number) {
   const t = Math.min(1, Math.max(0, (zoom - 9) / 3))
   return Math.round((1 - 0.5 * t) * 20) / 20
 }
+
+/**
+ * Where a depth (m) is on a map with the sea floor at a camera zoom: level
+ * with a floor that deep, which is drawn compressed and exaggerated.
+ */
+export const depthZ = (depth: number, zoom: number) =>
+  seaFloorHeight(depth) * TERRAIN_EXAGGERATION * reliefForZoom(zoom)
 
 /**
  * deck.gl paints the draped basemap into one texture per terrain tile, once,
@@ -908,6 +909,7 @@ export class TerrainTilesLayer extends CompositeLayer<TerrainTilesLayerProps> {
         // meshes one at a time, so more would only queue up there, where a
         // tile that has left the view can no longer be skipped.
         maxRequests: 6,
+        debounceTime: TILE_DEBOUNCE_MS,
       } as never
     )
   }

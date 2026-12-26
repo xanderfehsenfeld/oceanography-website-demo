@@ -1,9 +1,13 @@
 import { Viewport } from "@deck.gl/core"
 import { LineLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers"
 
+import { shownUnit, type UnitSystem } from "@/lib/units"
+
 import { getDistanceInMiles, reticuleRadiusPx } from "../map-utils"
 
 const METERS_PER_MILE = 1609.344
+/** Shorter than this a radius is in metres or feet */
+const SHORT_M = METERS_PER_MILE / 10
 
 export interface ReticuleState {
   longitude: number
@@ -23,10 +27,12 @@ export function fmtLng(v: number): string {
   return `${Math.abs(v).toFixed(2)}° ${v >= 0 ? "E" : "W"}`
 }
 
-export function fmtDistance(miles: number): string {
-  if (miles < 0.1) return `${Math.round(miles * 5280)} ft radius`
-  return `${miles.toFixed(1)} mi radius`
-}
+export const fmtRadius = (metres: number, system: UnitSystem): string =>
+  `${
+    metres < SHORT_M
+      ? shownUnit("m", system).text(metres, 0)
+      : shownUnit("km", system).text(metres / 1000, 1)
+  } radius`
 
 // ─── geometry ────────────────────────────────────────────────────────────────
 
@@ -92,6 +98,7 @@ const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
 export function reticuleLayers(
   reticule: ReticuleState | null,
   isDark: boolean,
+  system: UnitSystem,
   /** The water's name at the centre, written above the circle */
   name?: string | null
 ) {
@@ -106,7 +113,6 @@ export function reticuleLayers(
   const textColor: [number, number, number, number] = isDark
     ? [0xcc, 0xcc, 0xcc, 255]
     : [0x55, 0x55, 0x55, 255]
-  const miles = r / METERS_PER_MILE
 
   // The labels lie flat on the ground like the circle and crosshair, so they
   // tilt with the map instead of facing the screen. They're sized in metres:
@@ -147,7 +153,7 @@ export function reticuleLayers(
     {
       // distance scale, just outside the circle on the right
       position: offsetMeters(centre, r + 1.5 * gap, 0),
-      text: fmtDistance(miles),
+      text: fmtRadius(r, system),
       angle: 0,
       anchor: "start" as const,
       baseline: "center" as const,

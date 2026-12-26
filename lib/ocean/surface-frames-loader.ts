@@ -111,20 +111,6 @@ export class SurfaceFrames {
         ))
   }
 
-  /** The month file a day is in, if that month has been published. */
-  private monthFor(variable: string, day: number): FrameMonth | null {
-    const month = monthOfDay(this.manifest.months, day)
-    if (!month || this.failed.has(`${variable}/${month.id}`)) return null
-    return this.manifest.variables[variable]?.months.includes(month.id)
-      ? month
-      : null
-  }
-
-  /** Whether a day can come from these files at all. */
-  has(variable: string, day: number): boolean {
-    return this.monthFor(variable, day) !== null
-  }
-
   private request(variable: string, month: FrameMonth): Uint8Array | null {
     const key = `${variable}/${month.id}`
     const bytes = this.months.get(key)
@@ -144,7 +130,6 @@ export class SurfaceFrames {
               this.months.delete(this.months.keys().next().value as string)
             }
           },
-          // Not there after all: the caller reads whole days instead
           () => this.failed.add(key)
         )
         .finally(() => this.loading.delete(key))
@@ -155,11 +140,13 @@ export class SurfaceFrames {
   /**
    * One day on the full grid: the field (the same array every time, while
    * it stays in use), null while its month is loading (this starts the
-   * download), or undefined when there is no file with that day.
+   * download), or "error" when that month cannot be read.
    */
-  frame(variable: string, day: number): Float32Array | null | undefined {
-    const month = this.monthFor(variable, day)
-    if (!month) return undefined
+  frame(variable: string, day: number): Float32Array | null | "error" {
+    const month = monthOfDay(this.manifest.months, day)
+    if (!month) return "error"
+    // Reported once: the next request for the month tries again
+    if (this.failed.delete(`${variable}/${month.id}`)) return "error"
     const key = `${variable}/${day}`
     const held = this.frames.get(key)
     if (held) {
@@ -193,28 +180,22 @@ export class SurfaceFrames {
   /** Start downloading the months that hold days `from`..`to`. */
   prefetch(variable: string, from: number, to: number) {
     const last = this.manifest.dayCount - 1
-    for (let day = Math.max(0, from); day <= Math.min(last, to); ) {
+    for (let day = Math.max(0, from); day <= Math.min(last, to);) {
       const month = monthOfDay(this.manifest.months, day)
       if (!month) break
-      if (this.monthFor(variable, day)) this.request(variable, month)
+      // One that failed is for `frame` to report when it is reached
+      if (!this.failed.has(`${variable}/${month.id}`))
+        this.request(variable, month)
       day = month.day + month.days
     }
   }
 }
 
-let shared: Promise<SurfaceFrames | null> | undefined
+let shared: SurfaceFrames | undefined
 
-/**
- * The published playback frames, or null when there are none (the
- * pipeline step has not run for this data).
- */
-export function loadSurfaceFrames(): Promise<SurfaceFrames | null> {
-  shared ??= fetchSurfaceFramesManifest().then(
-    (manifest) => (manifest ? new SurfaceFrames(manifest) : null),
-    () => {
-      shared = undefined // a network error: let a later call try again
-      return null
-    }
-  )
+/** The published playback frames. */
+export const loadSurfaceFrames = async () => {
+  const manifest = await fetchSurfaceFramesManifest()
+  shared ??= new SurfaceFrames(manifest)
   return shared
 }

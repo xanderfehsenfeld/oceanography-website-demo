@@ -1,5 +1,6 @@
 import { WebMercatorViewport } from "@deck.gl/core"
 
+import type { UnitSystem } from "@/lib/units"
 import { defaultsOf, formatSearch } from "@/lib/url-state"
 import { toSiteZoom } from "@/components/map/deck/deck-map"
 import { FORECAST_URL_STATE } from "@/app/interactive/ocean/forecast/url-state"
@@ -45,7 +46,8 @@ function cameraOn(
  */
 export function explorerLink(
   spec: MovieSpec,
-  window: { width: number; height: number }
+  window: { width: number; height: number },
+  system: UnitSystem
 ): { href: string; about: string } {
   if (spec.drifters) return DRIFTER_PAGES[spec.drifters]
   const search = formatSearch(FORECAST_URL_STATE, {
@@ -61,6 +63,6 @@ export function explorerLink(
   })
   return {
     href: `/interactive/ocean/forecast${search}`,
-    about: `${levelLabel(spec.level).toLowerCase()} ${variableById(spec.variable).label.toLowerCase()} in the three-day forecast`,
+    about: `${levelLabel(spec.level, system).toLowerCase()} ${variableById(spec.variable).label.toLowerCase()} in the three-day forecast`,
   }
 }

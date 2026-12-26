@@ -41,13 +41,14 @@ float mask_smoothValue(vec2 uv, vec2 r) {
 `
 
 interface ShaderModule {
+  instance?: unknown
   inject: Record<string, string>
 }
 
 export class SmoothMaskExtension extends MaskExtension {
   static extensionName = "SmoothMaskExtension"
 
-  getShaders(this: Layer<MaskExtensionProps>) {
+  getShaders(this: Layer<MaskExtensionProps>): { modules: ShaderModule[] } {
     const shaders = MaskExtension.prototype.getShaders.call(this) as {
       modules: ShaderModule[]
     }
@@ -75,6 +76,53 @@ if (mask.enabled) {
 `,
             // before picking, which overwrites the colour
             "fs:DECKGL_FILTER_COLOR": `color.a *= mask_coverage;`,
+          },
+        },
+      ],
+    }
+  }
+}
+
+/** How far the shore's line reaches to either side of it, screen pixels */
+const SHORE_LINE_PX = 1.5
+
+/**
+ * Draws of a layer only the line where it crosses the edge of the mask: with
+ * a mask of water, the shore inside a polygon that reaches over it. Taken
+ * from the mask, so the line is on the very edge that the land and the data
+ * are cut at. Without a mask, nothing.
+ */
+export class ShoreLineExtension extends SmoothMaskExtension {
+  static extensionName = "ShoreLineExtension"
+
+  getShaders(this: Layer<MaskExtensionProps>) {
+    const shaders = SmoothMaskExtension.prototype.getShaders.call(this) as {
+      modules: ShaderModule[]
+    }
+    const [mask] = shaders.modules
+    return {
+      ...shaders,
+      modules: [
+        {
+          ...mask,
+          inject: {
+            ...mask.inject,
+            "fs:#main-start": `\
+vec2 spacing = mask_tapSpacing();
+vec2 shoreX = dFdx(mask_texCoords) * ${SHORE_LINE_PX.toFixed(2)};
+vec2 shoreY = dFdy(mask_texCoords) * ${SHORE_LINE_PX.toFixed(2)};
+if (!mask.enabled) discard;
+float lowest = 1.0;
+float highest = 0.0;
+for (int i = 0; i < 8; i++) {
+  float angle = float(i) * 0.7853982;
+  float value = mask_smoothValue(mask_texCoords + shoreX * cos(angle) + shoreY * sin(angle), spacing);
+  lowest = min(lowest, value);
+  highest = max(highest, value);
+}
+mask_coverage = (1.0 - smoothstep(0.15, 0.85, lowest)) * smoothstep(0.15, 0.85, highest);
+if (mask_coverage <= 0.0) discard;
+`,
           },
         },
       ],

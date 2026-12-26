@@ -62,7 +62,7 @@ describe("pathwaysOriginAt", () => {
       expect(origin).toMatchObject(reticuleAt(viewport, 200, 500, radiusPx)!)
 
       // and it is what the ring layer is drawn with
-      const circle = reticuleLayers(origin, false).find(
+      const circle = reticuleLayers(origin, false, "metric").find(
         (layer) => layer.id === "reticule-circle"
       )!
       expect(circle.props).toMatchObject({

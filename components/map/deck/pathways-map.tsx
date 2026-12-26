@@ -11,6 +11,7 @@ import {
 import { PickingInfo, Viewport } from "@deck.gl/core"
 import { ScatterplotLayer } from "@deck.gl/layers"
 
+import { useUnitSystem } from "@/components/settings/unit-system"
 import {
   buildTrailIndex,
   pathEndFrame,
@@ -66,11 +67,11 @@ export interface PathwaysSelection {
   count: number
   /** Number of drifters inside the ring, before the cap */
   total: number
-  /** Search radius around the cursor, in miles */
-  radiusMiles: number
+  /** Search radius around the cursor, in km */
+  radiusKm: number
   /** Distance to the furthest drifter followed; more than the radius when
    * there were fewer than MIN_TRAILS inside it */
-  reachMiles: number
+  reachKm: number
   /** How far the animation has progressed from the start time, in frames */
   elapsedFrames: number
   /** True once every path has reached its full drift duration */
@@ -152,6 +153,7 @@ export default function PathwaysMap({
   /** The wind, drawn at the mooring it is for */
   wind?: MapWind | null
 }) {
+  const system = useUnitSystem()
   const index = useMemo(() => buildTrailIndex(tracks), [tracks])
   const endFrame = pathEndFrame(index, startFrame, durationFrames)
   const totalFrames = Math.max(endFrame - startFrame, 0)
@@ -180,9 +182,9 @@ export default function PathwaysMap({
   const isInteractingRef = useRef(false)
 
   // ── which drifters ────────────────────────────────────────────────────────
-  const { hits, reachMiles, isByWater } = useMemo(() => {
+  const { hits, reachKm, isByWater } = useMemo(() => {
     if (!origin || !index.frameCount)
-      return { hits: [], reachMiles: 0, isByWater: false }
+      return { hits: [], reachKm: 0, isByWater: false }
     // trailIndex works in Leaflet layer units at PROJECTION_ZOOM
     const { x, y } = projectToLayer(origin.latitude, origin.longitude)
     const metersPerLayerUnit =
@@ -235,7 +237,7 @@ export default function PathwaysMap({
     const reach = hits[Math.min(hits.length, MAX_TRAILS) - 1]?.distance ?? 0
     return {
       hits,
-      reachMiles: (reach * metersPerLayerUnit) / 1609.344,
+      reachKm: (reach * metersPerLayerUnit) / 1000,
       isByWater,
     }
   }, [origin, index, startFrame, landMask])
@@ -301,8 +303,8 @@ export default function PathwaysMap({
             drifterIds: hitIds,
             count: trails.length,
             total: totalHits,
-            radiusMiles: origin.radiusMeters / 1609.344,
-            reachMiles,
+            radiusKm: origin.radiusMeters / 1000,
+            reachKm,
             elapsedFrames,
             isComplete,
             isLocked,
@@ -317,7 +319,7 @@ export default function PathwaysMap({
     hitIds,
     trails.length,
     totalHits,
-    reachMiles,
+    reachKm,
     elapsedFrames,
     isComplete,
     onSelectionChange,
@@ -452,7 +454,7 @@ export default function PathwaysMap({
       // Above the data, and over land too: it shows the area the paths
       // were picked from
       overlayLayers={({ isDark }) =>
-        reticuleLayers(isInteracting ? null : reticule, isDark)
+        reticuleLayers(isInteracting ? null : reticule, isDark, system)
       }
     />
   )
