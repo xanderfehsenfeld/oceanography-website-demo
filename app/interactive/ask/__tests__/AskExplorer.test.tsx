@@ -24,12 +24,14 @@ vi.mock("next/dynamic", () => ({
     () =>
     ({
       scene,
+      isPeek,
       picked,
       onPick,
       sidePanel,
       footer,
     }: {
       scene: Scene | null
+      isPeek: boolean
       picked: Water | null
       onPick: (water: Water, at: object) => void
       sidePanel?: ReactNode
@@ -37,6 +39,7 @@ vi.mock("next/dynamic", () => ({
     }) => (
       <>
         <p data-testid="scene">{scene && `${scene.layer}: ${scene.water}`}</p>
+        <p data-testid="camera">{isPeek ? "stays" : "goes there"}</p>
         <p data-testid="picked">{picked?.name}</p>
         {[bay, sound].map((water) => (
           <button
@@ -140,8 +143,12 @@ test.each([
 ])("the tide goes to the water that is picked, on %s", async (_, wide) => {
   isWide = wide
   await askAbout("tide")
+  const camera = screen.getByTestId("camera")
+  expect(camera.textContent).toBe("goes there")
   tap(sound)
   shows("tide: Central Puget Sound")
+  // Picked on the map, where the reader finds their own way
+  expect(camera.textContent).toBe("stays")
   expect(screen.getByTestId("picked").textContent).toBe(sound.name)
   tap(bay)
   shows("tide: Elliott Bay")
