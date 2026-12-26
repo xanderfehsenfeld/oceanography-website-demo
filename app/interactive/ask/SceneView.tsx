@@ -45,6 +45,7 @@ import { MapPanel } from "@/components/map/map-panel"
 import { useUnitSystem } from "@/components/settings/unit-system"
 import PanelButton from "@/app/interactive/ocean/_shared/PanelButton"
 import TimeDock from "@/app/interactive/ocean/_shared/TimeDock"
+import SectionDock from "@/app/interactive/ocean/forecast/SectionDock"
 import {
   formatValue,
   levelLabel,
@@ -91,6 +92,8 @@ export function titleOf(scene: Scene, system: UnitSystem): string {
     return `Real sample: ${SAMPLED[scene.sample.variable].label.toLowerCase()}`
   if (scene.layer === "place") return scene.water
   if (scene.layer === "grid") return "The model’s grid"
+  if (scene.layer === "section")
+    return `Cross-section: ${variableById(scene.variable ?? "salt").label.toLowerCase()}`
   const level = scene.level ?? "surface"
   return `${variableById(scene.layer).label}, ${
     level === "surface" || level === "bottom"
@@ -470,7 +473,10 @@ export function SceneLegend({
   /** Only what is needed to read the map: the answer says the rest */
   isSmall?: boolean
 }) {
-  const field = fieldOf(scene)
+  const field =
+    scene.layer === "section"
+      ? { variable: scene.variable ?? "salt" }
+      : fieldOf(scene)
   const cells = scene.cells ?? stage.gridCells?.size
   const system = useUnitSystem()
   // Told in whole or half km: as they are, or to a tenth of a mile
@@ -484,7 +490,11 @@ export function SceneLegend({
         {titleOf(scene, system)}
       </p>
       {scene.layer !== "place" && scene.layer !== "tide" && !isSmall && (
-        <p className="opacity-80">{scene.water}</p>
+        <p className="opacity-80">
+          {stage.section && stage.section.points !== scene.line
+            ? "Along your own line"
+            : scene.water}
+        </p>
       )}
       {field && stage.colours && !stage.heights && (
         <ColorLegend
@@ -577,6 +587,12 @@ export function SceneLegend({
           only every few lines are drawn.
           {stage.gridCells?.isCut &&
             ` Where the sea goes on, the tilted map has its ${LAYERS} layers from the side. Click another water to add its grid.`}
+        </p>
+      )}
+      {scene.layer === "section" && !isSmall && (
+        <p className="opacity-80">
+          The map draws depths larger than life; the numbers on it are the true
+          ones. Drag A or B to move the line.
         </p>
       )}
       {scene.casts !== undefined && (
@@ -728,17 +744,42 @@ export function SceneDock({
         {close}
       </Docked>
     )
+  const step = (direction: -1 | 1) =>
+    stage.setHour(
+      Math.min(stage.span, Math.max(0, stage.hour + direction * STEP_HOURS))
+    )
+  if (stage.section && stage.colours) {
+    // eslint-disable-next-line react-hooks/purity -- as good as still
+    const now = from === null ? -1 : (Date.now() - from) / HOUR_MS
+    return (
+      <SectionDock
+        {...stage.section}
+        label={clock.format(stage.time)}
+        status={status}
+        playing={stage.playing}
+        onTogglePlay={() => stage.setPlaying(!stage.playing)}
+        onStep={step}
+        hour={stage.hour}
+        lastHour={span}
+        nowHour={now >= 0 && now <= span ? now : null}
+        onHour={stage.setHour}
+        hourText={clock.format(stage.time)}
+        // Once it is moved they are elsewhere
+        ends={stage.section.points === scene.line ? scene.ends : undefined}
+        section={stage.section.drawn}
+        scale={stage.colours}
+        variable={variableById(scene.variable ?? "salt")}
+        onClose={() => onClose?.()}
+      />
+    )
+  }
   return (
     <TimeDock
       label={clock.format(stage.time)}
       status={status}
       playing={stage.playing}
       onTogglePlay={() => stage.setPlaying(!stage.playing)}
-      onStep={(direction) =>
-        stage.setHour(
-          Math.min(stage.span, Math.max(0, stage.hour + direction * STEP_HOURS))
-        )
-      }
+      onStep={step}
       unit="hour"
       extra={close}
     >

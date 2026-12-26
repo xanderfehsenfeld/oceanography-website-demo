@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import anthropic
 import httpx2
+import numpy as np
 import requests
 import responses
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -12,12 +13,12 @@ from django.utils import timezone
 
 from world.archive import archive_forecast
 from world.ask.wording import in_full, is_whole
-from world.ask import buoys, fields, gemini, samples, scenes, tools
+from world.ask import buoys, fields, gemini, lines, samples, scenes, tools
 from world.ask.cited import Cited
 from world.ask.gemini import URL
 from world.ask.ocean import BASE
 from world.ask.places import places
-from world.ask.regions import water_name
+from world.ask.regions import regions, water_name
 from world.ask.unmarked import Unmarked
 from world.ask.waters import find_water, lands, lands_in, meant_in, named_in, waters_round, which
 from world.ask.when import is_now, time_asked
@@ -1136,3 +1137,64 @@ class BuoyTests(SimpleTestCase):
         self.assertEqual(looked_up("How is Bellingham Bay?"), ["water_report", "live_buoys"])
         self.assertEqual(looked_up("How is Bellingham Bay?", False), ["water_report"])
         self.assertEqual(looked_up("How will Bellingham Bay be tomorrow?"), ["water_report"])
+
+
+@patch("world.ask.scenes._forecast_hours", return_value=(NOW, NOW + timedelta(hours=72)))
+class SectionTests(SimpleTestCase):
+    """The lines are fixed; the water along them is made up here"""
+
+    def run_tool(self, about=True, **arguments):
+        at = lines.Stations(np.array([0.0, 1.0, 2.0, 3.0]), np.arange(4), np.array([1, 1, 1, 1]))
+        by_level = {0.0: np.array([20.0, 21, 22, 23]), 20.0: np.array([np.nan, 30.0, 30, 30]),
+                    np.inf: np.array([25.0, 31, 32, 31])}
+        found = (0, at, np.array([10.0, 40, 60, 30]), by_level) if about else None
+        with patch("world.ask.tools._cells", return_value=("Hood Canal", {1: ()}, None)), \
+                patch("world.ask.tools.fields.latest"), \
+                patch("world.ask.tools.fields.section_steps", return_value=[NOW]), \
+                patch("world.ask.tools.lines.section_now", return_value=found):
+            return tools.run("cross_section", {"water": "Hood Canal", **arguments})
+
+    def test_lines_fit_the_page(self, _):
+        self.assertEqual(len(lines.BY_ID), len(lines.LINES))
+        for line in lines.LINES:
+            # Its ids are read in marks, and it can hold eight points
+            self.assertRegex(line.id, r"^[a-z-]+$")
+            self.assertTrue(2 <= len(line.points) <= 8, line.id)
+            self.assertLess(line.points[0][1], line.points[-1][1], line.id)
+            for water in line.waters:
+                find_water(water)
+
+    def test_tells_what_lies_below(self, _):
+        result = self.run_tool()
+        self.assertEqual((result["line_id"], result["starts_at"]), ("hood-canal-along", "Lynch Cove"))
+        self.assertEqual(result["highest"], {
+            "value": 32.0, "metres_deep": 60, "km_from_the_start": 2, "in": regions()[0]["name"]})
+        self.assertEqual(result["lowest"]["metres_deep"], 0)
+        self.assertEqual(result["bottom_minus_surface"], 8.25)
+
+    def test_values_lie_on_the_line_between_levels_and_end_at_the_floor(self, _):
+        [row] = lines.profiles({0.0: np.array([10.0]), 20.0: np.array([20.0]),
+                                np.inf: np.array([30.0])}, np.array([40.0]), [0, 10, 30, 50])
+        np.testing.assert_allclose(row, [10, 15, 25, np.nan])
+
+    def test_without_them_says_so(self, _):
+        self.assertIn("no cross-sections", self.run_tool(about=False)["error"])
+
+    def test_a_mark_shows_the_line_that_was_looked_up(self, _):
+        cited = Cited()
+        result = {**self.run_tool(), "line_id": "juan-de-fuca-across"}
+        tagged = cited.tag("cross_section", {"variable": "oxygen"}, result)
+        for mark in (tagged["show"], "section@oxygen; Strait of Juan de Fuca"):
+            _, [scene] = scenes.Marks(cited=cited).feed(f"[It is layered](show: {mark})")
+            self.assertEqual((scene["layer"], scene["variable"], scene["ends"]),
+                             ("section", "oxygen", ["Port Angeles", "Victoria"]), mark)
+        self.assertIsNone(scenes.scene_of("section@gold; Hood Canal"))
+
+    def test_which_questions_ask_for_one(self, _):
+        for question, variable in {
+                "Is Hood Canal layered?": "salt", "Show an oxygen cross-section": "oxygen",
+                "How deep does the warm water go?": "temp"}.items():
+            self.assertTrue(lines.ASKED.search(question), question)
+            self.assertEqual(scenes.variable_asked(question), variable)
+        for question in ("How deep is Hood Canal?", "How warm is it?"):
+            self.assertFalse(lines.ASKED.search(question), question)

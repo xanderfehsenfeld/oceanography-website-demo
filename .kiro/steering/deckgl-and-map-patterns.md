@@ -53,7 +53,7 @@ page.tsx (server)
 
 In Ask the Data (`WaterMap.tsx`, `scenes.ts`) one question and its answer are one thing:
 
-- The camera flies to the water the question names while the answer is worked out, already tilted if the answer is likely to need it (`wantsTilt`). If it will likely be drifters, which leave that water, it waits for the answer (`wantsDrifters`).
+- The camera flies to the water the question names while the answer is worked out, already tilted if the answer is likely to need it (`wantsTilt`). If it will likely be drifters, which leave that water, it waits for the answer (`wantsDrifters`). For a cross-section, seen low and from its side, it waits too (`wantsSection`), and passes over what the answer shows before it.
 - What comes with the answer (`isArriving`) is shown from there. The camera moves a second time only if the answer cannot be seen from where it is: out of view or a speck (`isInView`), or needing a tilt on a flat map.
 - Pointing at a phrase moves nothing. A click on one may fly to it, once.
 - What is pointed at is shown only until the pointer leaves it. Then the scene last picked is back as it was, with its hour and the sea floor's switch.

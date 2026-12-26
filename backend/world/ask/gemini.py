@@ -16,9 +16,10 @@ from django.conf import settings
 from django.db import connections
 from django.utils import timezone
 
-from . import claude, tools
+from . import claude, lines, tools
 from .cited import Cited
-from .scenes import DRIFTERS, FIELDS, OTHERS, Marks, at_time, level_asked, scene_of
+from .scenes import (DRIFTERS, FIELDS, OTHERS, Marks, at_time, level_asked, scene_of,
+                     variable_asked)
 from .unmarked import Unmarked
 from .waters import (lands, lands_in, meant_in, named_in, namesakes, waters_round, which)
 from .when import is_now, time_asked
@@ -92,6 +93,11 @@ What to say
 - For the height of the water over the region, how the tide moves up the coast and into
   the Sound, or where it is high now, call rank_waters_now with zeta (and tide_forecast for
   when it turns somewhere). Give heights in feet: 1 m is 3.28 ft.
+- For how the water is layered or mixed, how something changes with depth, how deep fresh, warm
+  or low-oxygen water goes, or a cross-section, call cross_section, unless it is already looked
+  up. Say what the picture shows, from the surface down and from one end to the other: where the
+  layers are, how deep, how they tilt, and what a sill or river does to them. Give depths in
+  metres and name places, not kilometres. Always mark that with its id, first.
 - For how deep a water is, or the deepest point, call sea_floor.
 - Name the rivers near the water (rivers_near) where fresh water, nutrients or
   mud matter, and say how the tide bears on the answer where it does: an ebb carries a
@@ -189,7 +195,8 @@ Show it on the map
   water, arriving those that come into it; plumes is salinity with the plume's edge;
   samples is where bottles were taken; place is only where it is; grid is the lines of the
   model's own grid, narrow in Puget Sound and wide out at sea, for how the model works: with the
-  water if one is meant, or else Everywhere. A single drifter or sample
+  water if one is meant, or else Everywhere; section is a cut down through the water, from the
+  surface to the sea floor: section@salt with a water, or the id that cross_section gives. A single drifter or sample
   is shown by its id only. The first seven can
   have a depth: oxygen@bottom, temp@30 (surface, 10, 30, 100 or bottom). Bottom values are
   drawn on the sea floor and those of a depth as a level sheet above it. Always give the depth
@@ -410,6 +417,8 @@ def answer(messages, context="") -> Iterator[dict]:
         calls = [("water_report", water)]
         if is_now(when, timezone.now()) and tools.has_buoys(waters[0]):
             calls.append(("live_buoys", water))
+        if lines.ASKED.search(question):
+            calls.append(("cross_section", {**water, "variable": variable_asked(question)}))
         if EVERYTHING.search(question):
             calls += [("samples_against_model", {**water, "variable": "all"}),
                       *(("forecast_conditions", {**water, "variable": v}) for v in FIELDS)]
@@ -462,6 +471,16 @@ def _drifters_for(question, about, looked_up) -> str | None:
         if "drift" in name and (water := result.get("water") or result.get("in")):
             return f"{'arriving' if 'arriving' in name else 'drifters'}; {water}"
     return f"drifters; {about[0]}" if about else None
+
+
+def _section_for(question, about, looked_up) -> str | None:
+    """The mark for an answer about a cross-section that shows none"""
+    if not lines.ASKED.search(question):
+        return None
+    for name, arguments, result in reversed(looked_up):
+        if name == "cross_section" and "error" not in result:
+            return f"section@{arguments.get('variable') or 'salt'}; {result['line_id']}"
+    return f"section@{variable_asked(question)}; {about[0]}" if about else None
 
 
 def _question_back(arguments) -> Iterator[dict]:
@@ -520,6 +539,10 @@ def _converse(model, contents, question, meant, about, level, when, cited, deadl
             yield from unmarked.finish()
             if not any(scene["layer"] in DRIFTERS for scene in marks.scenes):
                 some = _drifters_for(question, about, looked_up)
+                if some and (scene := scene_of(at_time(some, when))):
+                    yield {"scene": {"id": 0, **scene}}
+            if not any(scene["layer"] == "section" for scene in marks.scenes):
+                some = _section_for(question, about, looked_up)
                 if some and (scene := scene_of(at_time(some, when))):
                     yield {"scene": {"id": 0, **scene}}
             if not wrote.strip():

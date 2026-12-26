@@ -47,6 +47,7 @@ export default function SectionDock({
   nowHour,
   onHour,
   hourText,
+  ends,
   section: heldSection,
   slice,
   failed,
@@ -69,6 +70,8 @@ export default function SectionDock({
   nowHour: number | null
   onHour: (hour: number) => void
   hourText: string
+  /** What the ends of the line are called, if they have names */
+  ends?: [string, string]
   section: Held<DrawnSection> | null
   slice: {
     values: Float32Array
@@ -83,7 +86,8 @@ export default function SectionDock({
   variable: ForecastVariable
   hover: SectionHover | null
   onHover: (hover: SectionHover | null) => void
-  onNew: () => void
+  /** Without it there is no button for another line */
+  onNew?: () => void
   onClose: () => void
 }) {
   const system = useUnitSystem()
@@ -151,7 +155,7 @@ export default function SectionDock({
           <PanelButton onClick={onClose} data-testid="section-close">
             <FaTimes aria-hidden /> Close
           </PanelButton>
-          <PanelButton onClick={onNew}>New line</PanelButton>
+          {onNew && <PanelButton onClick={onNew}>New line</PanelButton>}
         </div>
       }
     >
@@ -161,8 +165,8 @@ export default function SectionDock({
         </p>
       ) : isDry ? (
         <p className="py-6 text-center text-sm" role="status">
-          This line crosses no water of the model. Drag an end of it, or draw a
-          new one.
+          This line crosses no water of the model. Drag an end of it
+          {onNew ? ", or draw a new one" : ""}.
         </p>
       ) : (
         <SectionPlot
@@ -177,8 +181,8 @@ export default function SectionDock({
           places={
             section
               ? [
-                  { name: "A", km: 0 },
-                  { name: "B", km: length },
+                  { name: ends ? `A: ${ends[0]}` : "A", km: 0 },
+                  { name: ends ? `B: ${ends[1]}` : "B", km: length },
                 ]
               : []
           }

@@ -42,6 +42,13 @@ export default function Ask() {
           placed by hand and named where fresh water is the subject.
         </p>
         <p>
+          Asked what lies below the surface, it can show a cross-section of the
+          forecast: the water from the side, on the map and as a chart under it.
+          The line is one of a few that we placed along or across each large
+          water. Drag its ends to move it. Depths on the map are drawn larger
+          than life, and the numbers beside them are the true ones.
+        </p>
+        <p>
           The green patches are river plumes in the forecast now: surface water
           at least 2 psu fresher than the water around it and joined to a
           river&apos;s mouth. Each is put down to the nearest river by water.

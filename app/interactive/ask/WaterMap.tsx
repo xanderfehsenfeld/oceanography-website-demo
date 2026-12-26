@@ -14,10 +14,13 @@ import { GeoJsonLayer, PathLayer, SolidPolygonLayer } from "@deck.gl/layers"
 import { animate } from "motion"
 import { useTheme } from "next-themes"
 
+import { bearingFacing } from "@/lib/ocean/draw-section"
 import { locateCell } from "@/lib/ocean/grid"
 import { cellSize } from "@/lib/ocean/grid-lines"
+import { hold } from "@/lib/ocean/held"
 import { regionAt } from "@/lib/places/regions"
 import { wordedMeasure } from "@/lib/units"
+import { curtainLayer, depthScaleOf } from "@/components/map/deck/curtain-layer"
 import DeckMap, {
   DEFAULT_3D_PITCH,
   SEA_MASK_ID,
@@ -32,6 +35,9 @@ import {
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 import { useWideWindow } from "@/components/map/deck/land/map-frame"
 import { pathwaysOriginAt } from "@/components/map/deck/pathways-map"
+import SectionOverlay, {
+  sectionUnder,
+} from "@/components/map/deck/section-overlay"
 import { ShoreLineExtension } from "@/components/map/deck/smooth-mask"
 import { depthZ } from "@/components/map/deck/terrain"
 import {
@@ -117,10 +123,13 @@ const drawnOf = (waters: OceanWaters | null, ids: readonly string[]) => {
 /** deck.gl's. Closer than this the basemap has no more to show */
 const SAMPLE_ZOOM = 13.5
 
+/** Low, as a cross-section stands upright */
+const SECTION_PITCH = 58
+
 /** What a scene is about, to tell whether the next is about somewhere else */
-const placeOf = ({ key, waters, paths, sample }: Scene) =>
+const placeOf = ({ key, waters, paths, sample, line }: Scene) =>
   // Single drifters and samples are looked at by themselves
-  paths || sample ? key : waters.join()
+  paths || sample ? key : line ? JSON.stringify(line) : waters.join()
 
 /** "/ask" leads to the page with this in its address (app/ask/route.ts) */
 const FULLSCREEN = "fullscreen"
@@ -237,7 +246,10 @@ export default function WaterMap({
   const isBelow = level !== null && hasFloor
   /** The grid is cut open along its edge, down to the floor */
   const isCut = scene?.layer === "grid" && scene.waters.length > 0
-  const needsFloor = level !== null || isCut
+  const cut = stage.section ?? null
+  const drawnCut = cut?.drawn?.array ?? null
+  const depthScale = drawnCut ? depthScaleOf(drawnCut) : 1
+  const needsFloor = level !== null || isCut || cut !== null
 
   // An answer about what is below the surface switches the floor on: without
   // it that would lie on the surface. It can be switched off again, and is once
@@ -294,6 +306,11 @@ export default function WaterMap({
     }
   }
 
+  const cutUnder = ({ viewport, x, y }: PickingInfo) =>
+    drawnCut && viewport && x >= 0
+      ? sectionUnder(viewport, drawnCut, [x, y])
+      : null
+
   // The drifters near the pointer, from anew once it has moved a little. Over
   // land the last ones stay
   const isMoving = useRef(false)
@@ -336,9 +353,20 @@ export default function WaterMap({
   const focus: MapFocus | null =
     scene && area
       ? {
-          key: [area.lat, area.lng, area.km].map((x) => x.toFixed(3)).join(),
+          key: [area.lat, area.lng, area.km, ...(scene.line ? ["section"] : [])]
+            .map((x) => (typeof x === "number" ? x.toFixed(3) : x))
+            .join(),
           bounds: isWhole ? boundsRound(area) : viewRound(area),
           pitch: needsTilt ? DEFAULT_3D_PITCH : pitchFor(area),
+          // From the side: along its line there would be nothing to see
+          ...(scene.line && {
+            points: scene.line.map(([lat, lng]): [number, number] => [
+              lng,
+              lat,
+            ]),
+            pitch: SECTION_PITCH,
+            bearing: bearingFacing(scene.line),
+          }),
           // Close enough to tell the bottles of one sample apart
           ...(scene.sample && { maxZoom: SAMPLE_ZOOM }),
         }
@@ -358,6 +386,7 @@ export default function WaterMap({
     lastFocus !== null &&
     (wentTo.scene === scene?.key ||
       (isArriving &&
+        !scene?.line &&
         area !== null &&
         wentTo.area !== null &&
         isInView(area, wentTo.area)) ||
@@ -481,6 +510,7 @@ export default function WaterMap({
       }}
       // The raised sea covers it where it is all of the map
       bathymetry={scene?.layer === "tide" && !field?.within ? "off" : "on"}
+      depthScale={depthScale}
       placeLabels={scene?.layer !== "tide"}
       floorField={
         field && level !== null
@@ -496,6 +526,17 @@ export default function WaterMap({
         isPlace ? { color: [...WATER[theme], 255], width: 1.5 } : undefined
       }
       overlayLayers={({ isDark, viewState }) => [
+        drawnCut &&
+          cut?.slice &&
+          stage.colours &&
+          curtainLayer({
+            id: "scene-section",
+            section: drawnCut,
+            ...cut.slice,
+            scale: stage.colours,
+            depthScale,
+            bearing: viewState.bearing ?? 0,
+          }),
         ...(scene
           ? modelGridLayers(scene, stage, isDark, viewState.zoom, hasFloor)
           : []),
@@ -508,6 +549,10 @@ export default function WaterMap({
       ]}
       hoverTarget={hover ? "clickable" : "none"}
       onHover={(info) => {
+        const onCut = cutUnder(info)
+        cut?.onHover(onCut)
+        // What is behind the curtain is not pointed at
+        if (onCut) return setHover(null)
         const at = under(info)
         // Off the map, onto a panel that lies over it
         if (info.x < 0) leave()
@@ -525,6 +570,7 @@ export default function WaterMap({
       }}
       onPointerLeave={() => {
         setHover(null)
+        cut?.onHover(null)
         leave()
       }}
       onInteractingChange={(interacting) => {
@@ -532,6 +578,7 @@ export default function WaterMap({
         if (interacting) setWentTo((to) => ({ ...to, hasMoved: true }))
       }}
       onClick={(info) => {
+        if (cutUnder(info)) return
         const at = under(info)
         // A tap has no hover before it
         look(info, at)
@@ -607,6 +654,19 @@ export default function WaterMap({
           ])
         return (
           <>
+            {cut && cut.points.length > 1 && (
+              <SectionOverlay
+                section={{
+                  ...cut,
+                  values: hold(cut.slice?.values),
+                  valuesNext: hold(cut.slice?.valuesNext),
+                  blend: cut.slice?.blend ?? 0,
+                  focus: null,
+                }}
+                viewport={viewport}
+                pointer={null}
+              />
+            )}
             {/* On a phone the legend says it: there is no room for both */}
             {named && scene && isWide && !hover && (
               <Tag x={named[0]} y={named[1]}>

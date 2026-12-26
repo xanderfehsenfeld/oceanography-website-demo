@@ -180,7 +180,7 @@ TOPICS = {
         "How this website makes the cross-sections (stations, layers, their depths from the "
         "model's formula) and the monthly mean surface currents, and what a monthly mean hides.",
         (SITE + "oceanpipe/sections.py", SITE + "oceanpipe/currents.py"),
-        ("depth_profile",)),
+        ("depth_profile", "section", "cross_section")),
     "samples": Topic(
         "real samples beside the model, and how far off the model is",
         "How LiveOcean gathers bottle and CTD casts and takes the model's value at the same place, "

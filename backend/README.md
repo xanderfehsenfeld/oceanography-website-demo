@@ -136,6 +136,10 @@ here; the page only draws and asks:
   buoy, to compare with the forecast at the same place, depth and hour. The
   buoys are listed there by hand. A feed that is down or old leaves its buoy
   out of the answer.
+- `ask/lines.py` has the lines that cross-sections are cut along, placed by hand
+  so that the model does not make up coordinates. The `cross_section` tool reads
+  the forecast down through the water along one. It needs a forecast with
+  `sections` in its manifest: without them the tool says so.
 - `ask/samples.py` has the bottle and CTD casts of 2013-2023, in
   `world/data/samples.json.gz`, written by `pnpm run samples:build`.
 - `ask/cited.py` gives an id to each thing that the tools find and the map can

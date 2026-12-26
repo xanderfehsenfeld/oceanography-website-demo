@@ -9,6 +9,7 @@ right one."""
 import re
 from dataclasses import dataclass, field
 
+from . import lines
 from .waters import UnknownWater, numbers_of
 
 ID = re.compile(r"\s*(v\d+)\b(.*)", re.DOTALL)
@@ -68,7 +69,7 @@ class Cited:
 
     def _id(self, layer, water, level="", values=(), when="") -> str | None:
         """None for a water that the map does not have"""
-        if layer not in ("drifter", "sample"):
+        if layer not in ("drifter", "sample", "section"):
             try:
                 for name in water.split(" + "):
                     numbers_of(name)
@@ -161,6 +162,15 @@ class Cited:
             variable: {**found, "by_depth": [shown(variable, result["water"], row)
                                              for row in found["by_depth"]]}
             for variable, found in buoy["compared"].items()}} for buoy in result["buoys"]]}
+
+    def _cross_section(self, result, asked):
+        """By its line, which is not the name of a water"""
+        rest = {key: value for key, value in result.items() if key != "line_id"}
+        values = [value for stretch in result["from_start_to_end"]
+                  for value in (*stretch["by_metres_deep"].values(), stretch["at_the_sea_floor"])]
+        return self._shown(rest, "section", result["line_id"],
+                           level=str(asked.get("variable") or "salt"),
+                           values=[*values, result["highest"]["value"], result["lowest"]["value"]])
 
     def _rank_waters_now(self, result, asked):
         variable, level = asked["variable"], result["level"]
@@ -291,6 +301,12 @@ class Cited:
         layer, water = layer.strip(), water.strip()
         if layer.lower() == "plumes" and (waters := self.plumes.get(water.lower())):
             return f"{layer}; {waters};{when}"
+        if layer.lower().startswith("section"):
+            # The line that was looked up for that water, not another of it
+            for view in self.views.values():
+                if view.layer == "section" and water.lower() in (
+                        name.lower() for name in lines.BY_ID[view.water].waters):
+                    return f"{layer}; {view.water};{when}"
         if "@" not in layer:
             for number in DECIMAL.findall(phrase):
                 levels = {view.level for view in self.of_number(number, layer)

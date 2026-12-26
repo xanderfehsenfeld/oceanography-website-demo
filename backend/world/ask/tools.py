@@ -26,7 +26,7 @@ from django.utils import timezone
 from world.model_topics import TOPICS
 from world.models import DriftForecast
 
-from . import buoys, digest, fields, how, ocean, samples
+from . import buoys, digest, fields, how, lines, ocean, samples
 from .places import find, km_between
 from .plumes import COMPASS, plumes_now, rivers_near
 from .regions import DATA, UNNAMED, region_at, regions, water_name
@@ -509,6 +509,74 @@ def forecast_conditions(water, variable, level="surface"):
         "highest_now": _spot(maps[0], inside, np.argmax),
         "lowest_now": _spot(maps[0], inside, np.argmin),
     }
+
+
+# Depths that a cross-section is told at, m, down to its sea floor
+TOLD_DEPTHS = [0, 5, 10, 20, 30, 50, 75, 100, 150, 200, 300, 500, 1000, 1500, 2000]
+# It is told in so many stretches, from one end to the other
+STRETCHES = 5
+
+
+def cross_section(water, variable="salt", way=None):
+    _one_of(variable, "variable", lines.VARIABLES)
+    if way is not None:
+        _one_of(way, "way", [lines.ALONG, lines.ACROSS])
+    name, values, _ = _cells(water)
+    line = lines.line_for(name, values, way) or lines.line_for(name, values)
+    if line is None:
+        raise ToolError(f"no line is laid through {name}: do not offer a cross-section of it")
+    manifest = fields.latest()
+    found = lines.section_now(manifest, line, variable)
+    if found is None:
+        raise ToolError("this forecast has no cross-sections: use the other tools, and say that "
+                        "one cannot be drawn just now")
+    _, at, floor, by_level = found
+    deepest = float(np.nanmax(floor))
+    told = [d for d in TOLD_DEPTHS if d < deepest]
+    grid = lines.profiles(by_level, floor, told)
+    bottom = by_level[np.inf]
+
+    def spot(pick):
+        # Also the sea floor itself
+        everything = np.column_stack([grid, bottom])
+        station, k = np.unravel_index(pick(everything), everything.shape)
+        return {"value": round(float(everything[station, k]), 2),
+                "metres_deep": round(float(floor[station]) if k == len(told) else told[k]),
+                "km_from_the_start": round(float(at.km[station])),
+                "in": regions()[at.waters[station] - 1]["name"]}
+
+    stretches = []
+    edges = np.linspace(0, at.km[-1], STRETCHES + 1)
+    for begin, end in zip(edges, edges[1:]):
+        inside = (at.km >= begin) & (at.km <= end)
+        if not inside.any():
+            continue
+        most = Counter(at.waters[inside].tolist()).most_common(1)[0][0]
+        stretches.append({
+            "km": f"{begin:.0f} to {end:.0f}", "mostly_in": regions()[most - 1]["name"],
+            "deepest_m": round(float(floor[inside].max())),
+            "by_metres_deep": {str(d): round(float(np.nanmean(grid[inside, k])), 2)
+                               for k, d in enumerate(told)
+                               # Of most of it, not of one hole
+                               if np.isfinite(grid[inside, k]).mean() >= 0.3},
+            "at_the_sea_floor": round(float(np.nanmean(bottom[inside])), 2)})
+    # Only where the water is deep enough for both ends, or the mean jumps
+    steps = [(abs(float(np.nanmean(grid[both, k + 1] - grid[both, k]))) / (told[k + 1] - told[k]), k)
+             for k in range(len(told) - 1)
+             if (both := np.isfinite(grid[:, k]) & np.isfinite(grid[:, k + 1])).mean() >= 0.3]
+    fastest = max(steps, default=None)
+    begins = fields.section_steps(manifest)[fields.step_now(fields.section_steps(manifest))]
+    return {
+        "water": name, "line": line.label, "line_id": line.id, "goes": line.way,
+        "starts_at": line.ends[0], "ends_at": line.ends[1], "km_long": round(float(at.km[-1])),
+        "at": _pacific(begins), "units": FORECAST_UNITS[variable],
+        "from_start_to_end": stretches,
+        **({"changes_fastest_between_metres_deep": [told[fastest[1]], told[fastest[1] + 1]]}
+           if fastest and fastest[0] > 0 else {}),
+        "bottom_minus_surface": round(float(np.nanmean(bottom - grid[:, 0])), 2),
+        "highest": spot(np.nanargmax), "lowest": spot(np.nanargmin),
+        "note": "The forecast now, along a fixed line. LiveOcean publishes it at a dozen depths, "
+                "every 4 hours; between them it is a straight line."}
 
 
 def rank_waters_now(variable, level="surface", within="everywhere"):
@@ -1424,6 +1492,17 @@ _TOOLS = [
           "Temperature, salinity, oxygen, plankton, nitrate or acidity of a named water in the "
           "latest forecast: now and over the next days, and where it is highest and lowest.",
           {"water": _WATER["water"], **_FORECAST}, ["water", "variable"]),
+    _tool(cross_section,
+          "The forecast now in a cut down through the water, from the surface to the sea floor, "
+          "along or across a named water. For how the water is layered or mixed, how something "
+          "changes with depth, how deep fresh, warm or low-oxygen water goes, sills, and any "
+          "question about a cross-section. The page draws it in 3D with a chart.",
+          {"water": _WATER["water"],
+           "variable": {"type": "STRING", "enum": lines.VARIABLES,
+                        "description": "default salt, which shows layers best"},
+           "way": {"type": "STRING", "enum": [lines.ALONG, lines.ACROSS],
+                   "description": "along the water or from shore to shore. Leave out if not asked"}},
+          ["water"]),
     _tool(rank_waters_now,
           "Which waters are the warmest, saltiest, most acidic and so on now, and which least.",
           {**_FORECAST, "within": {"type": "STRING", "description":
@@ -1518,7 +1597,7 @@ _FUNCTIONS = {declaration["name"]: function for function, declaration in _TOOLS}
 # These do not read the database, whose connections belong to one thread
 _SIDE_BY_SIDE = {f.__name__ for f in (
     notable_now, find_place, tide_forecast, real_samples, samples_against_model,
-    forecast_conditions, live_buoys, rank_waters_now, river_plumes, how_usual, ocean_history,
+    forecast_conditions, live_buoys, cross_section, rank_waters_now, river_plumes, how_usual, ocean_history,
     monthly_history, normal_temperature, bloom_start, depth_profile, model_accuracy,
     low_oxygen_area, sea_floor)}
 
