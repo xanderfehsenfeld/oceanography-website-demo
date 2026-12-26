@@ -13,10 +13,12 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import requests
+from django.utils import timezone
 
 from . import fields, plumes, samples, tools
 from .regions import regions
 from .waters import UnknownWater, find_water, numbers_of, which
+from .when import time_told
 
 FIELDS = ["temp", "salt", "oxygen", "phytoplankton", "NO3", "PH", "ARAG"]
 LEVELS = ["surface", "10", "30", "100", "bottom"]
@@ -249,9 +251,9 @@ def is_on_surface(said, then="") -> bool:
 
 
 def at_time(asked, when) -> str:
-    """A mark with the hours that the question is about, `when.time_asked`, if
-    it gives none. When the question names no time it is about the whole
-    forecast, whatever the mark says"""
+    """A mark with the hours that its phrase or the question is about
+    (when.py), if it gives none. When neither names a time it is about the
+    whole forecast, whatever the mark says"""
     layer, waters, given = (*asked.split(";"), "", "")[:3]
     return f"{layer};{waters};{'' if when is None else given.strip() or when}"
 
@@ -276,8 +278,9 @@ class Marks:
         self.said = ""  # of the sentence so far
         self.scenes: list[dict] = []
 
-    def _meant(self, asked) -> str:
-        return at_time(";".join(which(part, self.meant) for part in asked.split(";")), self.when)
+    def _meant(self, asked, phrase="", said="") -> str:
+        return at_time(";".join(which(part, self.meant) for part in asked.split(";")),
+                       time_told(phrase, said, self.when, timezone.now()))
 
     def feed(self, piece) -> tuple[str, list[dict]]:
         """The text that is ready, and the scenes it links to"""
@@ -292,8 +295,9 @@ class Marks:
             ready, self.held = ready + self.held[:start], self.held[start:]
             if (mark := MARK.match(self.held)) and not IS_LINK.match(mark[2]):
                 phrase, asked = mark.groups()
-                asked = self._meant(asked)
-                if not is_on_surface(SENTENCE_END.split(self.said + ready)[-1] + phrase):
+                said = SENTENCE_END.split(self.said + ready)[-1]
+                asked = self._meant(asked, phrase, said)
+                if not is_on_surface(said + phrase):
                     asked = at_level(asked, self.level)
                 scene = scene_of(asked)
                 if scene:

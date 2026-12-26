@@ -4,8 +4,11 @@ value of the forecast can always be shown on the map."""
 import re
 from collections.abc import Iterator
 
+from django.utils import timezone
+
 from .scenes import at_level, at_time, is_on_surface, scene_of
 from .waters import named_in, namesakes
+from .when import time_told
 
 SUBJECTS = [(re.compile(rf"\b(?:{words})\b", re.IGNORECASE), layer) for words, layer in (
     (r"(?:phyto)?plankton", "phytoplankton"),
@@ -105,12 +108,15 @@ class Unmarked:
         asked = f"{layer}{'@' + depth if depth else ''}; {' + '.join(waters)}"
         if not on_surface:
             asked = at_level(asked, self.level)
-        scene = scene_of(at_time(asked, self.when))
+        when = time_told(sentence, "", self.when, timezone.now())
+        scene = scene_of(at_time(asked, when))
         if not scene:
             return None, None
-        # The same map again is the same scene, whatever its hours
+        # The same map again is the same scene, whatever its hours, unless the
+        # sentence tells of hours of its own
+        same = ["layer", "level", "waters", *(["from", "to"] if when != self.when else [])]
         for other in self.scenes:
-            if all(other.get(key) == scene.get(key) for key in ("layer", "level", "waters")):
+            if all(other.get(key) == scene.get(key) for key in same):
                 return other, where
         if len(self.scenes) >= MOST:
             return None, None
