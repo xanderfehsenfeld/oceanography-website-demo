@@ -175,6 +175,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
 
   return (
     <AskProvider
+      water={pick?.water.name ?? null}
       contextFor={contextFor}
       onQuestion={lookThere}
       onScene={(scene) => {
