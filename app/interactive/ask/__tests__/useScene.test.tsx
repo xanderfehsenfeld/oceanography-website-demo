@@ -8,6 +8,7 @@ import { regionAt } from "@/lib/places/regions"
 
 import { WHOLE_REGION, type Scene } from "../scenes"
 import { fetchSeaFloor } from "../seaFloor"
+import { loadSmoothDrifters } from "../smoothDrifters"
 import { useScene } from "../useScene"
 import type { OceanWaters } from "../waters"
 
@@ -24,7 +25,7 @@ vi.mock("@/lib/places/regions", async (original) => ({
 }))
 vi.mock("../seaFloor", () => ({ fetchSeaFloor: vi.fn() }))
 vi.mock("../smoothDrifters", () => ({
-  loadSmoothDrifters: () => new Promise(() => undefined),
+  loadSmoothDrifters: vi.fn(() => new Promise(() => undefined)),
   smoothPaths: () => new Promise(() => undefined),
 }))
 
@@ -170,4 +171,89 @@ test("a water without a tide of its own has it from the map's frames", async () 
   act(() => result.current.setHour(hour + 1))
   expect(result.current.hour).toBe(hour + 1)
   expect(result.current.tide).toBe(before)
+})
+
+test("drifters that all come in later start with the first of them", async () => {
+  // East of -122 is the bay: one comes in after 6 hours, the other after 9
+  vi.mocked(regionAt).mockImplementation((_, lng) =>
+    lng > -122 ? { id: "a", name: "Bay" } : null
+  )
+  const HOUR = 3_600_000
+  const start = Date.parse(START)
+  const hours = [...Array(25).keys()]
+  const comingInAt = (at: number) =>
+    Float32Array.from(hours, (hour) => -122 + (hour - at + 0.5) * 0.001)
+  vi.mocked(loadSmoothDrifters).mockResolvedValue({
+    times: hours.map((hour) => start + hour * HOUR),
+    lon: [comingInAt(6), comingInAt(9)],
+    lat: [6, 9].map(() => new Float32Array(25).fill(47.5)),
+    perHour: 1,
+  })
+  const waters = {
+    grid: {},
+    shapes: [
+      {
+        water: { id: "a", name: "Bay", cells: 1 },
+        polygon: [
+          [
+            [-122, 47],
+            [-121.9, 48],
+          ],
+        ],
+      },
+    ],
+  } as unknown as OceanWaters
+  const result = show(
+    {
+      layer: "drifters",
+      water: "Bay",
+      waters: ["a"],
+      from: START,
+      to: "2026-12-25T00:00:00Z",
+    },
+    waters
+  )
+  const starts = () => result.current.drifts?.map(({ hours }) => hours[0])
+  await waitFor(() => expect(starts()).toEqual([0, 3]))
+  expect(result.current).toMatchObject({
+    from: start + 6 * HOUR,
+    span: 18,
+    comeLater: true,
+  })
+
+  // Only the end is moved: the one that comes later is still there
+  act(() => result.current.setHours(start + 6 * HOUR, start + 20 * HOUR))
+  expect(starts()).toEqual([0, 3])
+  expect(result.current).toMatchObject({ from: start + 6 * HOUR, span: 14 })
+
+  // From when one is there already it is as asked
+  act(() => result.current.setHours(start + 8 * HOUR, start + 20 * HOUR))
+  expect(starts()).toEqual([0])
+  expect(result.current).toMatchObject({
+    from: start + 8 * HOUR,
+    comeLater: false,
+  })
+})
+
+test("drifters released after the hours asked for begin start with their release", async () => {
+  vi.mocked(regionAt).mockReturnValue({ id: "a", name: "Bay" })
+  const HOUR = 3_600_000
+  const release = Date.parse(START) + 24 * HOUR
+  vi.mocked(loadSmoothDrifters).mockResolvedValue({
+    times: [0, 1, 2, 3, 4].map((hour) => release + hour * HOUR),
+    lon: [new Float32Array(5).fill(-122)],
+    lat: [new Float32Array(5).fill(47.5)],
+    perHour: 1,
+  })
+  const result = show(
+    { layer: "drifters", from: START, to: "2026-12-25T04:00:00Z" },
+    { grid: {}, shapes: [] } as unknown as OceanWaters
+  )
+  await waitFor(() => expect(result.current.drifts).toHaveLength(1))
+  // They are there from then on, and do not come in from elsewhere
+  expect(result.current).toMatchObject({
+    from: release,
+    span: 4,
+    comeLater: false,
+  })
 })
