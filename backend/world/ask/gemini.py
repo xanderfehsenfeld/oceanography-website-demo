@@ -18,7 +18,7 @@ from django.db import connections
 from django.utils import timezone
 
 from . import claude, lines, tools
-from .cited import Cited
+from .cited import ONE_DRIFTER, Cited
 from .scenes import (DRIFTERS, FIELDS, OTHERS, Marks, at_time, level_asked, scene_of,
                      variable_asked)
 from .unmarked import Unmarked
@@ -165,6 +165,7 @@ What to say
   one goes further as the crow flies, name it too. Mark each with its own id. An
   id is only for the mark: never write one in the text. Right:
   [The longest path I found is 85 km](show: v7). Wrong: drifter v7.
+  The fastest one is water_speed's: each of its fastest hours has the id of the very drifter.
 - Drifters are simulated particles that follow the surface water. A drifter's track
   length is how far it travels. There are only drifters in Puget Sound and in Willapa
   Bay with Grays Harbor.
@@ -560,8 +561,9 @@ def _converse(model, contents, question, meant, about, level, when, cited, deadl
                 elif part.get("text") and not part.get("thought") and not calls:
                     text, scenes = marks.feed(part["text"])
                     # A speed has no map of its own: the drifters show it,
-                    # whatever the model marks
-                    if lead and (scene := scene_of(lead)):
+                    # whatever the model marks. A question about one of them gets
+                    # that one, which the model marks
+                    if lead and not ONE_DRIFTER.search(question) and (scene := scene_of(lead)):
                         yield {"scene": {"id": 0, **scene}}
                     lead = None
                     yield from ({"scene": scene} for scene in scenes)
