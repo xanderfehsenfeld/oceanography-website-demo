@@ -306,6 +306,9 @@ from its logs in `~/.claude/projects`. With `--publish` it also writes them in a
 comment on each pull request (one, which later runs update) and updates the badge
 above. It has to run on the computer where the work was done, with `gh` signed in.
 
+Claude Code runs it by itself, in the background, after each `git push` and
+`gh pr create` (the hook in `.claude/settings.json`, which needs `jq` and `flock`).
+
 - A reply counts for the pull request of the branch it was written on. What was
   done on `main` is only in the total.
 - The logs are deleted after about a month, so the counts are kept by day in

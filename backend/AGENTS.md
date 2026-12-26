@@ -147,3 +147,8 @@ If making edits
 Contact / further guidance
 
 If additional coverage is desired (CI, linting, or end-to-end testing), say which area to add and Copilot can add recommended configs or workflows.
+
+## After opening a pull request
+
+Claude Code has nothing to do: a hook puts the AI tokens used in a comment on it.
+The root `AGENTS.md` has the details.
