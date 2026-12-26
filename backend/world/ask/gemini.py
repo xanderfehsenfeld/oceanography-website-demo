@@ -1,6 +1,7 @@
 """The conversation with the model: it picks tools, we run them, it answers, and
 the answer is passed on as it is written. Claude is asked first, while it has
-credits (claude.py), and else Gemini, whose form the conversation is kept in.
+credits (claude.py), but for simple questions, and else Gemini, whose form the
+conversation is kept in.
 https://aistudio.google.com/api-reference/generate-content"""
 
 import json
@@ -53,6 +54,20 @@ OTHER_SUBJECTS = re.compile(
     r"\b(where is|speed|fast|currents?|drifters?|usual|common|normal|typical|standard|samples?|"
     r"history|record|19\d\d|20\d\d|calculat\w*|comput(e[ds]?|ing)|simulat\w*|work(s|ed)? out|"
     r"handle[ds]?|formulas?|equations?|the model|grids?|cells?|mesh|resolution|goes in ?to)\b", re.IGNORECASE)
+
+# One fact about one thing, which one look-up gives: Gemini is quicker at those.
+# It is less careful than Claude where an answer has to be put together
+SIMPLE = re.compile(
+    r"\s*(when (is|are|was|does)|how (deep|warm|cold|salty|high|low|big|large|windy)\b|"
+    r"what('s| is| are) the (tides?|temperature|salinity|depth|wind|deepest)|"
+    r"which rivers?|where is the (deepest|warmest|coldest|saltiest|freshest))", re.IGNORECASE)
+NOT_SIMPLE = re.compile(
+    r"\b(why|how come|compared?|differ\w*|than|usual\w*|unusual\w*|normal\w*|typical\w*|plumes?|"
+    r"drift\w*|bloom|safe\w*|spill\w*|rescue|chang\w*|trend|caus\w*|affect\w*|mean for|everything|"
+    r"samples?|model|and (why|how|what|where))\b", re.IGNORECASE)
+SIMPLE_WORDS = 14
+JUST_THAT = ("[Answer just this, in one or two sentences. Leave out the rest of what was looked up, "
+             "such as real samples and the wind.]")
 
 INSTRUCTIONS = """\
 You answer questions about the ocean data on the LiveOcean website: Puget Sound,
@@ -207,6 +222,19 @@ Show it on the map
   must be about the main point and the water asked about. Do not mention the marks.
 - Mark nothing that the forecast does not have, such as past years."""
 
+# Claude is thorough, and the reader waits for every word and every look: after it
+# has thought, its text comes all at once, when the last word is written
+BRIEF = """
+
+Be quick and brief. This goes before what is said above about how much to tell:
+- Ask for all you need in one go. Look again only if the question cannot be answered without it.
+- A simple question gets one or two sentences. Any other gets at most 100 words in all, in two
+  short paragraphs: the answer, then the one or two things that matter most for it.
+- One number for each thing you tell, and no list of all the values, depths or times.
+- A real sample gets one short sentence, and general knowledge one, unless the question is why.
+- Two to four marks.
+Only a question that says that everything was asked for gets a long answer."""
+
 EVERYTHING = re.compile(
     r"\b(everything|(every|each) (single )?(variable|measure\w*)|(all|full|complete) (of )?"
     r"(the |your )?(data|variables|report|numbers|details))\b", re.IGNORECASE)
@@ -243,7 +271,7 @@ def _reply(model, contents, seconds_left, mode, now) -> Iterator[dict | None]:
     clock = f"[It is now {now:%A %Y-%m-%d %H:%M} Pacific time.]"
     if model == settings.CLAUDE_MODEL:
         pieces = claude.generate(
-            model, instructions, contents, clock, seconds_left, WRITING_SECONDS, mode)
+            model, instructions + BRIEF, contents, clock, seconds_left, WRITING_SECONDS, mode)
     else:
         pieces = _generate(model, instructions, contents, clock, seconds_left, mode)
     yield from _with_signs_of_life(pieces)
@@ -343,10 +371,18 @@ def _look_up(calls) -> Iterator[dict]:
     return results
 
 
-def models() -> list[str]:
+def is_simple(question) -> bool:
+    return (len(question.split()) <= SIMPLE_WORDS and bool(SIMPLE.match(question))
+            and not NOT_SIMPLE.search(question))
+
+
+def models(question="") -> list[str]:
     """Those that can be asked, in order"""
-    return [*([settings.CLAUDE_MODEL] if settings.CLAUDE_API_KEY else []),
-            *(settings.GEMINI_MODELS if settings.GEMINI_API_KEY else [])]
+    claudes = [settings.CLAUDE_MODEL] if settings.CLAUDE_API_KEY else []
+    geminis = settings.GEMINI_MODELS if settings.GEMINI_API_KEY else []
+    if is_simple(question):
+        return [*geminis[:1], *claudes, *geminis[1:]]
+    return [*claudes, *geminis]
 
 
 def answer(messages, context="") -> Iterator[dict]:
@@ -417,10 +453,12 @@ def answer(messages, context="") -> Iterator[dict]:
             for name, arguments, result in found]
     if EVERYTHING.search(question):
         contents[-1]["parts"].append({"text": LEAVE_NOTHING_OUT})
+    elif is_simple(question):
+        contents[-1]["parts"].append({"text": JUST_THAT})
     level, when = level_asked(question), time_asked(question, timezone.now())
     about = waters or named_in(context, meant)
     asking = contents, question, meant, about, level, when, cited
-    *others, last = models()
+    *others, last = models(question)
     for model in others:
         try:
             yield {"model": model}

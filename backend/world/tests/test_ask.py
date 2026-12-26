@@ -600,6 +600,17 @@ class AskViewTests(TestCase):
         self.assertEqual(self.client.post(
             "/api/ask", "[]", content_type="application/json").status_code, 400)
 
+    @override_settings(CLAUDE_API_KEY="key", GEMINI_MODELS=["one", "two"])
+    def test_simple_questions_are_for_gemini(self):
+        claude = "claude-opus-5-6"
+        for question in ("When is the next high tide in Seattle?", "How deep is Hood Canal?",
+                         "Which rivers feed Budd Inlet?"):
+            self.assertEqual(gemini.models(question), ["one", claude, "two"], question)
+        for question in ("Why is Hood Canal low in oxygen?", "Where is the Fraser River plume?",
+                         "How warm is Hood Canal compared to Dabob Bay?",
+                         "Tell me everything", "What is Hood Canal like right now?"):
+            self.assertEqual(gemini.models(question), [claude, "one", "two"], question)
+
     def test_only_the_website_may_ask_from_a_browser(self):
         site = "dreamy-dragon-8b4e86.netlify.app"
         for origin, may in {f"https://{site}": True, f"https://deploy-preview-1--{site}": True,

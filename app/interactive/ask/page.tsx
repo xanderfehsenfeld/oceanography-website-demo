@@ -51,15 +51,16 @@ export default function Ask() {
           coast.
         </p>
         <p>
-          Anthropic&apos;s Claude, or Google&apos;s Gemini when Claude is not
-          available, chooses what to look up and words the answer; &ldquo;Data
-          used&rdquo; under it says what it looked up. Background, such as which
-          rivers feed a bay, comes from what it knows in general, and it says
-          so. How the model works something out comes from notes that Claude
-          made by reading LiveOcean&apos;s code; &ldquo;In the code&rdquo; links
-          to the lines they rest on. It can be wrong. Anthropic, Google or both
-          may read and keep what you type, so leave out anything personal. Not
-          for navigation, spill response or rescue.
+          Anthropic&apos;s Claude, or Google&apos;s Gemini for simple questions
+          and when Claude is not available, chooses what to look up and words
+          the answer; &ldquo;Data used&rdquo; under it says what it looked up.
+          Background, such as which rivers feed a bay, comes from what it knows
+          in general, and it says so. How the model works something out comes
+          from notes that Claude made by reading LiveOcean&apos;s code;
+          &ldquo;In the code&rdquo; links to the lines they rest on. It can be
+          wrong. Anthropic, Google or both may read and keep what you type, so
+          leave out anything personal. Not for navigation, spill response or
+          rescue.
         </p>
       </AskExplorer>
     </ExplorerPage>

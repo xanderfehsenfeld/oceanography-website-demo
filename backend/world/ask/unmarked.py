@@ -46,6 +46,8 @@ WORDS = re.compile(rf"{WORD}(?:[ ]{WORD}){{0,8}}")
 # A phrase does not end with these
 LOOSE_END = re.compile(r"(?: (?:is|are|was|the|a|an|in|at|of|to|and|by|from|with|on|currently|now))+$",
                        re.IGNORECASE)
+# "5:00 PM" is not cut after the 5
+REST_OF_TIME = re.compile(r"(?<=\d):\d\d(?: ?[AP]M\b)?")
 MOST = 10
 
 
@@ -62,6 +64,8 @@ def _phrase(sentence, subject) -> tuple[int, int] | None:
         return None
     if not words:
         return None
+    if rest := REST_OF_TIME.match(plain, words.end()):
+        return words.start(), rest.end()
     return words.start(), words.start() + len(LOOSE_END.sub("", words[0]))
 
 

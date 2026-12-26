@@ -54,6 +54,7 @@ In Ask the Data (`WaterMap.tsx`, `scenes.ts`) one question and its answer are on
 
 - The camera flies to the water the question names while the answer is worked out, already tilted if the answer is likely to need it (`wantsTilt`). If it will likely be drifters, which leave that water, it waits for the answer (`wantsDrifters`).
 - What comes with the answer (`isArriving`) is shown from there. The camera moves a second time only if the answer cannot be seen from where it is: out of view or a speck (`isInView`), or needing a tilt on a flat map.
+- Until there is something of the answer to show, light sweeps over all the water (`ShimmerLayer`, `isLoading`), like a skeleton. It asks for its own frames, so nothing in React changes meanwhile, and it stands still with reduced motion.
 - Pointing at a phrase moves nothing. A click on one may fly to it, once.
 - What is pointed at is shown only until the pointer leaves it. Then the scene last picked is back as it was, with its hour and the sea floor's switch.
 - The × clears the data and leaves the camera (`staysPut`). "Clear" starts the page over, and goes back to the opening view.

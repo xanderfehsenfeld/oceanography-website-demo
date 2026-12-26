@@ -32,6 +32,7 @@ import {
 import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 import { useWideWindow } from "@/components/map/deck/land/map-frame"
 import { pathwaysOriginAt } from "@/components/map/deck/pathways-map"
+import { ShimmerLayer } from "@/components/map/deck/shimmer-layer"
 import { ShoreLineExtension } from "@/components/map/deck/smooth-mask"
 import { depthZ } from "@/components/map/deck/terrain"
 import {
@@ -95,6 +96,11 @@ const PLUME: Record<"light" | "dark", RGB> = {
   light: [4, 120, 87],
   dark: [110, 231, 183],
 }
+/** Light that sweeps over the water while an answer is worked out */
+const SHIMMER: Record<"light" | "dark", [...RGB, number]> = {
+  light: [255, 255, 255, 170],
+  dark: [186, 230, 253, 95],
+}
 const shoreLine = new ShoreLineExtension()
 /** The pointer must move this far for other drifters, screen pixels */
 const LOOK_AGAIN_PX = 4
@@ -149,6 +155,7 @@ export default function WaterMap({
   isPointedAt = false,
   isPeek,
   isArriving,
+  isLoading = false,
   staysPut,
   stage,
   onLook,
@@ -178,6 +185,8 @@ export default function WaterMap({
   isPeek: boolean
   /** It came with an answer: the camera stays if it can be seen from there */
   isArriving: boolean
+  /** An answer is on its way: all the water shimmers */
+  isLoading?: boolean
   /** Closing what is shown leaves the camera where it is */
   staysPut: boolean
   stage: ReturnType<typeof useScene>
@@ -593,6 +602,20 @@ export default function WaterMap({
                 reducedMotion ? 1 : pickedOpacity,
                 raised ? ON_TOP : FLAT
               )
+            : []),
+          // Over whatever is shown until then
+          ...(isLoading
+            ? [
+                new ShimmerLayer<WaterShape>({
+                  id: "water-loading",
+                  data: waters.shapes,
+                  getPolygon: ({ polygon }) => polygon as never,
+                  getFillColor: SHIMMER[theme],
+                  updateTriggers: { getFillColor: theme },
+                  parameters: heights ? ON_TOP : FLAT,
+                  isStill: reducedMotion,
+                }),
+              ]
             : []),
         ]
       }}

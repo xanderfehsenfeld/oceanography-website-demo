@@ -30,6 +30,7 @@ import {
   useAskEnabled,
   useChoices,
   useHasConversation,
+  useIsWorkingItOut,
 } from "./AskChat"
 import { withGridIn } from "./gridCells"
 import { placeFinder, sceneOfPlace, type Place } from "./places"
@@ -285,6 +286,7 @@ function AskMap({
   const [showPlumes, setShowPlumes] = useState(true)
   const hasConversation = useHasConversation()
   const choices = useChoices()
+  const isWorkingItOut = useIsWorkingItOut()
   const aui = useAui()
   const isWide = useWideWindow()
   const answer = useScene(asked, waters.data ?? null, isPointedAt)
@@ -484,6 +486,8 @@ function AskMap({
               isPointedAt={isPointedAt}
               isPeek={isPeek}
               isArriving={isArriving}
+              // Then until what the answer shows is there to be drawn
+              isLoading={isWorkingItOut || (isArriving && answer.isWaiting)}
               // Until the conversation is cleared
               staysPut={hasConversation}
               stage={stage}

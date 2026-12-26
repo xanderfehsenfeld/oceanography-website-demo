@@ -96,7 +96,8 @@ deploying. `archive_drifters --from-cache` archives the past forecasts that
 read-only tools in `world/ask/tools.py`, we run them, and it words the answer;
 it never sees the database. To let it answer something new, add a tool there.
 
-It is off until there is a key of either. Claude is asked first; Gemini when
+It is off until there is a key of either. Claude is asked first, and Gemini for
+simple questions (`is_simple` in `ask/gemini.py`), which it answers faster, or when
 Claude has no credits left, has reached a limit, or does not work. Settings, in
 `.env` locally and in the `django_settings` secret in production:
 
