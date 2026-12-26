@@ -29,7 +29,7 @@ from . import digest, fields, how, ocean, samples
 from .places import find, km_between
 from .plumes import COMPASS, plumes_now, rivers_near
 from .regions import DATA, UNNAMED, region_at, regions, water_name
-from .waters import UnknownWater, find_water
+from .waters import UnknownWater, find_land, find_water, lands, waters_round
 
 AREAS = {
     "puget_sound": "PS_tracks.json",
@@ -121,6 +121,15 @@ def _cells(water):
     if not inside.any():
         raise ToolError(f"{name} is too small for the model's grid: ask about the water around it")
     return name, values, inside
+
+
+def _digest_of(manifest, name) -> dict:
+    """What the pipeline worked out for a water, by its name on the map"""
+    found = digest.read(manifest)["waters"].get(name)
+    if found is None:
+        raise ToolError(f"the forecast's digest has nothing about {name}: the ocean pipeline has "
+                        "to run again. Say that this is missing just now")
+    return found
 
 
 @lru_cache(maxsize=3)
@@ -650,7 +659,7 @@ def how_usual(water, variable, below=None, above=None):
         result[f"years_with_any_{word}_{limit:g}"] = [
             y for y, v in years.items() if hit(np.array(v), limit).any()]
 
-    report = digest.of_water(fields.latest(), name) or {}
+    report = _digest_of(fields.latest(), name)
     key, level = ("oxygen", "bottom") if variable == "bottom_oxygen" else (variable, "surface")
     forecast = report.get("days", {}).get(key, {}).get(level)
     if forecast:
@@ -660,8 +669,8 @@ def how_usual(water, variable, below=None, above=None):
     ranked = report.get("usual", {}).get(variable)
     result["forecast_each_day_against_the_record"] = [
         _rank_in_words(variable, p) for p in ranked["percentile"]] if ranked else (
-        "not known: the forecast's model differs from the record's in this, or it was not "
-        "worked out. Tell what the record says, not whether the forecast is unusual")
+        "not known: the forecast's model differs from the record's in this. Tell what the "
+        "record says, not whether the forecast is unusual")
     return result
 
 
@@ -892,19 +901,9 @@ def _turns(start, levels):
 STATIONS = {"seattle": "seattle", "toke point": "tokepoint", "tokepoint": "tokepoint"}
 
 
-def sea_level(manifest, name, inside):
-    """The hourly sea level in a water, whose it is and, when that is only the
-    nearest station's, how far off that is"""
-    found = digest.of_water(manifest, name)
-    if found and found.get("sea_level_m"):
-        return name, found["sea_level_m"], None
-    if not manifest.get("tides"):
-        raise ToolError("this forecast has no tides")
-    g = fields.grid()
-    lat, lon = float(g["lat"][inside].mean()), float(g["lon"][inside].mean())
-    km, station = min(((km_between(lat, lon, t["lat"], t["lon"]), t)
-                       for t in manifest["tides"]), key=lambda pair: pair[0])
-    return station["label"], station["values"], round(km)
+def sea_level(manifest, name) -> list[float | None]:
+    """The hourly sea level in a water"""
+    return _digest_of(manifest, name)["sea_level_m"]
 
 
 def _tide_now(start, levels):
@@ -928,20 +927,16 @@ def tide_forecast(water="seattle"):
     manifest = fields.latest()
     start = datetime.fromisoformat(manifest["start"])
     asked = str(water).strip().lower()
-    result = {}
     if asked in STATIONS:
         station = next((t for t in manifest.get("tides", []) if t["id"] == STATIONS[asked]), None)
         if station is None:
             raise ToolError("this forecast has no tide there")
         name, levels = station["label"], station["values"]
     else:
-        found, _, inside = _cells(water)
-        name, levels, km = sea_level(manifest, found, inside)
-        if km is not None:
-            result["instead_of"] = (f"{found}: the nearest station, {km} km away. "
-                                    "High and low water are at other times there")
+        name, _, _ = _cells(water)
+        levels = sea_level(manifest, name)
     passed, coming = _turns(start, levels)
-    return {"water": name, **result, **(_tide_now(start, levels) or {}),
+    return {"water": name, **(_tide_now(start, levels) or {}),
             "already_passed": passed, "coming": coming,
             "note": "The model's hourly sea level, so times are to the nearest hour. Heights "
                     "are from about mean sea level, not the chart datum of tide tables."}
@@ -1108,34 +1103,8 @@ def _wind(manifest, inside):
                      "from": "the National Weather Service", "wind": rows}
 
 
-LIVE = [("temp", "surface"), ("salt", "surface"), ("phytoplankton", "surface"),
-        ("oxygen", "bottom"), ("ARAG", "surface")]
-
-
-def _live_report(manifest, inside):
-    """The most telling values as they are now, for a forecast without a
-    digest: one map of each, as each takes a second or so to fetch"""
-    def now(choice):
-        variable, level = choice
-        step = fields.step_now(fields.forecast_steps(manifest, variable, level))
-        return fields.mean(fields.forecast_field(manifest, variable, level, step), inside)
-
-    with ThreadPoolExecutor(len(LIVE)) as pool:
-        means = list(pool.map(now, LIVE))
-    area = fields.grid()["area"]
-    _, plumes = plumes_now()
-    covered = {p["river"]: round(100 * float(
-        area[p["cells"]][inside[p["cells"]]].sum() / area[inside].sum())) for p in plumes}
-    return {"only_now": {f"{variable} at the {level}, {FORECAST_UNITS[variable]}": round(value, 2)
-                         for (variable, level), value in zip(LIVE, means) if value is not None},
-            "river_plumes_percent_of_it_covered_now":
-                {river: percent for river, percent in covered.items() if percent} or "none"}
-
-
-def _forecast_report(manifest, name, inside):
-    found = digest.of_water(manifest, name)
-    if not found:
-        return _live_report(manifest, inside)
+def _forecast_report(manifest, name):
+    found = _digest_of(manifest, name)
     first = datetime.fromisoformat(manifest["start"])
     return {
         "days": [f"24 hours from {_pacific(first + timedelta(days=d))}" for d in range(3)],
@@ -1170,7 +1139,7 @@ def water_report(water):
     beside = run("samples_against_model", {"water": name})
     report = {
         "water": name, "km2": round(float(fields.grid()["area"][inside].sum()), 1),
-        "forecast": _forecast_report(manifest, name, inside),
+        "forecast": _forecast_report(manifest, name),
         "tide": {k: v for k, v in run("tide_forecast", {"water": name}).items()
                  if k != "already_passed"},
         "wind": _wind(manifest, inside) or "none near",
@@ -1199,8 +1168,6 @@ def water_report(water):
 def notable_now():
     manifest = fields.latest()
     found = digest.read(manifest)
-    if not found:
-        raise ToolError("not worked out for this forecast: use rank_waters_now")
     rows = [{**{k: v for k, v in row.items() if k != "percentile_for_the_season"},
              **({"against_the_season": _rank_in_words(
                  row["variable"], row["percentile_for_the_season"])} if "variable" in row else {})}
@@ -1212,12 +1179,25 @@ def notable_now():
 
 # ------------------------------------------------------------------- general
 
+MAX_LANDS = 8
+
+
 def find_place(name):
-    found = find(str(name))
-    if not found:
-        raise ToolError("no such place in the site's list: use coordinates you know, "
-                        "and say that you did")
-    return {"places": found}
+    asked = str(name).strip().lower()
+    exact = find_land(asked)
+    on_land = [exact] if exact else sorted(
+        (land for low, land in lands().items() if asked and asked in low),
+        key=lambda land: len(land["name"]))[:MAX_LANDS]
+    found = find(asked)
+    if not found and not on_land:
+        raise ToolError("no such place in the site's list: name the waters beside it that you "
+                        "know, or use coordinates, and say that you did")
+    return {**({"places": found} if found else {}),
+            **({"on_land": [{**{k: land[k] for k in ("name", "kind", "lat", "lon") if k in land},
+                             "waters_around_it": waters_round(land)[:MAX_LANDS]}
+                            for land in on_land],
+                "note": "The name of a place on land can be given as the water: it stands for "
+                        "all the waters around it."} if on_land else {})}
 
 
 def list_data():
@@ -1261,7 +1241,8 @@ _WATER = {
               "a bay, strait or channel, such as Dabob Bay; a basin: Hood Canal, Main Basin, "
               "South Sound, Whidbey Basin or Admiralty Inlet; Puget Sound or Salish Sea for all "
               "of it; on the open coast: Oregon shelf, Washington shelf, Vancouver Island shelf, "
-              "Open ocean, Open ocean off Washington; or everywhere"},
+              "Open ocean, Open ocean off Washington; or everywhere. Also an island or a town by "
+              "the sea, for the waters around it: San Juan Islands, Orcas Island, Seattle"},
     "area": _CIRCLE["area"], "first_date": _CIRCLE["first_date"],
     "last_date": _CIRCLE["last_date"],
 }
@@ -1292,7 +1273,9 @@ _TOOLS = [
     _tool(notable_now, "What stands out in the forecast over all waters: the most unusual for "
           "the season, and low oxygen. For questions such as what is interesting now."),
     _tool(list_data, "What data there is and which dates it covers."),
-    _tool(find_place, "Coordinates of a named bay, inlet, strait or city.",
+    _tool(find_place, "Looks a place up by its name: where a bay, inlet or strait is, and "
+          "for an island, a town or another place on land which waters are around it. For a place "
+          "that the other tools do not know.",
           {"name": {"type": "STRING"}}, ["name"]),
     _tool(drifters_released_near,
           "Where surface water from a place goes: the simulated drifters released within a "

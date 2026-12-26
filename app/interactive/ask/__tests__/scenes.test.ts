@@ -6,6 +6,7 @@ import {
   boundsRound,
   circleRound,
   meansThePick,
+  namesOf,
   parseAnswer,
   pitchFor,
   tideIn,
@@ -53,6 +54,7 @@ const named = [
   water("shelf", "Washington shelf"),
 ]
 const waters = {
+  lands: [],
   byId: new Map(named.map((w) => [w.id, w])),
   grid: {
     regions: [
@@ -108,6 +110,24 @@ describe("the waters a question names", () => {
       "madison-bay",
     ])
     expect(watersNamedIn("Is Port Madisonville nice?", waters)).toEqual([])
+  })
+
+  test("can be those round a place on land, which is no water itself", () => {
+    const withLands = {
+      ...waters,
+      lands: [
+        { name: "Orcas Island", waters: ["shelf", "gone"] },
+        { name: "Hood Canal", waters: ["shelf"] },
+        { name: "Shoreline", waters: ["shelf"], quiet: true },
+      ],
+    }
+    const namedIn = (text: string) => watersNamedIn(text, withLands)
+    expect(namedIn("Currents around orcas island")).toEqual(["shelf"])
+    expect(namedIn("How is Hood Canal?")).toEqual(["hood"])
+    expect(namedIn("Is the shoreline steep?")).toEqual([])
+    expect(namesOf(withLands).map(([name]) => name)).not.toContain(
+      "orcas island"
+    )
   })
 
   test("can be a region, or one of two of the same name", () => {

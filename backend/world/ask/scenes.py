@@ -82,14 +82,10 @@ def _window(text) -> tuple[datetime, datetime]:
 def _tide(name, numbers) -> dict:
     """The sea level over the whole forecast, to go with the scene's time"""
     manifest = fields.latest()
-    inside = fields.cells_in(numbers)
-    if not inside.any():
+    if not fields.cells_in(numbers).any():
         return {}
-    try:
-        where, levels, _ = tools.sea_level(manifest, name, inside)
-    except tools.ToolError:
-        return {}
-    return {"tide": {"where": where, "start": manifest["start"], "metres": levels}}
+    return {"tide": {"where": name, "start": manifest["start"],
+                     "metres": tools.sea_level(manifest, name)}}
 
 
 def _rivers(numbers) -> dict:

@@ -31,7 +31,18 @@ export interface WaterBorder {
   path: Ring
 }
 
+/** A place on land by the sea (scripts/places/build-lands.ts) */
+export interface Land {
+  name: string
+  /** The ids of the waters round it, the largest share first */
+  waters: string[]
+  /** Not to be looked for in a question: it can be an ordinary word */
+  quiet?: boolean
+}
+
 export interface OceanWaters {
+  /** What a question can name besides the waters; not to be picked itself */
+  lands: Land[]
   grid: RegionGrid
   byId: Map<string, Water>
   shapes: WaterShape[]
@@ -77,13 +88,16 @@ export function decodeOutlines(file: OutlinesFile) {
 }
 
 export async function fetchWaters(): Promise<OceanWaters> {
-  const [grid, response] = await Promise.all([
+  const [grid, response, lands] = await Promise.all([
     loadRegions("/data/ocean-waters.bin"),
     fetch("/data/ocean-waters.json"),
+    fetch("/data/lands.json"),
   ])
-  if (!grid || !response.ok) throw new Error("The waters could not be loaded")
+  if (!grid || !response.ok || !lands.ok)
+    throw new Error("The waters could not be loaded")
   return {
     grid,
+    lands: (await lands.json()) as Land[],
     ...decodeOutlines((await response.json()) as OutlinesFile),
   }
 }

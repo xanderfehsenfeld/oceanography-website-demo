@@ -119,8 +119,10 @@ here; the page only draws and asks:
   no tracer for each river.
 - `ask/digest.py` reads `forecast/<date>/digest.json`, which the forecast job
   writes (`oceanpipe/digest.py`): averages, sea level and what is unusual for
-  each water. Without it `water_report` works the main numbers out itself,
-  which is slower.
+  each water, and for the waters around each island and town by the sea
+  (`world/data/lands.json`, written by `pnpm run lands:build`). It has to be
+  there: without it the tools that need it say so. After a change to the waters
+  or the lands, run the forecast job again with `--force`.
 - `ask/samples.py` has the bottle and CTD casts of 2013-2023, in
   `world/data/samples.json.gz`, written by `pnpm run samples:build`.
 - `ask/scenes.py` is what the map shows for a phrase. Gemini marks phrases as

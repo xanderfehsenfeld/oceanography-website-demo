@@ -14,7 +14,7 @@ export const SceneContext = createContext<{
   point: (place: Place | null) => void
   /** Finds the places that a text names; null until they are loaded */
   find: ((text: string) => Piece[]) | null
-  /** Takes the map to one of them */
+  /** Takes the map to one of them, and picks it if it is one water */
   visit: (name: string, place: Place) => void
 }>({
   shown: null,

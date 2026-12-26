@@ -5,7 +5,8 @@ that the website's assistant can answer about any of them at once
   forecast/<YYYY-MM-DD>/digest.json
 
 For each water that can be asked about (world/ask/waters.py: about 1,200 bays
-and straits, Puget Sound's basins, and groups such as the Salish Sea):
+and straits, Puget Sound's basins, and groups such as the Salish Sea) and for
+the waters round each island and town by the sea (world/data/lands.json):
 
   - the mean of each variable at each level on each of the three days, and
     where at the surface it is highest and lowest;
@@ -42,14 +43,12 @@ from world.ask.fields import grid
 from world.ask.ocean import decode_table, fetch_bytes, fetch_json
 from world.ask.plumes import find_plumes
 from world.ask.regions import regions
-from world.ask.waters import GROUPS, all_waters, numbers_of
+from world.ask.waters import GROUPS, all_waters, lands, numbers_of
 
 from .common import OUT_DIR, write_json
 from .outlook import COMPARABLE, calendar_day, in_window, rank
 
 DAYS = 3
-# A water of fewer cells says more about the shore than about the water
-MIN_CELLS = 4
 # Only waters this large are listed as notable
 NOTABLE_KM2 = 10
 HYPOXIC = 62.5  # mmol/m³: 2 mg/L
@@ -82,7 +81,7 @@ class Waters:
         for name in names:
             _, numbers = numbers_of(name)
             cells = np.flatnonzero(np.isin(g["water"], list(numbers)))
-            if cells.size >= MIN_CELLS:
+            if cells.size:
                 self.names.append(name)
                 self.cells.append(cells)
                 self.numbers.append(numbers)
@@ -199,7 +198,7 @@ def build(manifest: dict, read: Read, read_surface: Read, surface: dict,
     started = time.time()
     g = grid()
     forecast = Forecast(manifest, read)
-    waters = Waters(names or all_waters())
+    waters = Waters(names or [*all_waters(), *(land["name"] for land in lands().values())])
     first = dt.datetime.fromisoformat(manifest["start"])
     out: dict[str, dict] = {
         name: {"km2": round(area, 1), "cells": int(cells.size), "days": {}}
@@ -282,8 +281,9 @@ def notable(out: dict) -> list[dict]:
     each variable in a water"""
     found = []
     for name, water in out.items():
-        # The groups are made of waters that are here themselves
-        if water["km2"] < NOTABLE_KM2 or name.lower() in GROUPS:
+        # The groups, and what is round a place on land, are made of waters
+        # that are here themselves
+        if water["km2"] < NOTABLE_KM2 or name.lower() in GROUPS or name.lower() in lands():
             continue
         for var, usual in water.get("usual", {}).items():
             percentiles = [p for p in usual["percentile"] if p is not None]

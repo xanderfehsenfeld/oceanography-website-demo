@@ -116,7 +116,8 @@ function Spans({ block, scenes }: { block: Block; scenes: Scene[] }) {
   })
 }
 
-/** A water or a river: pointed at, it is outlined on the map */
+/** A water or a river: pointed at, it is outlined on the map. A click goes
+ * there, and picks a water for the next question */
 function PlaceName({ name, place }: { name: string; place: Place }) {
   const { shown, point, visit } = useShownScene()
   // It can go while it is pointed at
@@ -126,7 +127,11 @@ function PlaceName({ name, place }: { name: string; place: Place }) {
     <span
       role="button"
       tabIndex={0}
-      title="Go there on the map"
+      title={
+        place.waters.length === 1
+          ? "Pick it, to ask about it"
+          : "Go there on the map"
+      }
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== " ") return
         event.preventDefault()

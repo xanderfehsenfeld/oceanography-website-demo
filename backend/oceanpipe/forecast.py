@@ -438,15 +438,12 @@ def main() -> None:
             moorings.build(date, moorings.start_of(args.out, date), args.out)
         except Exception as e:  # noqa: BLE001
             print(f"no moorings for {date}: {e}", flush=True)
-    # What it says about every named water, for the assistant (digest.py). The
-    # assistant looks things up one by one without it.
+    # What it says about every named water, for the assistant (digest.py). A
+    # forecast is not published without it: the one before stays the latest.
     if args.force or not (args.out / date.isoformat() / "digest.json").exists():
         from . import digest
 
-        try:
-            digest.write(args.out / date.isoformat())
-        except Exception as e:  # noqa: BLE001
-            print(f"no digest for {date}: {e}", flush=True)
+        digest.write(args.out / date.isoformat())
     # Point at it only if it is complete and newer than what is there
     latest = args.out / "latest.json"
     current = None

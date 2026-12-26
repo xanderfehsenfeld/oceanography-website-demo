@@ -245,6 +245,17 @@ export const viewRound = (circle: Circle): MapBounds =>
 
 export const pitchFor = ({ km }: Circle) => (km <= TILTED_KM ? PITCH : 0)
 
+/** As the assistant has them: `GROUPS` in backend/world/ask/waters.py */
+const SAN_JUANS = [
+  "Haro Strait",
+  "Rosario Strait",
+  "San Juan Channel",
+  "President Channel",
+  "Spieden Channel",
+  "Upright Channel",
+  "Lopez Sound",
+]
+
 /** What people call several waters, or one of another name, by their names */
 const ALSO_CALLED: Record<string, string[]> = {
   "salish sea": [
@@ -255,8 +266,8 @@ const ALSO_CALLED: Record<string, string[]> = {
     "San Juan Channel",
     "Puget Sound",
   ],
-  "san juan islands": ["Haro Strait", "Rosario Strait", "San Juan Channel"],
-  "san juans": ["Haro Strait", "Rosario Strait", "San Juan Channel"],
+  "san juan islands": SAN_JUANS,
+  "san juans": SAN_JUANS,
   "washington coast": ["Washington shelf"],
   "oregon coast": ["Oregon shelf"],
 }
@@ -326,7 +337,15 @@ export function watersNamedIn(
 ): string[] {
   let rest = question.toLowerCase()
   const found: string[] = []
-  for (const [name, ids] of namesOf(waters)) {
+  // A place on land means the waters round it, if no water has its name
+  const lands = waters.lands
+    .filter(({ quiet }) => !quiet)
+    .map(({ name, waters: ids }): [string, string[]] => [
+      name.toLowerCase(),
+      ids.filter((id) => waters.byId.has(id)),
+    ])
+    .sort(([a], [b]) => b.length - a.length)
+  for (const [name, ids] of [...namesOf(waters), ...lands]) {
     const at = rest.indexOf(name)
     const isWord =
       at >= 0 &&
