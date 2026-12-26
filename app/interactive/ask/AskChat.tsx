@@ -73,6 +73,20 @@ const SHOWN = 4
 const textOf = ({ content }: ThreadMessage) =>
   content.map((part) => (part.type === "text" ? part.text : "")).join("")
 
+/** Whether an answer is on its way with nothing of it to be seen yet */
+export const useIsWorkingItOut = () =>
+  useAuiState(({ thread: { isRunning, messages } }) => {
+    const last = messages.at(-1)
+    return (
+      isRunning &&
+      !(
+        last?.role === "assistant" &&
+        (textOf(last) ||
+          (last.metadata.custom.scenes as Scene[] | undefined)?.length)
+      )
+    )
+  })
+
 /** What an answer to a question about drifters opens with */
 const showsDrifters = ({ layer }: Scene) =>
   layer === "drifters" || layer === "arriving" || layer === "drifter"

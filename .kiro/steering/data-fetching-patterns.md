@@ -7,7 +7,7 @@ Data flows through three layers:
 1. **API routes / rewrites** — `next.config.mjs` proxies external backends to avoid CORS:
    - `/api/liveocean-web/:file` → UW S3 bucket (static track/time JSON files)
    - `/api/forecast/drifters/:file` — Google Cloud Run (live forecast endpoint)
-   - `/api/ask` — Google Cloud Run (the assistant, `app/interactive/ask/`; off unless the backend has a Claude or Gemini key; `/api/ask/plumes` is the river plumes on its map)
+   - `/api/ask` — Google Cloud Run (the assistant, `app/interactive/ask/`; off unless the backend has a Claude or Gemini key; `/api/ask/plumes` is the river plumes on its map. A production build reads the answers from the backend itself, `NEXT_PUBLIC_ANSWERS_URL`, as Netlify cuts them off after 30 seconds)
 
 2. **Fetch functions** in `app/interactive/fetchData.ts` — pure async functions that hit the API routes
 3. **`useFetchData` hook** — wraps fetch functions with SWR for caching and loading state

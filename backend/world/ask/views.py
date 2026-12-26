@@ -1,12 +1,15 @@
 import json
 import logging
+import re
+from functools import wraps
 from itertools import chain
 
 import requests
 from django.conf import settings
 from django.db.models import F
-from django.http import JsonResponse, StreamingHttpResponse
+from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.utils import timezone
+from django.utils.cache import patch_vary_headers
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
@@ -23,6 +26,9 @@ MAX_MESSAGES = 11
 MAX_CHARACTERS = {"user": 1000, "assistant": 12000}
 MAX_CONTEXT = 3000
 STREAM = "application/x-ndjson"
+# The website, its deploy previews, and one built on a developer's computer
+WEBSITE = re.compile(
+    r"https://([a-z0-9-]+--)?dreamy-dragon-8b4e86\.netlify\.app|http://(localhost|127\.0\.0\.1)(:\d+)?")
 
 
 def _conversation(body):
@@ -76,8 +82,26 @@ def _whole(events) -> dict:
     return {"answer": without_marks(text).strip(), "tools": used}
 
 
+def for_the_website(view):
+    """Lets the website's pages ask from the reader's browser. Through its host,
+    Netlify, an answer is cut off after 30 seconds."""
+    @wraps(view)
+    def wrapped(request):
+        origin = request.headers.get("Origin", "")
+        # The browser asks first whether it may
+        response = HttpResponse(status=204) if request.method == "OPTIONS" else view(request)
+        patch_vary_headers(response, ["Origin"])
+        if WEBSITE.fullmatch(origin):
+            response["Access-Control-Allow-Origin"] = origin
+            response["Access-Control-Allow-Headers"] = "Content-Type"
+            response["Access-Control-Max-Age"] = "86400"
+        return response
+    return wrapped
+
+
 # No cookies or accounts are involved, so there is no session to protect
 @csrf_exempt
+@for_the_website
 @require_http_methods(["GET", "POST"])
 def ask(request):
     enabled = bool(models())

@@ -18,6 +18,10 @@ const MAX_CONTEXT_LENGTH = 3000
 /** The backend takes 11 messages: five exchanges and the new question */
 const MESSAGES_SENT = 11
 
+/** An answer is read from the backend itself: Netlify, which passes the other
+ * requests on, cuts it off after 30 seconds. Set in next.config.mjs */
+const ANSWERS_URL = process.env.NEXT_PUBLIC_ANSWERS_URL ?? "/api/ask"
+
 export const fetchAskEnabled = async (): Promise<boolean> => {
   const response = await fetch("/api/ask")
   if (!response.ok) return false
@@ -88,7 +92,7 @@ export async function* streamAnswer(
   context = "",
   signal?: AbortSignal
 ): AsyncGenerator<AnswerSoFar> {
-  const response = await fetch("/api/ask", {
+  const response = await fetch(ANSWERS_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: STREAM },
     signal,
