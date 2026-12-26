@@ -146,6 +146,22 @@ class Cited:
             return self._shown(result, "tide", water)
         return self._shown(result, variable, water, level=level, values=values)
 
+    def _live_buoys(self, result, _):
+        """The model's values can be shown, and stand on the map at one of the
+        forecast's depths"""
+        def level(deep):
+            return min(("surface", "10", "30", "100"),
+                       key=lambda level: abs((0 if level == "surface" else int(level)) - deep))
+
+        def shown(variable, water, row):
+            return self._shown(row, variable, water, level=level(row["metres_deep"]),
+                               values=[row["liveocean"]])
+
+        return {**result, "buoys": [{**buoy, "compared": {
+            variable: {**found, "by_depth": [shown(variable, result["water"], row)
+                                             for row in found["by_depth"]]}
+            for variable, found in buoy["compared"].items()}} for buoy in result["buoys"]]}
+
     def _rank_waters_now(self, result, asked):
         variable, level = asked["variable"], result["level"]
 

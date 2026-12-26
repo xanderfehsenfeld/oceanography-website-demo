@@ -21,7 +21,7 @@ from .cited import Cited
 from .scenes import DRIFTERS, FIELDS, OTHERS, Marks, at_time, level_asked, scene_of
 from .unmarked import Unmarked
 from .waters import (lands, lands_in, meant_in, named_in, namesakes, waters_round, which)
-from .when import time_asked
+from .when import is_now, time_asked
 from .wording import in_full
 
 logger = logging.getLogger(__name__)
@@ -100,7 +100,7 @@ What to say
 - The question may be about one bay or a whole region. For a region, use the large
   waters' names (Puget Sound, Hood Canal, Salish Sea, Washington shelf) and pick out
   the one or two places in it where most is going on, instead of averages only.
-- Keep what was measured (real_samples, bottles from 2013-2023) apart from what is
+- Keep what was measured (real_samples, bottles from 2013-2023, and live_buoys, just now) apart from what is
   modelled (all the rest), and say which it is.
 - Always give a sentence or two to a real sample in an answer about how a water is, with its
   month and year, what was measured, what the model had and in how many it was close:
@@ -108,6 +108,11 @@ What to say
   which has every variable: call it as well when the question is about temperature, oxygen or
   nitrate. Mark it as a sample. If the model was far off in most, say so. The model's value
   there is its record of that day, never today's forecast.
+- For how a water is now, call live_buoys too, unless it is already looked up. If a buoy
+  measures there, give it one or two short sentences: which buoy, when it measured in plain
+  words, its value, and LiveOcean's for the same place and hour: "The New Dungeness buoy
+  measured 9.8 °C at noon; LiveOcean has 9.6 °C there." Take what was asked about, or else the
+  temperature. Say so plainly if they are far apart. Say nothing about buoys if there is none.
 - How something is worked out, what goes into it, or how the model treats a place or a river:
   call how_it_is_worked_out, with the water if one is meant, and what is asked about in as many
   calls as it takes. "This" or "that" is what the last answer or the map was about. Say what
@@ -398,10 +403,13 @@ def answer(messages, context="") -> Iterator[dict]:
             f"{', '.join(waters_round(lands()[land.lower()])[:MAX_ROUND])}. For all of these "
             f"together, give {land} as the water, to tools and in marks. Do not ask which is meant.]")})
     waters = waters or on_land
+    level, when = level_asked(question), time_asked(question, timezone.now())
     if (len(waters) == 1 and not is_choice and waters[0].lower() not in namesakes()
             and not OTHER_SUBJECTS.search(question)):
         water = {"water": waters[0]}
         calls = [("water_report", water)]
+        if is_now(when, timezone.now()) and tools.has_buoys(waters[0]):
+            calls.append(("live_buoys", water))
         if EVERYTHING.search(question):
             calls += [("samples_against_model", {**water, "variable": "all"}),
                       *(("forecast_conditions", {**water, "variable": v}) for v in FIELDS)]
@@ -417,7 +425,6 @@ def answer(messages, context="") -> Iterator[dict]:
             for name, arguments, result in found]
     if EVERYTHING.search(question):
         contents[-1]["parts"].append({"text": LEAVE_NOTHING_OUT})
-    level, when = level_asked(question), time_asked(question, timezone.now())
     about = waters or named_in(context, meant)
     asking = contents, question, meant, about, level, when, cited
     *others, last = models()

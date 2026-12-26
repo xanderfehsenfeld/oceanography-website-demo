@@ -187,5 +187,6 @@ TOPICS = {
         "depth and time, from which run, and how this website shows them and sums up the error.",
         ("LO/obs", "LO/obsmod", "LO/extract/cast", "oceanography-website-demo/scripts/samples",
          "oceanography-website-demo/scripts/model-check", SITE + "world/ask/samples.py"),
-        ("samples", "sample", "real_samples", "samples_against_model", "model_accuracy")),
+        ("samples", "sample", "real_samples", "samples_against_model", "model_accuracy",
+         "live_buoys")),
 }

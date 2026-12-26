@@ -21,6 +21,7 @@ import {
   type CheckDot,
   type CheckSpec,
 } from "../model-check"
+import { curtainLayer, depthScaleOf } from "./curtain-layer"
 import DeckMap, {
   DEFAULT_3D_PITCH,
   SEA_LEVEL_OVERLAY,
@@ -35,6 +36,10 @@ import {
 } from "./height-layer"
 import type { LandPanel } from "./land/land-overlay"
 import RegionLabels, { type MapRegion } from "./region-labels"
+import SectionOverlay, {
+  sectionUnder,
+  type MapSection,
+} from "./section-overlay"
 import { depthZ } from "./terrain"
 import { useSeaFloorShown } from "./use-terrain-mode"
 import { ExplorerWindMark, type MapWind } from "./wind-mark"
@@ -133,6 +138,11 @@ export interface FieldMapProps {
    * value at the map's own level.
    */
   heights?: { base: number; color: [number, number, number] } | null
+  /**
+   * A cross-section, or the line for one while it is drawn. Once it has its
+   * line it stands in the sea over the bare floor, in place of the field.
+   */
+  section?: MapSection | null
 }
 
 const ON_TOP = { depthCompare: "always", depthWriteEnabled: false } as const
@@ -196,9 +206,11 @@ function FieldMap({
   depth,
   wind,
   heights,
+  section,
 }: FieldMapProps) {
-  const onFloor = surface === "sea-floor"
-  const field = grid
+  const hasSection = !!section && section.points.length > 1
+  const onFloor = !hasSection && surface === "sea-floor"
+  const field = grid && !hasSection
     ? {
         grid,
         values: values?.array ?? null,
@@ -232,6 +244,12 @@ function FieldMap({
       : info.viewport
         ? positionAt(info.viewport, info.x, info.y)
         : { lng: info.coordinate[0], lat: info.coordinate[1] }
+
+  // ----------------------------------------------------------- cross-section
+  const drawn = hasSection ? (section.drawn?.array ?? null) : null
+  const depthScale = drawn ? depthScaleOf(drawn) : 1
+  const [pointer, setPointer] = useState<MapPosition | null>(null)
+  const isPlacing = !!section && !hasSection
 
   // ----------------------------------------------------------- model check
   const question = check?.question ?? null
@@ -321,9 +339,13 @@ function FieldMap({
       initialLong={initialLong}
       zoom={zoom}
       initialPitch={heights ? DEFAULT_3D_PITCH : 0}
-      tilted={!!heights}
+      tilted={!!heights || hasSection}
+      focus={section?.focus ?? null}
+      // Leaving a section, the camera is only set level again
+      staysPut
       // the field covers the water, unless it lies on the floor itself
-      bathymetry={onFloor ? "on" : "off"}
+      bathymetry={onFloor || hasSection ? "on" : "off"}
+      depthScale={depthScale}
       floorField={
         onFloor && grid
           ? {
@@ -342,7 +364,17 @@ function FieldMap({
       // a colour scale it would need a strong outline, and compete with it
       placeLabels={false}
       fullscreenScale={false}
+      hoverTarget={isPlacing ? "clickable" : "none"}
       onHover={(info) => {
+        if (section && drawn) {
+          section.onHover(
+            info.viewport && info.x >= 0
+              ? sectionUnder(info.viewport, drawn, [info.x, info.y])
+              : null
+          )
+          return
+        }
+        if (isPlacing) setPointer(positionOf(info))
         setDot(dotAt(info))
         onHover(positionOf(info))
       }}
@@ -352,7 +384,9 @@ function FieldMap({
       }}
       onPointerLeave={() => {
         setDot(null)
+        setPointer(null)
         onHover(null)
+        section?.onHover(null)
       }}
       onViewportChange={
         (onViewChange || onCameraChange || check) &&
@@ -410,7 +444,19 @@ function FieldMap({
             parameters: SEA_LEVEL_OVERLAY,
           } as never),
       ]}
-      overlayLayers={({ isDark }) => [
+      overlayLayers={({ isDark, viewState }) => [
+        drawn &&
+          section?.values &&
+          curtainLayer({
+            id: "section-curtain",
+            section: drawn,
+            values: section.values.array,
+            valuesNext: section.valuesNext?.array,
+            blend: section.blend,
+            scale,
+            depthScale,
+            bearing: viewState.bearing ?? 0,
+          }),
         (regionOutline || regionBox) &&
           new PathLayer<[number, number][]>({
             id: "region-outline",
@@ -443,6 +489,13 @@ function FieldMap({
             <ExplorerWindMark viewport={viewport} at={wind} />
             {regions && <RegionLabels regions={regions} viewport={viewport} />}
             {renderPins(viewport, ground)}
+            {section && (
+              <SectionOverlay
+                section={section}
+                viewport={ground}
+                pointer={pointer}
+              />
+            )}
             {pointedDot && measured && question && !drag ? (
               <MapReadout viewport={viewport} at={pointedDot.cell}>
                 <CheckDotText

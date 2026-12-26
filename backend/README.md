@@ -131,6 +131,11 @@ here; the page only draws and asks:
   (`world/data/lands.json`, written by `pnpm run lands:build`). It has to be
   there: without it the tools that need it say so. After a change to the waters
   or the lands, run the forecast job again with `--force`.
+- `ask/buoys.py` reads what buoys measure now (NOAA's NDBC, and the UW and
+  NANOOS moorings), for a question about the present in water that has a
+  buoy, to compare with the forecast at the same place, depth and hour. The
+  buoys are listed there by hand. A feed that is down or old leaves its buoy
+  out of the answer.
 - `ask/samples.py` has the bottle and CTD casts of 2013-2023, in
   `world/data/samples.json.gz`, written by `pnpm run samples:build`.
 - `ask/cited.py` gives an id to each thing that the tools find and the map can

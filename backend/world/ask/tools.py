@@ -26,7 +26,7 @@ from django.utils import timezone
 from world.model_topics import TOPICS
 from world.models import DriftForecast
 
-from . import digest, fields, how, ocean, samples
+from . import buoys, digest, fields, how, ocean, samples
 from .places import find, km_between
 from .plumes import COMPASS, plumes_now, rivers_near
 from .regions import DATA, UNNAMED, region_at, regions, water_name
@@ -1085,6 +1085,59 @@ def samples_against_model(water, variable="salt", year=None, calendar_month=None
     return result
 
 
+# ---------------------------------------------------------- buoys, just now
+
+# More of them make a list of the answer
+MAX_BUOYS = 3
+# As close as this counts as the same: about what a sensor and a cell of the
+# model, up to 3 km wide, differ by anyway
+ALIKE = {"temp": 0.5, "salt": 0.5, "oxygen": 20}
+
+
+def has_buoys(water) -> bool:
+    """Whether there are buoys in a water, which may not all work"""
+    try:
+        return bool(buoys.buoys_in(_cells(water)[2]))
+    except (ToolError, requests.RequestException):
+        return False
+
+
+def live_buoys(water):
+    name, _, inside = _cells(water)
+    manifest = fields.latest()
+    shown = []
+    for buoy, reading in buoys.readings(buoys.buoys_in(inside)):
+        compared = {}
+        for variable, by_depth in reading.values.items():
+            modelled = buoys.forecast_at(manifest, variable, buoys.cell_of(buoy), reading.at,
+                                         max(by_depth))
+            rows = []
+            for deep, measured in sorted(by_depth.items()):
+                if not modelled or (model := buoys.at_depth(modelled, deep)) is None:
+                    continue
+                measured, model = round(measured, 1), round(model, 1)
+                more = round(model - measured, 1)
+                rows.append({
+                    "metres_deep": round(deep), "measured": measured, "liveocean": model,
+                    "liveocean_is": "about the same" if abs(more) <= ALIKE[variable] else
+                                    f"{abs(more)} {'higher' if more > 0 else 'lower'}"})
+            if rows:
+                # The shallowest and the deepest say enough
+                compared[variable] = {"units": FORECAST_UNITS[variable],
+                                      "by_depth": rows[:1] + rows[1:][-1:]}
+        if compared:
+            shown.append({"buoy": buoy.name, "in": water_name(buoy.lat, buoy.lon),
+                          "measured_at": _pacific(reading.at), "compared": compared})
+        if len(shown) == MAX_BUOYS:
+            break
+    if not shown:
+        raise ToolError(f"no buoy in {name} measures just now: do not mention buoys")
+    return {"water": name, "buoys": shown,
+            "note": "Measured by instruments in the water; liveocean is the forecast for the "
+                    "same place, depth and hour. A buoy is one point, and the model's cell "
+                    "hundreds of metres wide."}
+
+
 # -------------------------------------------------------- all about one water
 
 def _wind(manifest, inside):
@@ -1233,6 +1286,7 @@ def list_data():
     return {
         "drifter_forecast_archive": archive,
         "tide_forecast": "the next three days in any water",
+        "live_buoys": "measured in the last hours, where there is a buoy",
         "forecast_conditions": "three days from " + fields.latest()["start"] + ", from Oregon to "
                                "northern Vancouver Island, at " + ", ".join(LEVELS) + " (m)",
         "how_usual": "any water's surface, or oxygen at the bottom, in this season of 2013-2024",
@@ -1360,6 +1414,12 @@ _TOOLS = [
                         "default salt; all gives one sample for each"},
            "year": {"type": "INTEGER", "description": "2013 to 2023"},
            "calendar_month": {"type": "INTEGER", "description": "1 to 12"}}, ["water"]),
+    _tool(live_buoys,
+          "What buoys in a named water measure just now, beside LiveOcean's value for the same "
+          "place, depth and hour: temperature, at some also salinity and oxygen. Call it for a "
+          "question about how a water is now, today or at this moment. Never for the days to "
+          "come, for past years or for how the model works.",
+          {"water": _WATER["water"]}, ["water"]),
     _tool(forecast_conditions,
           "Temperature, salinity, oxygen, plankton, nitrate or acidity of a named water in the "
           "latest forecast: now and over the next days, and where it is highest and lowest.",
@@ -1458,7 +1518,7 @@ _FUNCTIONS = {declaration["name"]: function for function, declaration in _TOOLS}
 # These do not read the database, whose connections belong to one thread
 _SIDE_BY_SIDE = {f.__name__ for f in (
     notable_now, find_place, tide_forecast, real_samples, samples_against_model,
-    forecast_conditions, rank_waters_now, river_plumes, how_usual, ocean_history,
+    forecast_conditions, live_buoys, rank_waters_now, river_plumes, how_usual, ocean_history,
     monthly_history, normal_temperature, bloom_start, depth_profile, model_accuracy,
     low_oxygen_area, sea_floor)}
 

@@ -8,6 +8,9 @@
  *   forecast/<date>/<region>/<var>/<level>/<step>.bin.gz
  *                                        one frame: a byte per cell
  *
+ *   forecast/<date>/<region>/depth.bin.gz
+ *                                        the model's sea floor
+ *
  * Frames are kept as bytes (a full-region frame is ~620 KB; as floats it
  * would be four times that) and decoded when drawn or read.
  */
@@ -16,7 +19,8 @@ import { gunzipIfNeeded } from "./bytes"
 import { decodeTable, NO_DATA } from "./encoding"
 import { OCEAN_DATA_BASE } from "./fetchers"
 import { buildGrid, type OceanGrid } from "./grid"
-import type { Encoding, GridJson } from "./types"
+import { decodeUint16 } from "./sections"
+import type { Encoding, Encoding16, GridJson } from "./types"
 
 export interface ForecastSeries {
   /** hours after the forecast's start, one per step */
@@ -34,6 +38,14 @@ export interface ForecastRegion {
   levels: string[]
   /** by variable, then level */
   series: Record<string, Record<string, ForecastSeries>>
+  /** what a cross-section is made from: more depths than there are maps of */
+  sections: {
+    /** from the surface down, "bottom" last */
+    levels: string[]
+    /** of every frame but a surface that is hourly */
+    hours: number[]
+    depth: { file: string; encoding: Encoding16 }
+  }
 }
 
 export interface TideSeries {
@@ -108,6 +120,19 @@ export function fetchForecastGrid(
     grids.set(url, p)
   }
   return p
+}
+
+/** How deep the model's sea is in each cell of a region, m; NaN on land */
+export async function fetchForecastDepth(
+  manifest: ForecastManifest,
+  region: string
+): Promise<Float32Array> {
+  const { depth } = manifest.regions[region].sections
+  const res = await fetchOk(`${FORECAST_BASE}/${manifest.date}/${depth.file}`)
+  return decodeUint16(
+    await gunzipIfNeeded(new Uint8Array(await res.arrayBuffer())),
+    depth.encoding
+  )
 }
 
 export interface FrameKey {

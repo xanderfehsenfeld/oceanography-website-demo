@@ -25,7 +25,8 @@ page.tsx (server)
 | `initialPitch` | Default `DEFAULT_3D_PITCH` (45). `PathwaysMap` passes `0` |
 | `layers` | `(ctx: { isDark, viewState }) => LayersList` — called every render, drawn on top of the basemap |
 | `fillBounds` | Opens filled with this area instead of at `initialLong` and `zoom`, whatever the map's size |
-| `focus`, `staysPut` | What to fly to when its `key` changes. When it becomes `null` the map goes back to where it opened, or with `staysPut` stays (see "When the camera moves") |
+| `focus`, `staysPut` | What to fly to when its `key` changes. When it becomes `null` the map goes back to where it opened, or with `staysPut` stays (see "When the camera moves"). With a `bearing` and `points` it faces a line: the points, not the bounds, are fitted |
+| `depthScale` | Draws the sea floor this many times deeper than on other maps, under a cross-section (default 1) |
 | `onHover`, `onClick` | deck.gl `PickingInfo` callbacks |
 | `overlayLayers` | Same signature as `layers`, drawn last and not clipped to water: reticule, outlines, lines that cross land |
 | `hoverTarget` | `"none"` (default) or `"clickable"`: what the pointer is over, from the page's own hover state. `DeckMap` turns it into the cursor (`grab` / `pointer` / `grabbing`) |
@@ -121,6 +122,16 @@ The ocean explorers: `FieldMap` (`field-map.tsx`; heatwaves, surface, hypoxia, b
 - **The sea floor is meant to be seen** (`bathymetry.ts`): `WATER_TINT.on` lets most of the floor through (pale shallows, darker basins), and `FLOOR_SHADING_BOOST` steepens its slopes for shading only. `subtle` is the quieter variant.
 - **A field of bottom values is drawn on the floor.** `DeckMap`'s `floorField` (set by `FieldMap` with `surface="sea-floor"`) hands the field to the sea-floor `TerrainTilesLayer`, whose tiles (`FieldFloorMeshLayer`) colour themselves with the field layer's own shader code (`FIELD_GLSL`, `FieldTextures` in `field-layer.ts`) and shade it by the floor's slopes at part strength. The same field is also drawn flat underneath, without depth writes, so it shows where a floor tile is missing or loading; with the floor switched off (or a tile set without bathymetry) it is an ordinary flat field on the water.
 - **West of the tile set is sea.** The sea mask and the flat water reach far west of the tiles' bounds, so a wide map shows ocean there rather than uncut terrain.
+
+## Cross-section (`curtain-layer.ts`, `section-overlay.tsx`)
+
+`FieldMap`'s `section` shows a line that the reader draws and the water under it, instead of the field. `lib/ocean/draw-section.ts` lays it out and samples it; `useSection` (`ocean/forecast/`) loads its frames; `SectionPlot` draws the same arrays as a chart in the dock.
+
+- `curtainLayer` hangs at the map's own sea floor: the same `depthZ`, zoom relief and `depthScale`. Anything that marks a depth on it must use all three (`at` in `section-overlay.tsx`). `depthScaleOf` picks the scale from the line's length and depth. Labels give true depths.
+- It draws without a depth test, over land that would hide it, so its stretches are sorted from the back by the camera's bearing (`curtainOrder`).
+- The camera turns to face the line once, when it is placed. Dragging a corner moves nothing.
+- An attribute must not have the name of a prop: deck.gl takes that for its old way of passing attributes and logs an error each frame.
+- An attribute's `update` must read the props of the layer it is called on (`this` in a `function`), not of the one whose `initializeState` added it: deck.gl makes a new layer for each render, and the first one's props never change.
 
 ## Basemap (`components/map/deck/basemap.ts`)
 

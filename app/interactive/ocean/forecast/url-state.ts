@@ -19,4 +19,6 @@ export const FORECAST_URL_STATE = {
   camera: mapCamera("c"),
   /** lat, lng of each pin */
   pins: numberLists("p", 2),
+  /** lat, lng of each corner of a cross-section's line */
+  section: numberLists("x", 2),
 }

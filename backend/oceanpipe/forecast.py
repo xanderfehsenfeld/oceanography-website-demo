@@ -22,6 +22,9 @@ grid's full resolution, quantized to a byte like the hindcast (common.py):
   forecast/<YYYY-MM-DD>/manifest.json
   forecast/<YYYY-MM-DD>/<region>/grid.json
   forecast/<YYYY-MM-DD>/<region>/<var>/<level>/<step>.bin.gz
+  forecast/<YYYY-MM-DD>/<region>/depth.bin.gz
+                                the model's sea floor (m), two bytes a cell,
+                                for the cross-sections
   forecast/<YYYY-MM-DD>/full/<var>/<level>/day<n>.bin.gz
                                 each forecast day's mean, for the outlook
                                 (outlook.py, DAILY below)
@@ -63,6 +66,7 @@ import requests
 from .common import FILL_THRESHOLD, OUT_DIR, Encoding, Grid, human, load_grid, write_gz, write_json
 from .outlook import daily_means
 from .regions import REGIONS, region_masks, regions_json
+from .sections import Encoding16, shuffle16
 from .surface import VARIABLES as SURFACE_VARIABLES
 
 SHARE_URL = "https://s3.kopah.uw.edu/liveocean-share/"
@@ -99,6 +103,10 @@ DAILY = {
     "ARAG": ("surface",),
 }
 
+# The sea floor under the cross-sections, to 6 cm: in one byte it would be
+# metres off in the shallows, where a section is at its most detailed
+DEPTH = Encoding16(0.0, 4000.0)
+
 # Tide gauges whose sea level is drawn along the time strip
 TIDE_STATIONS = [
     {"id": "seattle", "label": "Seattle", "lat": 47.6026, "lon": -122.3393},
@@ -132,6 +140,9 @@ class Region:
     file: str  # layers file
     levels: list[str]
     hourly: bool  # also has surface.nc
+    # Further depths of the layers file, written for the cross-sections that a
+    # reader draws (lib/ocean/draw-section.ts) and not offered as maps
+    between: list[str]
     regions: list[dict] = field(default_factory=list)
 
 
@@ -140,10 +151,10 @@ REGIONS_ = {
         id="full",
         label="Oregon to Vancouver Island",
         file="layers.nc",
-        # layers.nc also has 20, 50, 500 ... 2500 m; these show the
-        # surface layer, the pycnocline and the deep inflow
+        # These show the surface layer, the pycnocline and the deep inflow
         levels=["surface", "10", "30", "100", "bottom"],
         hourly=True,
+        between=["20", "50", "500", "1000", "1500", "2000", "2500"],
         regions=REGIONS,
     ),
     "wgh": Region(
@@ -152,6 +163,7 @@ REGIONS_ = {
         file="layers2.nc",
         levels=["surface", "10", "30", "bottom"],
         hourly=False,
+        between=["20", "50"],
         regions=WGH_REGIONS,
     ),
 }
@@ -280,6 +292,16 @@ def jobs_for(region: Region, vars_: list[str]) -> list[tuple[str, str, str, str]
     return jobs
 
 
+def section_levels(region: Region) -> list[str]:
+    """Every depth that a cross-section is made from, from the surface down."""
+    return ["surface", *sorted({*region.levels, *region.between} - {"surface", "bottom"}, key=int), "bottom"]
+
+
+def between_jobs(region: Region, vars_: list[str]) -> list[tuple[str, str]]:
+    """(var, level) for the frames only the cross-sections use."""
+    return [(var, level) for var in vars_ if var in LAYERED for level in region.between]
+
+
 def build(
     date: dt.date,
     region_ids: list[str],
@@ -356,12 +378,33 @@ def build(
                     flush=True,
                 )
 
+            steps = list(range(len(times)))[:max_steps]
+            jobs = [(var, level, step) for var, level in between_jobs(region, vars_) for step in steps]
+
+            def deeper(job: tuple[str, str, int]) -> int:
+                var, level, step = job
+                values = clean(grid.crop(src.frame(region.file, f"{var}_{level}", step)), grid.water)
+                return write_gz(frame_path(day, rid, var, level, step), VARIABLES[var].encode(values).tobytes())
+
+            size = sum(pool.map(deeper, jobs))
+            size += write_gz(
+                day / rid / "depth.bin.gz", shuffle16(DEPTH.encode(np.where(grid.water, grid.depth, np.nan)))
+            )
+            total_bytes += size
+            print(f"  {rid} for cross-sections: {len(jobs)} frames, {human(size)}", flush=True)
+
             manifest["regions"][rid] = {
                 "label": region.label,
                 "grid": f"{rid}/grid.json",
                 "shape": list(grid.shape),
                 "levels": region.levels,
                 "series": series,
+                "sections": {
+                    "levels": section_levels(region),
+                    # Of the layers file; a surface that is hourly has these too
+                    "hours": hours_since(times[steps], start),
+                    "depth": {"file": f"{rid}/depth.bin.gz", "encoding": DEPTH.to_json()},
+                },
             }
 
     # Sea level at the tide stations, from the hourly whole-region file
