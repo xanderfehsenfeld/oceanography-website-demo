@@ -27,9 +27,10 @@ export default function Ask() {
           water, bottom oxygen, currents, marine heatwaves, spring blooms, the
           water column), real samples taken by ships from 2013 to 2023, and how
           far the model is from measurements. A water clicked on the map, or by
-          its name in an answer, is what &ldquo;here&rdquo; means. Islands and
-          towns stand for the waters around them. The name of a water clicked on
-          the map is added to a question you are writing.
+          its name in an answer, is what &ldquo;here&rdquo; means, until you ask
+          about somewhere else. Islands and towns stand for the waters around
+          them. The name of a water clicked on the map is added to a question
+          you are writing.
         </p>
         <p>
           The map follows the answer. Point at or click an underlined phrase to

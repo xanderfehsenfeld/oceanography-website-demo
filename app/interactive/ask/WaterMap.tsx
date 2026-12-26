@@ -48,12 +48,13 @@ import {
 import { useUnitSystem } from "@/components/settings/unit-system"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
-import { plainName, type Place } from "./places"
+import type { Place } from "./places"
 import {
   boundsRound,
   INLAND_REGION,
   isInView,
   pitchFor,
+  plainName,
   viewRound,
   WHOLE_REGION,
   type Circle,
