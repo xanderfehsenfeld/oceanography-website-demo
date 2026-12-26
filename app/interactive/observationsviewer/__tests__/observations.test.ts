@@ -50,6 +50,7 @@ describe("observations", () => {
   it("orders a cast's bottles by depth and skips missing values", () => {
     const cast = parseBottles(2017, bottles).get("2017-0")!
     expect(cast.maxDepth).toBe(30)
+    expect(cast.depths).toEqual([1, 10, 30])
     expect(cast.profiles.CT).toEqual({ depth: [1, 10, 30], value: [10, 9, 8] })
     expect(cast.profiles.SA).toEqual({ depth: [10, 30], value: [29, 30] })
     expect(cast.profiles["DO (uM)"]).toBeUndefined()

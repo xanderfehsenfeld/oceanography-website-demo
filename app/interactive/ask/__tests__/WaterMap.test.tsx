@@ -1,0 +1,115 @@
+import type { Layer } from "@deck.gl/core"
+import { cleanup, render } from "@testing-library/react"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
+
+import { hold } from "@/lib/ocean/held"
+
+import type { Scene } from "../scenes"
+import type { useScene } from "../useScene"
+import WaterMap from "../WaterMap"
+import type { OceanWaters, Ring } from "../waters"
+
+/** What the map is given to draw: jsdom has no WebGL */
+let layers: (view: object) => Layer[]
+vi.mock("@/components/map/deck/deck-map", () => ({
+  default: (props: { layers: typeof layers }) => {
+    layers = props.layers
+    return null
+  },
+  DEFAULT_3D_PITCH: 45,
+  SEA_MASK_ID: "sea",
+  SEA_LEVEL_OVERLAY: {},
+}))
+const LIFT = 5000
+vi.mock("@/components/map/deck/height-layer", () => ({
+  heightLayer: ({ id }: { id: string }) => ({ id }),
+  // The sea is west of 0; the bay's outline goes on inland
+  raisedBy: () => ({ liftAt: (lng: number) => (lng < 0 ? LIFT : 0), top: 1 }),
+}))
+
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }))
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const bay = { id: "a", name: "Bay", cells: 100 }
+const sea = { id: "b", name: "Sea", cells: 1000 }
+const ring: Ring = [
+  [-1, 0],
+  [1, 0],
+  [1, 1],
+  [-1, 1],
+]
+const waters = {
+  shapes: [{ water: bay, polygon: [ring] }],
+  borders: [{ between: [bay, sea], path: [ring[3], ring[0]] }],
+  byId: new Map(),
+} as unknown as OceanWaters
+
+const show = (scene: Partial<Scene>, stage: object) => {
+  render(
+    <WaterMap
+      waters={waters}
+      plumes={[]}
+      picked={bay}
+      onPick={() => undefined}
+      pointed={null}
+      controls={null}
+      landPanels={[]}
+      switches={[]}
+      scene={
+        { key: "1", id: 1, water: "Bay", waters: ["a"], ...scene } as Scene
+      }
+      isPeek={false}
+      stage={
+        {
+          map: null,
+          heights: null,
+          area: null,
+          depth: null,
+          ...stage,
+        } as unknown as ReturnType<typeof useScene>
+      }
+    />
+  )
+  const drawn = layers({ viewState: { zoom: 9 }, isDark: false })
+  return Object.fromEntries(drawn.map((layer) => [layer.id, layer.props]))
+}
+const values = hold(new Float32Array(1))
+
+test("the water picked is outlined on top of the raised sea", () => {
+  const drawn = show(
+    { layer: "tide" },
+    { map: { values, valuesNext: values, within: null }, heights: { base: 0 } }
+  )
+  const border = drawn["water-picked-border"] as never as {
+    data: { path: number[][] }[]
+    parameters: object
+  }
+  expect(border.data[0].path).toEqual([
+    [-1, 1, LIFT],
+    [-1, 0, LIFT],
+  ])
+  // Or the raised sea would hide it
+  expect(border.parameters).toMatchObject({ depthCompare: "always" })
+  const shore = drawn["water-picked-shore"] as never as {
+    data: { polygon: number[][][] }[]
+  }
+  expect(shore.data[0].polygon[0].map(([, , z]) => z)).toEqual(
+    ring.map(() => LIFT)
+  )
+})
+
+test("and on the map itself where nothing is raised", () => {
+  const { data } = show({ layer: "temp" }, {})[
+    "water-picked-border"
+  ] as never as { data: { path: Ring }[] }
+  expect(data[0].path).toEqual([ring[3], ring[0]])
+})

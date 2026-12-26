@@ -2,6 +2,7 @@ import Link from "next/link"
 
 import { toMetadata } from "@/lib/search/metadata"
 import { Pagination } from "@/components/article/pagination"
+import { ByUnits, Measure } from "@/components/settings/measure"
 import ExplorerPage from "@/app/interactive/ocean/_shared/ExplorerPage"
 
 import { searchMeta } from "./search-meta"
@@ -57,10 +58,10 @@ export default async function Pages() {
           With <strong>Flow toward the ocean</strong> ticked, water that is
           moving toward the ocean, averaged over the month, is outlined and
           crossed with thin diagonal lines; water without them is moving the
-          other way, or barely moving (less than 1 cm/s). In the Strait of Juan
-          de Fuca and Puget Sound the pattern is usually two layers: fresher
-          water flowing out on top, saltier ocean water flowing in underneath.
-          This is the{" "}
+          other way, or barely moving (less than <Measure of={1} unit="cm/s" />
+          ). In the Strait of Juan de Fuca and Puget Sound the pattern is
+          usually two layers: fresher water flowing out on top, saltier ocean
+          water flowing in underneath. This is the{" "}
           <Link href="/docs/background/exchange_flow">
             estuarine exchange flow
           </Link>
@@ -94,15 +95,19 @@ export default async function Pages() {
           These are the monthly averages of the LiveOcean hindcast run{" "}
           <code>cas7_t0_x4b</code>, available for download on the{" "}
           <Link href="/docs/aboutthemodel/data_access">Data Access</Link> page,
-          read at the model grid cell nearest each point, about every kilometre
+          read at the model grid cell nearest each point, about every{" "}
+          <ByUnits metric="kilometre" imperial="0.6 miles" />
           along the line. The first two lines follow the deepest water of the
           model&rsquo;s own sea floor. The model divides the water at every
           point into 30 layers that follow the sea floor, thin near the surface
-          and thicker below, so the layers are a few centimetres thick in
-          shallow water and tens of metres thick in the deep ocean. The section
-          is drawn from those layers as they are, shading smoothly between the
-          centres of neighbouring layers and stations. Oxygen is converted from
-          the model&rsquo;s mmol/m³ to mg/L (1 mmol of O₂ is 32 mg).
+          and thicker below, so the layers are{" "}
+          <ByUnits metric="a few centimetres" imperial="an inch or so" /> thick
+          in shallow water and tens{" "}
+          <ByUnits metric="of metres" imperial="to hundreds of feet" /> thick in
+          the deep ocean. The section is drawn from those layers as they are,
+          shading smoothly between the centres of neighbouring layers and
+          stations. Oxygen is converted from the model&rsquo;s mmol/m³ to mg/L
+          (1 mmol of O₂ is 32 mg).
         </p>
 
         <p>
@@ -111,12 +116,13 @@ export default async function Pages() {
           the deep water here is likely lower in oxygen than the real ocean; the
           seasonal and year-to-year changes are the useful part. The flow is the
           monthly average of the current at the line itself, measured along the
-          line&rsquo;s direction and smoothed over about 5 km. Tides, which are
-          far stronger, average out of it, and it says nothing about water to
-          either side of the line, so it shows the direction of the exchange
-          flow but not how much water it carries. On the shelf line the flow
-          shown is toward or away from the coast; the stronger currents there
-          run along the coast, across the line.
+          line&rsquo;s direction and smoothed over about{" "}
+          <Measure of={5} unit="km" />. Tides, which are far stronger, average
+          out of it, and it says nothing about water to either side of the line,
+          so it shows the direction of the exchange flow but not how much water
+          it carries. On the shelf line the flow shown is toward or away from
+          the coast; the stronger currents there run along the coast, across the
+          line.
         </p>
         <Pagination pathname={"ocean/sections"} prefix="interactive" />
       </SectionsExplorer>

@@ -1,3 +1,5 @@
+import { shownUnit, type UnitSystem } from "@/lib/units"
+
 /** Helpers for a run of months counted from January of a start year. */
 
 const MONTH_KEY = /^(\d{4})-(\d{2})$/
@@ -56,5 +58,8 @@ export function splitByYear(
   return out
 }
 
-export const formatKm2 = (v: number) =>
-  `${Math.round(v).toLocaleString("en-US")} km²`
+/** An area given in km², in the reader's units */
+export function formatArea(km2: number, system: UnitSystem) {
+  const { name, toShown } = shownUnit("km²", system)
+  return `${Math.round(toShown(km2)).toLocaleString("en-US")} ${name}`
+}

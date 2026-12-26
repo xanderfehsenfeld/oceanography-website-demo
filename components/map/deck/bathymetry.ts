@@ -22,11 +22,10 @@ export type BathymetryMode = "on" | "subtle" | "off"
 export const DEPTH_COMPRESSION_M = 400
 
 /**
- * The floor's relief relative to the land's: five times as deep. The sea
- * floor's shapes (sills, channels, the shelf break) are gentle and broad,
- * and at the land's own exaggeration they hardly read under the water. On
- * top of this it gets the land's exaggeration (TERRAIN_EXAGGERATION) and
- * fades with zoom as the land does (`reliefForZoom` in terrain.ts).
+ * How much taller the floor is drawn: five times. Its shapes (sills,
+ * channels, the shelf break) are gentle and broad, and hardly read under the
+ * water otherwise. The land gets the same (`landRise`). On top of this both
+ * get TERRAIN_EXAGGERATION and fade with zoom (`reliefForZoom` in terrain.ts).
  */
 export const DEPTH_SCALE = 5
 
@@ -37,12 +36,22 @@ export const DEPTH_SCALE = 5
  */
 export const SHORE_HEIGHT_M = -3
 
+const compressed = (metres: number) =>
+  DEPTH_SCALE *
+  DEPTH_COMPRESSION_M *
+  Math.log1p(Math.max(0, metres) / DEPTH_COMPRESSION_M)
+
 /** Height the sea floor is drawn at for a depth (both in metres, depth >= 0) */
 export const seaFloorHeight = (depth: number) =>
-  SHORE_HEIGHT_M -
-  DEPTH_SCALE *
-    DEPTH_COMPRESSION_M *
-    Math.log1p(Math.max(0, depth) / DEPTH_COMPRESSION_M)
+  SHORE_HEIGHT_M - compressed(depth)
+
+/**
+ * Height the land is drawn at, `above` metres over the low ground that is
+ * drawn flat: the sea floor's own curve, upwards, so that a hillside and the
+ * slope it continues in under water are equally steep. High mountains are
+ * compressed as the deep sea is.
+ */
+export const landRise = (above: number) => compressed(above)
 
 /** Lower than the floor is ever drawn (the deepest ocean, compressed) */
 export const SEA_FLOOR_MIN_M = seaFloorHeight(11000)

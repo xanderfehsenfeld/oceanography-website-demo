@@ -20,6 +20,7 @@ const outlook: Outlook = {
   baseline: { model: "cas7_t0_x4b", from: 2013, to: 2024, window: 15 },
 }
 const ctx: BlurbContext = {
+  system: "metric",
   where: "the water on screen",
   dayName: (d) => ["Monday", "Tuesday", "Wednesday"][d],
   focus: 0,
