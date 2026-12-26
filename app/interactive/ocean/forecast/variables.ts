@@ -7,6 +7,7 @@ import {
   thermal,
   type Interpolator,
 } from "@/lib/ocean/colormap"
+import { shownUnit, type UnitSystem } from "@/lib/units"
 
 export interface ForecastVariable {
   id: string
@@ -25,7 +26,14 @@ export interface ForecastVariable {
   extra?: (v: number) => string
   /** a value worth marking on the colour bar */
   threshold?: { value: number; label: string }
+  /**
+   * Drawn as a surface as high as its values, in this one colour, instead
+   * of with the ramp
+   */
+  raised?: [number, number, number]
 }
+
+const WATER: [number, number, number] = [62, 142, 184]
 
 /**
  * Aragonite saturation: corrosive water (below 1) in orange-brown, water
@@ -117,17 +125,38 @@ export const FORECAST_VARIABLES: ForecastVariable[] = [
     hint: "Below 1, shells of oysters and pteropods dissolve",
     threshold: { value: 1, label: "Corrosive below" },
   },
+  {
+    id: "zeta",
+    label: "Water height",
+    short: "Height",
+    units: "m",
+    ramp: () => () => `rgb(${WATER.join(",")})`,
+    range: [-2, 2],
+    transform: "linear",
+    digits: 2,
+    hint: "Hourly, from about mean sea level",
+    raised: WATER,
+  },
 ]
 
 export const variableById = (id: string) =>
   FORECAST_VARIABLES.find((v) => v.id === id) ?? FORECAST_VARIABLES[0]
 
 /** "surface", "bottom" or metres, as the pipeline names levels */
-export const levelLabel = (level: string) =>
-  level === "surface" ? "Surface" : level === "bottom" ? "Bottom" : `${level} m`
+export const levelLabel = (level: string, system: UnitSystem) =>
+  level === "surface"
+    ? "Surface"
+    : level === "bottom"
+      ? "Bottom"
+      : shownUnit("m", system).text(Number(level), 0)
 
-export const formatValue = (v: ForecastVariable, x: number) =>
-  `${x.toFixed(v.digits)}${v.units ? ` ${v.units}` : ""}${v.extra ? v.extra(x) : ""}`
+/** `x` is in the variable's own units, as in the files */
+export const formatValue = (
+  v: ForecastVariable,
+  x: number,
+  system: UnitSystem
+) =>
+  `${shownUnit(v.units, system).text(x, v.digits)}${v.extra ? v.extra(x) : ""}`
 
 /**
  * The colour range: the forecast's own (the pipeline centres sea level on

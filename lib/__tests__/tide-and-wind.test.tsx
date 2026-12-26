@@ -110,13 +110,13 @@ describe("TideLine", () => {
   it("says the sea level and the wind", () => {
     render(<TideLine mooring={at} hour={0.5} />)
     expect(screen.getByTestId("tide-line").textContent).toMatch(
-      /^Sea level \+1\.6 ft, rising · wind 10 knots from the S.*, in Puget Sound$/
+      /^Sea level \+0\.50 m, rising · wind 10 knots from the S.*, in Puget Sound$/
     )
   })
   it("leaves out the wind under the surface", () => {
     render(<TideLine mooring={at} hour={1} withWind={false} />)
     expect(screen.getByTestId("tide-line").textContent).toBe(
-      "Sea level +3.3 ft, in Puget Sound"
+      "Sea level +1.00 m, in Puget Sound"
     )
   })
   it("says nothing outside the series", () => {

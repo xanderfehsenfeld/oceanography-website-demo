@@ -38,8 +38,12 @@ import TimelineStrip from "@/components/charts/timeline-strip"
 import ClientCurrentsMap from "@/components/map/client-currents-map"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
 
+import { shownUnit, type ShownUnit } from "@/lib/units"
+import { useUnitSystem } from "@/components/settings/unit-system"
 import DataNotice from "../_shared/DataNotice"
 import ExplorerLayout, { EXPLORER_MAP_HEIGHT, type PageAbout } from "../_shared/ExplorerLayout"
+import { ModelCheckNote } from "@/components/map/model-check"
+import { DRIFT_CHECK } from "../_shared/modelCheck"
 import MapLegend from "../_shared/MapLegend"
 import { useStartCamera } from "../_shared/useStartCamera"
 import TimeDock from "../_shared/TimeDock"
@@ -81,8 +85,8 @@ const LONG_MONTHS = Array.from({ length: 12 }, (_, m) =>
   })
 )
 
-const fmtSpeed = (ms: number) =>
-  `${(ms * 100).toFixed(ms < 0.1 ? 1 : 0)} cm/s (${(ms * KNOTS_PER_MS).toFixed(2)} knots)`
+const fmtSpeed = (ms: number, unit: ShownUnit) =>
+  `${unit.text(ms * 100, ms < 0.1 ? 1 : 0)} (${(ms * KNOTS_PER_MS).toFixed(2)} knots)`
 
 /** Whether to fetch every year ahead of time: not on data-saver or little memory. */
 function canPreloadAll() {
@@ -103,6 +107,7 @@ export default function CurrentsExplorer({
 }) {
   const { resolvedTheme } = useTheme()
   const isDark = resolvedTheme === "dark"
+  const unit = shownUnit("cm/s", useUnitSystem())
   // Fixed arrows instead of moving lines, and no playing on arrival
   const reduceMotion = useReducedMotion()
 
@@ -289,8 +294,9 @@ export default function CurrentsExplorer({
     <MapLegend title="Surface current speed">
       <ColorLegend
         scale={showBackdrop ? fieldScale : lineScale}
-        units="cm/s"
-        format={(v) => (v * 100).toFixed(0)}
+        unit={unit}
+        scaleBy={100}
+        format={(v, digits = 0) => v.toFixed(digits)}
         marker={hoverFlow?.speed}
       />
       <div
@@ -325,6 +331,11 @@ export default function CurrentsExplorer({
       <div className="mt-1 text-[11px] opacity-80" data-testid="legend-note">
         Monthly mean: the tides are averaged out.
       </div>
+      <ModelCheckNote
+        check={undefined}
+        cells={null}
+        spec={{ question: null, note: DRIFT_CHECK }}
+      />
     </MapLegend>
   )
 
@@ -358,7 +369,7 @@ export default function CurrentsExplorer({
         onSelectIndex={goTo}
         seasons={typical}
         label="Month, with the mean surface speed over the whole map"
-        formatValue={(v) => `${v.toFixed(1)} cm/s`}
+        formatValue={(v) => unit.text(v, 1)}
         formatTime={(t) =>
           typical ? LONG_MONTHS[new Date(t).getUTCMonth()] : formatMonthTime(t)
         }
@@ -371,7 +382,7 @@ export default function CurrentsExplorer({
     lng: hover.lng,
     content: hoverFlow ? (
       <>
-        <strong>{fmtSpeed(hoverFlow.speed)}</strong>
+        <strong>{fmtSpeed(hoverFlow.speed, unit)}</strong>
         {hoverFlow.speed > 0 && (
           <>
             {" "}

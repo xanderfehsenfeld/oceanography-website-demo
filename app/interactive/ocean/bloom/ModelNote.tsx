@@ -1,17 +1,9 @@
 import Link from "next/link"
 
 /**
- * What the dates are made from, shown wherever the numbers are: by the
- * chart (full) and in the map's legend (short).
+ * What the dates are made from.
  */
-export default function ModelNote({ short = false }: { short?: boolean }) {
-  if (short) {
-    return (
-      <p className="mt-1 text-[11px] leading-snug opacity-90" role="note">
-        Modelled phytoplankton, not observed chlorophyll.
-      </p>
-    )
-  }
+export default function ModelNote() {
   return (
     <p
       role="note"
