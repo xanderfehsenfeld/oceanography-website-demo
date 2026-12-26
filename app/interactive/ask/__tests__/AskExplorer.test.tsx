@@ -178,6 +178,20 @@ test("a water named in an answer is picked by a click on its name", async () => 
   await waitFor(() => expect(context).toContain(`picked ${bay.name}`))
 })
 
+test("the model's grid is also shown in the waters that are picked", async () => {
+  isWide = true
+  await askAbout("grid")
+  tap(bay)
+  shows("grid: Elliott Bay")
+  tap(sound)
+  shows("grid: Elliott Bay and Central Puget Sound")
+  expect(screen.getByTestId("camera").textContent).toBe("stays")
+  // Letting go of it gives back what the answer showed
+  fireEvent.click(screen.getByRole("button", { name: /let go/ }))
+  shows("grid: Elliott Bay")
+  expect(screen.getByTestId("camera").textContent).toBe("stays")
+})
+
 test("other data stays when a water is picked", async () => {
   isWide = true
   await askAbout("temp")
