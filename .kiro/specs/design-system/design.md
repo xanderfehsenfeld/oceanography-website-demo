@@ -188,8 +188,8 @@ Plot or visx then.
 
 ### B7. Settings cleanup
 
-Fix the starter-template values in `settings/` (site URL, GTM id and
-`gtmconnected`, the "Iceanography" keyword), per the answer to open question 4.
+Fix the starter-template values in `settings/` (site URL, the
+"Iceanography" keyword), per the answer to open question 4.
 
 ## Process for the refresh
 

@@ -13,6 +13,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ConsentSetting } from "@/components/analytics/consent-setting"
 
 import { setUnitSystem, useUnitSystem } from "./unit-system"
 
@@ -57,6 +58,9 @@ export function SettingsPanel() {
               ? "Temperatures in °F, depths and heights in feet, distances in miles."
               : "Temperatures in °C, depths and heights in metres, distances in kilometres."}
           </p>
+        </div>
+        <div className="px-4">
+          <ConsentSetting />
         </div>
       </SheetContent>
     </Sheet>

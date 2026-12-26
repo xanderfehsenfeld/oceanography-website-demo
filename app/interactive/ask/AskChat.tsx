@@ -18,6 +18,7 @@ import {
 import { LuArrowUp, LuSquare } from "react-icons/lu"
 import useSWR from "swr"
 
+import { isAnalyticsOn, track } from "@/lib/analytics/posthog"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -30,11 +31,12 @@ import {
   type AskSource,
   type AskTool,
 } from "./askApi"
+import { recorded } from "./askEvents"
 import { feedbackUrl, type AnswerToReport } from "./feedback"
 import { inText } from "./places"
 import QuestionInput from "./QuestionInput"
 import { useShownScene } from "./SceneContext"
-import type { Scene } from "./scenes"
+import { withoutLinks, type Scene } from "./scenes"
 
 const EXAMPLES = [
   "What is interesting in the water right now?",
@@ -96,11 +98,14 @@ export const toConversation = (
 
 /** The conversation's state, for the dock and the card on the map */
 export function AskProvider({
+  water = null,
   contextFor,
   onQuestion,
   onScene,
   children,
 }: {
+  /** The one picked on the map */
+  water?: string | null
   /** What is picked on the page: the assistant is told */
   contextFor: (question: string) => string
   onQuestion?: (text: string) => void
@@ -114,13 +119,24 @@ export function AskProvider({
       const typed = conversation.at(-1)?.text ?? ""
       let question = typed
       const context = contextFor(question)
+      const offered = messages.at(-2)?.metadata.custom.choices
+      const asked = {
+        question,
+        source: (offered as string[] | undefined)?.includes(question)
+          ? ("choice" as const)
+          : examplesFor(water).includes(question)
+            ? ("suggestion" as const)
+            : ("typed" as const),
+        water,
+        number: messages.filter(({ role }) => role === "user").length,
+      }
       onQuestion?.(question)
       const askedAt = Date.now()
       let lead: string | null = null
       let hasScenes = false
-      for await (const soFar of streamAnswer(
-        conversation,
-        context,
+      for await (const soFar of recorded(
+        streamAnswer(conversation, context, abortSignal),
+        asked,
         abortSignal
       )) {
         const { text, tools, sources, scenes, choices, model } = soFar
@@ -166,6 +182,16 @@ const Disclaimer = () => (
     Google’s Gemini writes the answers from LiveOcean model results and can be
     wrong. Google may read and keep what you type. Not for navigation, spill
     response or rescue.
+    {isAnalyticsOn() && (
+      <>
+        {" "}
+        If you allowed it, this site{" "}
+        <a href="/privacy" className="underline underline-offset-2">
+          records what you ask
+        </a>
+        .
+      </>
+    )}
   </p>
 )
 
@@ -418,13 +444,14 @@ function FeedbackLink({
   const { status } = message
   const { context, question, model, askedAt, seconds } = message.metadata
     .custom as Partial<AnswerToReport>
+  const conversation = toConversation(
+    messages.slice(
+      0,
+      messages.findIndex(({ id }) => id === message.id)
+    )
+  )
   const url = feedbackUrl({
-    conversation: toConversation(
-      messages.slice(
-        0,
-        messages.findIndex(({ id }) => id === message.id)
-      )
-    ),
+    conversation,
     answer: textOf(message),
     error:
       status?.type === "incomplete" && status.error
@@ -442,6 +469,12 @@ function FeedbackLink({
   return (
     <a
       href={url}
+      onClick={() =>
+        track("ask_feedback", {
+          question: question ?? conversation.at(-1)?.text,
+          answer: withoutLinks(textOf(message)),
+        })
+      }
       target="_blank"
       rel="noreferrer"
       title="Opens an issue on GitHub with this question and answer filled in"

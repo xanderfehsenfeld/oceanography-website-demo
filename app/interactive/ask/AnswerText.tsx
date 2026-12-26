@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 
+import { track } from "@/lib/analytics/posthog"
 import { cn } from "@/lib/utils"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
@@ -122,6 +123,10 @@ function PlaceName({ name, place }: { name: string; place: Place }) {
   const { shown, point, visit } = useShownScene()
   // It can go while it is pointed at
   const letGo = useEffectEvent(() => point(null))
+  const open = () => {
+    track("ask_place_opened", { place: name })
+    visit(name, place)
+  }
   useEffect(() => () => letGo(), [])
   return (
     <span
@@ -135,9 +140,9 @@ function PlaceName({ name, place }: { name: string; place: Place }) {
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== " ") return
         event.preventDefault()
-        visit(name, place)
+        open()
       }}
-      onClick={() => visit(name, place)}
+      onClick={open}
       onFocus={() => point(place)}
       onBlur={() => point(null)}
       onPointerEnter={() => point(place)}
@@ -166,6 +171,13 @@ function Phrase({ scene, text }: { scene: Scene; text: string }) {
   const letGoAtLast = useEffectEvent(letGo)
   useEffect(() => () => letGoAtLast(), [])
   const isShown = shown === scene.key
+  const opened = (by: "click" | "hover") =>
+    track("ask_scene_opened", { phrase: text, layer: scene.layer, by })
+  const open = () => {
+    window.clearTimeout(timer.current)
+    opened("click")
+    show(scene)
+  }
   return (
     // Not a <button>: that is a box, and would not break over lines
     <span
@@ -176,12 +188,9 @@ function Phrase({ scene, text }: { scene: Scene; text: string }) {
       onKeyDown={(event) => {
         if (event.key !== "Enter" && event.key !== " ") return
         event.preventDefault()
-        show(scene)
+        open()
       }}
-      onClick={() => {
-        window.clearTimeout(timer.current)
-        show(scene)
-      }}
+      onClick={open}
       onPointerEnter={({ pointerType }) => {
         if (pointerType !== "mouse") return
         // A drifter leaves the water it is named by
@@ -190,6 +199,7 @@ function Phrase({ scene, text }: { scene: Scene; text: string }) {
         if (!isShown)
           timer.current = window.setTimeout(() => {
             isPeeking.current = true
+            opened("hover")
             peek(scene)
           }, REST_MS)
       }}

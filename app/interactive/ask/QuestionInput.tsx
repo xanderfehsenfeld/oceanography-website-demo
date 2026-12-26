@@ -3,6 +3,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
 import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react"
 
+import { SHOWN_IN_REPLAYS } from "@/lib/analytics/posthog"
+
 import { MAX_QUESTION_LENGTH } from "./askApi"
 
 /** The first suggestion that goes on from what is typed */
@@ -82,6 +84,7 @@ export default function QuestionInput({
       <ComposerPrimitive.Input
         ref={input}
         aria-label="Your question"
+        data-replay={SHOWN_IN_REPLAYS}
         aria-describedby={rest ? hintId : undefined}
         placeholder={placeholder}
         autoFocus={false}
