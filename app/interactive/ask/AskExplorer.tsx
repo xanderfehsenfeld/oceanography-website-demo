@@ -93,11 +93,16 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
   })
   const plumes = useSWR("ask-plumes", fetchPlumes, { revalidateOnFocus: false })
   const [scene, setSceneShown] = useState<Scene | null>(null)
-  /** Only pointed at in an answer: the camera stays where it is */
+  /** The camera stays where it is: only pointed at in an answer, or come with
+   * a click on the map, where the reader finds their own way */
   const [isPeek, setIsPeek] = useState(false)
   const setScene = (scene: Scene | null) => {
     setSceneShown(scene)
     setIsPeek(false)
+  }
+  const setSceneHere = (scene: Scene) => {
+    setSceneShown(scene)
+    setIsPeek(true)
   }
   const [pointed, setPointed] = useState<Place | null>(null)
   const rivers = plumes.data?.rivers
@@ -161,10 +166,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
         value={{
           shown: scene?.key ?? null,
           show: setScene,
-          peek: (scene) => {
-            setSceneShown(scene)
-            setIsPeek(true)
-          },
+          peek: setSceneHere,
           point: setPointed,
           find,
           visit: (name, place) => {
@@ -192,7 +194,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
             setPick({ water, at })
             // The tide of one water gives way to that of the one picked
             const tide = scene && tideIn(scene, water)
-            if (tide) setScene(tide)
+            if (tide) setSceneHere(tide)
           }}
           onClear={() => setPick(null)}
         >

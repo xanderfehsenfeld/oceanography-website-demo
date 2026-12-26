@@ -158,7 +158,7 @@ export default function WaterMap({
   switches: MapSwitch[]
   /** What an answer says, shown in place of the waters */
   scene: Scene | null
-  /** It is only pointed at: the camera does not go there */
+  /** The camera does not go there: it is only pointed at, or picked here */
   isPeek: boolean
   stage: ReturnType<typeof useScene>
   /** Where the pointer is, when there are drifters to look for; null once it
