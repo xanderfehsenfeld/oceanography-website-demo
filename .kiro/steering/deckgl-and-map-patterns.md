@@ -58,6 +58,7 @@ In Ask the Data (`WaterMap.tsx`, `scenes.ts`) one question and its answer are on
 - Until there is something of the answer to show, light sweeps over all the water (`ShimmerLayer`, `isLoading`), like a skeleton. It asks for its own frames, so nothing in React changes meanwhile, and it stands still with reduced motion.
 - Pointing at a phrase moves nothing. A click on one may fly to it, once.
 - What is pointed at is shown only until the pointer leaves it. Then the scene last picked is back as it was, with its hour and the sea floor's switch.
+- A place that an answer names as where drifters end up ("Admiralty Inlet (25)") is a phrase like any other: its scene is the drifters' own with `into`, and shows only those that are there at the end of its hours. The backend makes these links (`_places_in` in `backend/world/ask/unmarked.py`), as it has the counts and the hours.
 - A buoy (`buoys.ts`, `BuoyMarkers.tsx`) is not on the map until its name in an answer is pointed at. Then a small dot stays until the next question, and only one buoy at a time says what it measures. A click moves the camera only if the buoy is out of view or under a panel.
 - The × clears the data and leaves the camera (`staysPut`). "Clear" starts the page over, and goes back to the opening view.
 

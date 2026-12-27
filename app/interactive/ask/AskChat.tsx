@@ -91,8 +91,8 @@ export const useIsWorkingItOut = () =>
   })
 
 /** What an answer to a question about drifters opens with */
-const showsDrifters = ({ layer }: Scene) =>
-  layer === "drifters" || layer === "arriving" || layer === "drifter"
+const showsDrifters = ({ layer, into }: Scene) =>
+  !into && (layer === "drifters" || layer === "arriving" || layer === "drifter")
 
 /** What a few words such as "tides" were taken to ask: told with the answer */
 const questionInFull = (answer: ThreadMessage | undefined) =>
@@ -161,7 +161,8 @@ export function AskProvider({
         question = soFar.question ?? typed
         hasScenes = scenes.length > 0
         const section = scenes.find(({ layer }) => layer === "section")
-        any = scenes.at(0)
+        // Not only the drifters that end up in one place
+        any = scenes.find(({ into }) => !into)
         // The camera turns to a cross-section: not off to something else first
         const first = wantsSection(question)
           ? section

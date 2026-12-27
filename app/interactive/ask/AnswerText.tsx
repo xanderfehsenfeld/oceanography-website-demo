@@ -297,7 +297,7 @@ function Phrase({
         if (buoy) pointAt(buoy)
         // A drifter leaves the water it is named by
         if (scene.layer !== "drifter")
-          point({ waters: scene.waters, rivers: [] })
+          point({ waters: (scene.into ?? scene).waters, rivers: [] })
         if (!isShown)
           timer.current = window.setTimeout(() => {
             isPeeking.current = true

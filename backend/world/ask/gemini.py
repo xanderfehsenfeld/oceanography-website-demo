@@ -595,7 +595,8 @@ def _converse(model, contents, question, meant, about, level, when, cited, deadl
                 wrote += rest
                 yield from unmarked.feed(rest)
             yield from unmarked.finish()
-            if not any(scene["layer"] in DRIFTERS for scene in marks.scenes):
+            if not any(scene["layer"] in DRIFTERS and "into" not in scene
+                       for scene in marks.scenes):
                 some = _drifters_for(question, about, looked_up)
                 if some and (scene := scene_of(at_time(some, when))):
                     yield {"scene": {"id": 0, **scene}}

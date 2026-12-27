@@ -174,16 +174,18 @@ export function driftAt(
 /**
  * The drifters that are in some waters at a time and their way from then on
  * or, `arriving`, those that come into them later. Where none are in them at
- * first it is those that come, from where they come in.
+ * first it is those that come, from where they come in. With `into`, only those
+ * that are in it at the end.
  */
 export function driftsOf(
   within: DriftHours,
-  { layer, waters: ids }: Pick<Scene, "layer" | "waters">,
+  { layer, waters: ids, into }: Pick<Scene, "layer" | "waters" | "into">,
   waters: OceanWaters
 ): Drift[] {
   const { set, first, last } = within
   const wanted = new Set(ids)
-  const isIn = (drifter: number, i: number) => {
+  const wantedAtLast = new Set(into?.waters)
+  const isIn = (drifter: number, i: number, wanted: ReadonlySet<string>) => {
     if (!wanted.size) return true
     const region = regionAt(
       waters.grid,
@@ -197,7 +199,7 @@ export function driftsOf(
   /** When one comes in that is not there at first; 0 if it never does */
   const comesIn = (drifter: number) => {
     for (let i = first + step; i <= last; i += step)
-      if (isIn(drifter, i)) return i
+      if (isIn(drifter, i, wanted)) return i
     return 0
   }
   const those = (wayOf: (drifter: number) => Drift | false | null) =>
@@ -205,13 +207,17 @@ export function driftsOf(
   if (layer === "arriving")
     return those(
       (drifter) =>
-        !isIn(drifter, first) &&
+        !isIn(drifter, first, wanted) &&
         comesIn(drifter) > 0 &&
         driftAt(within, drifter)
     )
   const there = those(
-    (drifter) => isIn(drifter, first) && driftAt(within, drifter)
+    (drifter) =>
+      isIn(drifter, first, wanted) &&
+      (!into || isIn(drifter, last, wantedAtLast)) &&
+      driftAt(within, drifter)
   )
+  if (into) return there
   if (there.length) return there
   return those((drifter) => {
     const since = comesIn(drifter)
@@ -663,13 +669,22 @@ export function useScene(
     // The drifters' whole way, once it is known
     if (isDrift && !drifts && !error) return null
     if (!drifts?.length) return circleRound(waterBounds)
-    const all = { ...waterBounds }
+    // Those that end up in one place are looked at by themselves, all the way
+    // there
+    const all = scene?.into
+      ? {
+          west: Infinity,
+          south: Infinity,
+          east: -Infinity,
+          north: -Infinity,
+        }
+      : { ...waterBounds }
     const points = drifts.flatMap(({ path }) =>
       path.filter((_, i) => i % FRAMES_PER_STEP === 0)
     )
     const inner = (values: number[]) => {
       values.sort((a, b) => a - b)
-      const out = drifts.length > 20 ? LEFT_OUT : 0
+      const out = drifts.length > 20 && !scene?.into ? LEFT_OUT : 0
       return [
         values[Math.floor(out * (values.length - 1))],
         values[Math.ceil((1 - out) * (values.length - 1))],

@@ -78,6 +78,8 @@ export interface Scene {
   paths?: [lng: number, lat: number][][]
   hours?: number[]
   km?: [path: number, straight: number][]
+  /** For drifters: only those that are in this water at the end of the hours */
+  into?: { water: string; waters: string[] }
   /** For samples: where they were taken, as latitude and longitude */
   points?: [number, number][]
   /** How deep the bottles of each of the points were, m, shallowest first */

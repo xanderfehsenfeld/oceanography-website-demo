@@ -276,6 +276,19 @@ describe("drifters", () => {
     expect(all.map(({ hours }) => hours)).toEqual([[0, 1, 2, 3]])
   })
 
+  test("that end up in a water are only those there at the end", () => {
+    const into = { water: "East", waters: ["east"] }
+    const ending = (hours: number) =>
+      driftsOf(
+        hoursOf(set, 0, hours * HOUR),
+        { layer: "drifters", waters: ["west"], into },
+        twoWaters
+      )
+    expect(ending(3).map(({ path }) => path.at(-1))).toEqual([[-119, 47]])
+    // It is not there yet, and those that come in later do not stand in
+    expect(ending(1)).toEqual([])
+  })
+
   test("near a spot are those in the ring, or the nearest few, never far ones", () => {
     // About 75 m apart, and one 75 km off
     const starts = [...Array(9).keys()]
