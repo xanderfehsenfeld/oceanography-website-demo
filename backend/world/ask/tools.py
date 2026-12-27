@@ -532,7 +532,7 @@ def cross_section(water, variable="salt", way=None):
     if way is not None:
         _one_of(way, "way", [lines.ALONG, lines.ACROSS])
     name, values, _ = _cells(water)
-    line = lines.line_for(name, values, way) or lines.line_for(name, values)
+    line = lines.line_for(name, values, way)
     if line is None:
         raise ToolError(f"no line is laid through {name}: do not offer a cross-section of it")
     manifest = fields.latest()
@@ -552,9 +552,11 @@ def cross_section(water, variable="salt", way=None):
         station, k = np.unravel_index(pick(everything), everything.shape)
         return {"value": round(float(everything[station, k]), 2),
                 "metres_deep": round(float(floor[station]) if k == len(told) else told[k]),
-                "km_from_the_start": round(float(at.km[station])),
+                "km_from_the_start": round(float(at.km[station]), digits or None),
                 "in": regions()[at.waters[station] - 1]["name"]}
 
+    # Many are a few kilometres long
+    digits = 0 if at.km[-1] > 20 else 1
     stretches = []
     edges = np.linspace(0, at.km[-1], STRETCHES + 1)
     for begin, end in zip(edges, edges[1:]):
@@ -563,7 +565,7 @@ def cross_section(water, variable="salt", way=None):
             continue
         most = Counter(at.waters[inside].tolist()).most_common(1)[0][0]
         stretches.append({
-            "km": f"{begin:.0f} to {end:.0f}", "mostly_in": regions()[most - 1]["name"],
+            "km": f"{begin:.{digits}f} to {end:.{digits}f}", "mostly_in": regions()[most - 1]["name"],
             "deepest_m": round(float(floor[inside].max())),
             "by_metres_deep": {str(d): round(float(np.nanmean(grid[inside, k])), 2)
                                for k, d in enumerate(told)
@@ -578,14 +580,14 @@ def cross_section(water, variable="salt", way=None):
     begins = fields.section_steps(manifest)[fields.step_now(fields.section_steps(manifest))]
     return {
         "water": name, "line": line.label, "line_id": line.id, "goes": line.way,
-        "starts_at": line.ends[0], "ends_at": line.ends[1], "km_long": round(float(at.km[-1])),
+        "starts_at": line.ends[0], "ends_at": line.ends[1], "km_long": round(float(at.km[-1]), digits or None),
         "at": _pacific(begins), "units": FORECAST_UNITS[variable],
         "from_start_to_end": stretches,
         **({"changes_fastest_between_metres_deep": [told[fastest[1]], told[fastest[1] + 1]]}
            if fastest and fastest[0] > 0 else {}),
         "bottom_minus_surface": round(float(np.nanmean(bottom - grid[:, 0])), 2),
         "highest": spot(np.nanargmax), "lowest": spot(np.nanargmin),
-        "note": "The forecast now, along a fixed line. LiveOcean publishes it at a dozen depths, "
+        "note": "The forecast now. LiveOcean publishes it at a dozen depths, "
                 "every 4 hours; between them it is a straight line."}
 
 
@@ -1512,14 +1514,16 @@ _TOOLS = [
           {"water": _WATER["water"], **_FORECAST}, ["water", "variable"]),
     _tool(cross_section,
           "The forecast now in a cut down through the water, from the surface to the sea floor, "
-          "along or across a named water. For how the water is layered or mixed, how something "
+          "straight across a named water from shore to shore, or along all of it. For how the water is layered or mixed, how something "
           "changes with depth, how deep fresh, warm or low-oxygen water goes, sills, and any "
           "question about a cross-section. The page draws it in 3D with a chart.",
           {"water": _WATER["water"],
            "variable": {"type": "STRING", "enum": lines.VARIABLES,
                         "description": "default salt, which shows layers best"},
            "way": {"type": "STRING", "enum": [lines.ALONG, lines.ACROSS],
-                   "description": "along the water or from shore to shore. Leave out if not asked"}},
+                   "description": "default across: a short straight cut. along, a long line that "
+                                  "bends with the water, only if that is asked for, or how it "
+                                  "changes from its mouth to its head"}},
           ["water"]),
     _tool(rank_waters_now,
           "Which waters are the warmest, saltiest, most acidic and so on now, and which least.",

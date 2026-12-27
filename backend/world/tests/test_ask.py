@@ -1217,12 +1217,36 @@ class SectionTests(SimpleTestCase):
                 find_water(water)
 
     def test_tells_what_lies_below(self, _):
-        result = self.run_tool()
+        result = self.run_tool(way="along")
         self.assertEqual((result["line_id"], result["starts_at"]), ("hood-canal-along", "Lynch Cove"))
         self.assertEqual(result["highest"], {
             "value": 32.0, "metres_deep": 60, "km_from_the_start": 2, "in": regions()[0]["name"]})
         self.assertEqual(result["lowest"]["metres_deep"], 0)
         self.assertEqual(result["bottom_minus_surface"], 8.25)
+
+    def test_is_short_and_from_shore_to_shore_unless_it_is_to_go_along(self, _):
+        # A channel from south to north, eight cells wide
+        axes = np.linspace(47.0, 47.4, 41), np.linspace(-123.1, -122.9, 41)
+        is_sea = np.zeros((41, 41), bool)
+        is_sea[5:35, 16:24] = True
+        cells = np.flatnonzero(is_sea)
+        row, col = np.divmod(cells, 41)
+        grid = {"axes": axes, "shape": (41, 41), "cells": cells, "lat": axes[0][row],
+                "lon": axes[1][col], "water": np.ones(cells.size, int)}
+        deep = np.where((row == 20) & (col == 19), 50.0, 20.0)
+        for cached in (lines.stations, lines._across):
+            cached.cache_clear()
+            self.addCleanup(cached.cache_clear)
+        with patch("world.ask.lines.fields.grid", return_value=grid), \
+                patch("world.ask.lines.fields.depths", return_value=deep):
+            line = lines.line_for("A fjord", {1: ()})
+            # A mark has only its id
+            self.assertEqual(lines.by_id(line.id), line)
+            self.assertLess(lines.stations(line).km[-1], 4)
+            self.assertEqual(line.ends, ("the west shore", "the east shore"))
+            self.assertLess(line.points[0][1], line.points[1][1])
+            self.assertEqual(lines.line_for("Hood Canal", {1: ()}, "along").id, "hood-canal-along")
+        self.assertIsNone(lines.by_id("no such line"))
 
     def test_values_lie_on_the_line_between_levels_and_end_at_the_floor(self, _):
         [row] = lines.profiles({0.0: np.array([10.0]), 20.0: np.array([20.0]),
@@ -1250,3 +1274,8 @@ class SectionTests(SimpleTestCase):
             self.assertEqual(scenes.variable_asked(question), variable)
         for question in ("How deep is Hood Canal?", "How warm is it?"):
             self.assertFalse(lines.ASKED.search(question), question)
+        for question, is_along in {
+                "Show a cross-section along Hood Canal": True, "The whole length of it": True,
+                "Show me a cross section of Hood Canal": False,
+                "Show me a short cross section across it, not this long one": False}.items():
+            self.assertEqual(bool(lines.ALONG_ASKED.search(question)), is_along, question)

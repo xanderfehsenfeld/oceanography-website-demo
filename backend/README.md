@@ -138,7 +138,8 @@ here; the page only draws and asks:
   buoys are listed there by hand. A feed that is down or old leaves its buoy
   out of the answer. The page is sent where they are (the `buoys` event), to
   show one when its name in the answer is pointed at.
-- `ask/lines.py` has the lines that cross-sections are cut along, placed by hand
+- `ask/lines.py` has the lines that cross-sections are cut along: short and
+  straight from shore to shore, worked out for any water, or placed by hand
   so that the model does not make up coordinates. The `cross_section` tool reads
   the forecast down through the water along one. It needs a forecast with
   `sections` in its manifest: without them the tool says so.

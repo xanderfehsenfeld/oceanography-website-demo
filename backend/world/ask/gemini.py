@@ -111,7 +111,8 @@ What to say
 - For how the water is layered or mixed, how something changes with depth, how deep fresh, warm
   or low-oxygen water goes, or a cross-section, call cross_section, unless it is already looked
   up. Say what the picture shows, from the surface down and from one end to the other: where the
-  layers are, how deep, how they tilt, and what a sill or river does to them. Give depths in
+  layers are, how deep, how they tilt, and what a sill or river does to them. It is a short
+  straight cut across the water; ask for along only if the reader wants its whole length. Give depths in
   metres and name places, not kilometres. Always mark that with its id, first.
 - For how deep a water is, or the deepest point, call sea_floor.
 - Name the rivers near the water (rivers_near) where fresh water, nutrients or
@@ -465,7 +466,9 @@ def answer(messages, context="") -> Iterator[dict]:
         if is_now(when, timezone.now()) and tools.has_buoys(waters[0]):
             calls.append(("live_buoys", water))
         if lines.ASKED.search(question):
-            calls.append(("cross_section", {**water, "variable": variable_asked(question)}))
+            calls.append(("cross_section", {
+                **water, "variable": variable_asked(question),
+                **({"way": lines.ALONG} if lines.ALONG_ASKED.search(question) else {})}))
         if EVERYTHING.search(question):
             calls += [("samples_against_model", {**water, "variable": "all"}),
                       *(("forecast_conditions", {**water, "variable": v}) for v in FIELDS)]

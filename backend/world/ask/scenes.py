@@ -172,14 +172,14 @@ def _single_sample(number, variable) -> dict | None:
 
 
 def _section(place, variable, when) -> dict | None:
-    """The forecast down through the water along one of the fixed lines, given
-    by its id, or by a water that has one"""
+    """The forecast down through the water along a line, given by its id or
+    by the water it is for"""
     variable = next((v for v in lines.VARIABLES if v.lower() == variable.lower()),
                     None if variable else "salt")
     if variable is None:
         return None
     try:
-        if (line := lines.BY_ID.get(place.lower())) is None:
+        if (line := lines.by_id(place)) is None:
             line = lines.line_for(*numbers_of(place))
         if line is None:
             return None
