@@ -331,21 +331,33 @@ MARK = "show_on_the_map"
 SPEED_HOURS = 3
 
 
-def water_speed(water, area="puget_sound"):
+def water_speed(water="everywhere"):
     name, is_in = _water(water)
-    [forecast] = _forecasts(area, None, None)
-    steps = [(speed, moment, path[i], where[i], number, where[0])
+    # Of all drifters also those in water without a name
+    is_everywhere = name == "Everywhere"
+    forecasts, missing = [], []
+    for area in AREAS:
+        try:
+            forecasts += _forecasts(area, None, None)
+        except ToolError as error:
+            missing.append((area, error))
+    if not forecasts:
+        raise missing[0][1]
+    steps = [(speed, moment, path[i], where[i], f"{forecast.id}-{number}", where[0])
+             for forecast in forecasts
              for number, (path, where) in enumerate(_paths(forecast))
              for i, (speed, moment) in enumerate(zip(_steps(forecast, path), forecast.times))
-             if is_in(where[i])]
+             if is_everywhere or is_in(where[i])]
     if not steps:
         raise ToolError(f"no drifter of the latest forecast is ever in {name}")
 
     def fastest(steps):
         if not steps:
             return None
-        speed, moment, (lon, lat), region, number, start = max(steps, key=lambda step: step[0])
-        return {"id": f"{forecast.id}-{number}", "hour": moment.isoformat(), **_speed(speed), "in_the_hour_from": _pacific(moment), "in": region["name"],
+        speed, moment, (lon, lat), region, drifter, start = max(steps, key=lambda step: step[0])
+        return {"id": drifter, "hour": moment.isoformat(), **_speed(speed),
+                "in_the_hour_from": _pacific(moment),
+                "in": region["name"] if region else UNNAMED,
                 "drifter_released_in": start["name"] if start else UNNAMED,
                 "lat": round(lat, 3), "lon": round(lon, 3)}
 
@@ -356,7 +368,9 @@ def water_speed(water, area="puget_sound"):
     return {
         "water": name,
         MARK: f"drifters; {name}; {begin.isoformat()} to {end.isoformat()}",
-        "forecast_from": _pacific(forecast.start), "forecast_to": _pacific(forecast.times[-1]),
+        "forecast_from": _pacific(min(forecast.start for forecast in forecasts)),
+        "forecast_to": _pacific(max(forecast.times[-1] for forecast in forecasts)),
+        **({"no_drifter_forecast_for": [area for area, _ in missing]} if missing else {}),
         "fastest_still_to_come": fastest([step for step in steps if step[1] >= now]),
         "fastest_of_whole_forecast": fastest(steps),
         "typical": _speed(median(step[0] for step in steps)),
@@ -1478,9 +1492,10 @@ _TOOLS = [
            "hours": {"type": "NUMBER", "description": "1 to 72, default 12"}},
           ["water", "area"]),
     _tool(water_speed,
-          "How fast the surface water moves in a named water in the latest forecast: the "
-          "fastest, when and where, and the typical speed.",
-          {"water": _WATER["water"], "area": _CIRCLE["area"]}, ["water", "area"]),
+          "How fast the surface water moves in the latest forecast: the fastest drifter, when "
+          "and where, and the typical speed. Without a water: of all drifters, for the fastest "
+          "of all. With one: only of those in it.",
+          {"water": _WATER["water"]}),
     _tool(find_drifters,
           "Finds single drifters: the longest or shortest paths of all, or of those released in, "
           "passing through or ending in a water, with where and when each starts and ends. For "
