@@ -53,6 +53,7 @@ import {
 } from "@/app/interactive/ocean/forecast/variables"
 
 import type { GridCells } from "./gridCells"
+import { inText } from "./places"
 import SampleProfile from "./SampleProfile"
 import { SAMPLED, type River, type Scene } from "./scenes"
 import type { SeaFloor } from "./seaFloor"
@@ -83,6 +84,7 @@ export function titleOf(scene: Scene, system: UnitSystem): string {
   if (scene.layer === "tide") return "Water height"
   if (scene.layer === "depth") return "Depth of the sea floor"
   if (scene.layer === "plumes") return "River plume: surface salinity"
+  if (scene.into) return `Drifters that end up in ${inText(scene.into.water)}`
   if (scene.layer === "drifters") return "Where the water goes"
   if (scene.layer === "arriving") return "Where the water comes from"
   if (scene.layer === "drifter")
@@ -493,7 +495,9 @@ export function SceneLegend({
         <p className="opacity-80">
           {stage.section && stage.section.points !== scene.line
             ? "Along your own line"
-            : scene.water}
+            : scene.into
+              ? `From ${inText(scene.water)}`
+              : scene.water}
         </p>
       )}
       {field && stage.colours && !stage.heights && (

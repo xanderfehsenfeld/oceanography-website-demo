@@ -19,27 +19,27 @@ page.tsx (server)
 
 ### `DeckMap` props (`DeckMapProps`)
 
-| Prop | Purpose |
-|---|---|
-| `initialLat`, `initialLong`, `zoom` | Initial camera. `zoom` is in the **site (Leaflet) scale** |
-| `initialPitch` | Default `DEFAULT_3D_PITCH` (45). `PathwaysMap` passes `0` |
-| `layers` | `(ctx: { isDark, viewState }) => LayersList` — called every render, drawn on top of the basemap |
-| `fillBounds` | Opens filled with this area instead of at `initialLong` and `zoom`, whatever the map's size |
-| `focus`, `staysPut` | What to fly to when its `key` changes. When it becomes `null` the map goes back to where it opened, or with `staysPut` stays (see "When the camera moves"). With a `bearing` and `points` it faces a line: the points, not the bounds, are fitted |
-| `depthScale` | Draws the sea floor this many times deeper than on other maps, under a cross-section (default 1) |
-| `onHover`, `onClick` | deck.gl `PickingInfo` callbacks |
-| `overlayLayers` | Same signature as `layers`, drawn last and not clipped to water: reticule, outlines, lines that cross land |
-| `hoverTarget` | `"none"` (default) or `"clickable"`: what the pointer is over, from the page's own hover state. `DeckMap` turns it into the cursor (`grab` / `pointer` / `grabbing`) |
-| `bathymetry` | `"on"` (default), `"subtle"` or `"off"`: the sea floor under the water. `"off"` where a field or particles cover the water |
-| `heightClassName` | Tailwind min-h/max-h classes for the map's height (default 80% of the window); explorer pages pass `EXPLORER_MAP_HEIGHT`, the cross-sections page a shorter one so its plot shares the first screen |
-| `onInteractingChange` | `true` while dragging / panning / rotating / zooming |
-| `onPointerLeave`, `onViewStateChange` | Pointer left the map; clamped view state after each change |
-| `controls` | ReactNode docked to the bottom of the map (time slider etc.) |
-| `overlay` | ReactNode, or `({ viewport }) => ReactNode` for HTML positioned with a `WebMercatorViewport` |
-| `placeLabels` | Place names and their toggle button; default `true` |
-| `fixedBounds` | Locks the map flat to an area, as a figure in an article: no pan, zoom, tilt or buttons (`BasinsMap`). Hover and tap still work |
-| `zoomable` | With `fixedBounds`: zoom in up to 8 times and pan, flat, never past the whole view (`hold-view.ts`; the forecast movies). The plain wheel still scrolls the page; Ctrl/Cmd + wheel zooms |
-| `landPanels` | `LandPanel[]`: legend, switches, charts. Drawn on the land when the view (flat or tilted) has room, at their home otherwise (see "Land panels") |
+| Prop                                  | Purpose                                                                                                                                                                                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initialLat`, `initialLong`, `zoom`   | Initial camera. `zoom` is in the **site (Leaflet) scale**                                                                                                                                                                                         |
+| `initialPitch`                        | Default `DEFAULT_3D_PITCH` (45). `PathwaysMap` passes `0`                                                                                                                                                                                         |
+| `layers`                              | `(ctx: { isDark, viewState }) => LayersList` — called every render, drawn on top of the basemap                                                                                                                                                   |
+| `fillBounds`                          | Opens filled with this area instead of at `initialLong` and `zoom`, whatever the map's size                                                                                                                                                       |
+| `focus`, `staysPut`                   | What to fly to when its `key` changes. When it becomes `null` the map goes back to where it opened, or with `staysPut` stays (see "When the camera moves"). With a `bearing` and `points` it faces a line: the points, not the bounds, are fitted |
+| `depthScale`                          | Draws the sea floor this many times deeper than on other maps, under a cross-section (default 1)                                                                                                                                                  |
+| `onHover`, `onClick`                  | deck.gl `PickingInfo` callbacks                                                                                                                                                                                                                   |
+| `overlayLayers`                       | Same signature as `layers`, drawn last and not clipped to water: reticule, outlines, lines that cross land                                                                                                                                        |
+| `hoverTarget`                         | `"none"` (default) or `"clickable"`: what the pointer is over, from the page's own hover state. `DeckMap` turns it into the cursor (`grab` / `pointer` / `grabbing`)                                                                              |
+| `bathymetry`                          | `"on"` (default), `"subtle"` or `"off"`: the sea floor under the water. `"off"` where a field or particles cover the water                                                                                                                        |
+| `heightClassName`                     | Tailwind min-h/max-h classes for the map's height (default 80% of the window); explorer pages pass `EXPLORER_MAP_HEIGHT`, the cross-sections page a shorter one so its plot shares the first screen                                               |
+| `onInteractingChange`                 | `true` while dragging / panning / rotating / zooming                                                                                                                                                                                              |
+| `onPointerLeave`, `onViewStateChange` | Pointer left the map; clamped view state after each change                                                                                                                                                                                        |
+| `controls`                            | ReactNode docked to the bottom of the map (time slider etc.)                                                                                                                                                                                      |
+| `overlay`                             | ReactNode, or `({ viewport }) => ReactNode` for HTML positioned with a `WebMercatorViewport`                                                                                                                                                      |
+| `placeLabels`                         | Place names and their toggle button; default `true`                                                                                                                                                                                               |
+| `fixedBounds`                         | Locks the map flat to an area, as a figure in an article: no pan, zoom, tilt or buttons (`BasinsMap`). Hover and tap still work                                                                                                                   |
+| `zoomable`                            | With `fixedBounds`: zoom in up to 8 times and pan, flat, never past the whole view (`hold-view.ts`; the forecast movies). The plain wheel still scrolls the page; Ctrl/Cmd + wheel zooms                                                          |
+| `landPanels`                          | `LandPanel[]`: legend, switches, charts. Drawn on the land when the view (flat or tilted) has room, at their home otherwise (see "Land panels")                                                                                                   |
 
 ### When the camera moves
 
@@ -58,6 +58,8 @@ In Ask the Data (`WaterMap.tsx`, `scenes.ts`) one question and its answer are on
 - Until there is something of the answer to show, light sweeps over all the water (`ShimmerLayer`, `isLoading`), like a skeleton. It asks for its own frames, so nothing in React changes meanwhile, and it stands still with reduced motion.
 - Pointing at a phrase moves nothing. A click on one may fly to it, once.
 - What is pointed at is shown only until the pointer leaves it. Then the scene last picked is back as it was, with its hour and the sea floor's switch.
+- A place that an answer names as where drifters end up ("Admiralty Inlet (25)") is a phrase like any other: its scene is the drifters' own with `into`, and shows only those that are there at the end of its hours. The backend makes these links (`_places_in` in `backend/world/ask/unmarked.py`), as it has the counts and the hours.
+- A buoy (`buoys.ts`, `BuoyMarkers.tsx`) is not on the map until its name in an answer is pointed at. Then a small dot stays until the next question, and only one buoy at a time says what it measures. A click moves the camera only if the buoy is out of view or under a panel.
 - The × clears the data and leaves the camera (`staysPut`). "Clear" starts the page over, and goes back to the opening view.
 
 ### Zoom scale
@@ -67,7 +69,7 @@ deck.gl zoom uses 512 px tiles, the old Leaflet maps used 256 px, so deck zoom =
 ## Layer Order
 
 ```ts
-stackLayers({ masks, base, data, overlay, waterMaskId })   // water-mask.ts, called in deck-map.tsx
+stackLayers({ masks, base, data, overlay, waterMaskId }) // water-mask.ts, called in deck-map.tsx
 ```
 
 Bottom to top:
@@ -145,7 +147,7 @@ The ocean explorers: `FieldMap` (`field-map.tsx`; heatwaves, surface, hypoxia, b
 
 ## Depth: `SEA_LEVEL_OVERLAY` and the Reticule
 
-- `SEA_LEVEL_OVERLAY = { depthWriteEnabled: false }` (exported from `deck-map.tsx`). Pass it as `parameters` on **every layer drawn at sea level** (drifters, tracks, pathways). These layers all have the same depth, so if they wrote to the depth buffer their overlaps would z-fight and flicker. They still depth-*test*, so land hides them, but overlaps follow the fixed draw order.
+- `SEA_LEVEL_OVERLAY = { depthWriteEnabled: false }` (exported from `deck-map.tsx`). Pass it as `parameters` on **every layer drawn at sea level** (drifters, tracks, pathways). These layers all have the same depth, so if they wrote to the depth buffer their overlaps would z-fight and flicker. They still depth-_test_, so land hides them, but overlaps follow the fixed draw order.
 - The reticule (`components/map/deck/reticule.ts`) uses `ON_TOP = { depthCompare: "always", depthWriteEnabled: false }`: it is UI, not terrain-anchored data, so it draws over everything, including land.
 - `reticuleAt(viewport, x, y)` converts a screen point into a `ReticuleState`; its on-screen radius is `reticuleRadiusPx()` from `components/map/map-utils.ts` (20% of the map's shorter side, min 50 px) converted to a ground radius, so it stays correct when tilted. `reticuleLayers()` draws a circle, crosshair and ground-flat labels (`billboard: false`, sized in metres). `pointsInReticule()` returns the indices of points inside it.
 
@@ -209,12 +211,12 @@ The effect depends only on `playbackSpeed` and cancels the rAF on cleanup. The P
 
 Everything inside the map container (`#map`, `data-testid="deck-map"`, `relative z-10`) is absolutely positioned over the canvas:
 
-| Element | z-index | Where |
-|---|---|---|
-| Land panels (`LandOverlay`) | `z-10` | `components/map/deck/land/land-overlay.tsx`: legend, switches and charts, on the land when there is room |
-| Fullscreen / 2D-3D / theme buttons | `z-20` | `deck-map.tsx` |
-| Attribution + `controls` panel | `z-20` | bottom of `deck-map.tsx` |
-| `Tooltip` | `600` | `components/ui/tooltip.tsx`, passed via `overlay` |
+| Element                            | z-index | Where                                                                                                    |
+| ---------------------------------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| Land panels (`LandOverlay`)        | `z-10`  | `components/map/deck/land/land-overlay.tsx`: legend, switches and charts, on the land when there is room |
+| Fullscreen / 2D-3D / theme buttons | `z-20`  | `deck-map.tsx`                                                                                           |
+| Attribution + `controls` panel     | `z-20`  | bottom of `deck-map.tsx`                                                                                 |
+| `Tooltip`                          | `600`   | `components/ui/tooltip.tsx`, passed via `overlay`                                                        |
 
 Controls inside the map should call `e.stopPropagation()` on `onPointerMove` so slider drags do not pan the map (see `time-controls.tsx`). In fullscreen the scale axes are portalled into the map container (`FullscreenMapScale`) and the theme toggle appears.
 

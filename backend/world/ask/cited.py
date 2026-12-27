@@ -16,6 +16,7 @@ ID = re.compile(r"\s*(v\d+)\b(.*)", re.DOTALL)
 TIME = re.compile(r"\d{4}-\d\d-\d\dT.*", re.DOTALL)
 # Whole numbers are too often something else: a day, a percentage
 DECIMAL = re.compile(r"(?<![\d.])\d+\.\d+(?!\.?\d)")
+ONE_DRIFTER = re.compile(r"\bdrifter\b", re.IGNORECASE)
 SHOWS_MARK = re.compile(r"\(show: (.*)\)$")
 # The key of an id in a tool's result that has one for all of it
 SHOW = "show"
@@ -57,6 +58,8 @@ class Cited:
         self.views: dict[str, View] = {}
         # The waters that each river's plume lies in
         self.plumes: dict[str, str] = {}
+        # Where the drifters of a water are at some hour (tools.DRIFTER_GROUPS)
+        self.drifters: list[dict] = []
         # The tools that found something
         self.tools: set[str] = set()
 
@@ -95,9 +98,12 @@ class Cited:
     def tag(self, name, arguments, result) -> dict:
         """A tool's result as the model gets it, with ids. The result itself
         stays as it is"""
+        from .tools import DRIFTER_GROUPS
         if "error" in result:
             return result
         self.tools.add(name)
+        self.drifters += result.get(DRIFTER_GROUPS, [])
+        result = {key: value for key, value in result.items() if key != DRIFTER_GROUPS}
         result = self._marks(result)
         add = getattr(self, f"_{name}", None)
         return add(result, arguments or {}) if add else result
@@ -244,6 +250,13 @@ class Cited:
         from .tools import MARK
         _, water, when = (*result[MARK].split(";"), "")[:3]
         rest = {key: value for key, value in result.items() if key != MARK}
+        for key in ("fastest_still_to_come", "fastest_of_whole_forecast"):
+            if row := rest.get(key):
+                # The very drifter, around that hour. Its hour is not one of the
+                # mark's, which give way to those that the answer speaks of
+                speeds = {k: v for k, v in row.items() if k not in ("id", "hour")}
+                rest[key] = self._shown(speeds, "drifter", row["id"], row["hour"],
+                                        (row["mph"], row["knots"], row["cm_per_s"]))
         return self._shown(rest, "drifters", water.strip(), when=when.strip())
 
     def _drifters_released_near(self, result, _):
@@ -277,6 +290,15 @@ class Cited:
 
     # ------------------------------------------------------- reading them
 
+    def _one_drifter(self, layer, phrase) -> View | None:
+        """The drifter whose speed a phrase gives, "a drifter reaches 7.9 mph",
+        where all those of a water are marked"""
+        if layer != "drifters" or not ONE_DRIFTER.search(phrase):
+            return None
+        found = [view for number in DECIMAL.findall(phrase)
+                 for view in self.of_number(number, "drifter")]
+        return found[0] if found else None
+
     def mark(self, asked, phrase="") -> str | None:
         """The mark that an id stands for; None if `asked` has no id, or one
         that was never given. Where the numbers of the phrase are those of one
@@ -290,6 +312,7 @@ class Cited:
                       if other.layer == view.layer and any(map(other.has, numbers))]
             if len(others) == 1:
                 [view] = others
+        view = self._one_drifter(view.layer, phrase) or view
         when = TIME.search(found[2])
         return view.mark + (when[0] if when and not view.when else "")
 
@@ -299,13 +322,15 @@ class Cited:
         layer, _, rest = asked.partition(";")
         water, _, when = rest.partition(";")
         layer, water = layer.strip(), water.strip()
+        if one := self._one_drifter(layer.lower(), phrase):
+            return one.mark
         if layer.lower() == "plumes" and (waters := self.plumes.get(water.lower())):
             return f"{layer}; {waters};{when}"
         if layer.lower().startswith("section"):
             # The line that was looked up for that water, not another of it
             for view in self.views.values():
                 if view.layer == "section" and water.lower() in (
-                        name.lower() for name in lines.BY_ID[view.water].waters):
+                        name.lower() for name in lines.by_id(view.water).waters):
                     return f"{layer}; {view.water};{when}"
         if "@" not in layer:
             for number in DECIMAL.findall(phrase):

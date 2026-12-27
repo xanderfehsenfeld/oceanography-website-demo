@@ -1,10 +1,28 @@
 import type { LinePoint } from "@/lib/ocean/draw-section"
+import { regionAt } from "@/lib/places/regions"
 import type { MapBounds } from "@/components/map/map-scale"
 
 import type { OceanWaters, Water } from "./waters"
 
 /** A river, by its mouth */
 export type River = [name: string, lat: number, lng: number]
+
+/** "Skagit River (north fork)" is the Skagit River */
+export const plainName = (river: string) => river.replace(/ \(.*\)/, "")
+
+/** "Duwamish River (Green River)": by either name */
+export const namesOfRiver = (river: string) => {
+  const other = /\(([^()]+ River)\)/.exec(river)?.[1]
+  return other ? [plainName(river), other] : [plainName(river)]
+}
+
+/** A mouth is put on the map by hand: the water it is in may be this far off,
+ * in the region grid's cells of about 100 m */
+const MOUTH_CELLS = 30
+
+/** The water that a river flows into */
+export const waterAtMouth = ([, lat, lng]: River, { grid }: OceanWaters) =>
+  regionAt(grid, lng, lat, MOUTH_CELLS)
 
 /** What the map shows for a phrase of an answer (backend/world/ask/scenes.py) */
 export interface Scene {
@@ -60,6 +78,8 @@ export interface Scene {
   paths?: [lng: number, lat: number][][]
   hours?: number[]
   km?: [path: number, straight: number][]
+  /** For drifters: only those that are in this water at the end of the hours */
+  into?: { water: string; waters: string[] }
   /** For samples: where they were taken, as latitude and longitude */
   points?: [number, number][]
   /** How deep the bottles of each of the points were, m, shallowest first */
@@ -383,19 +403,23 @@ export const meantBy = (
 
 const LETTER = /[\p{L}\d]/u
 
+/** Whether a text has a name as whole words; both in lower case */
+const hasName = (text: string, name: string) => {
+  const at = text.indexOf(name)
+  return (
+    at >= 0 &&
+    !LETTER.test(text[at - 1] ?? " ") &&
+    !LETTER.test(text[at + name.length] ?? " ")
+  )
+}
+
 /**
- * The waters a question names, to look there while it is being answered: the
- * longest names, and none inside another ("Port Madison Bay", not "Port
- * Madison" too).
+ * The names in a question and the waters each one means: the longest names,
+ * and none inside another ("Port Madison Bay", not "Port Madison" too).
  */
-export function watersNamedIn(
-  question: string,
-  waters: OceanWaters,
-  /** The id of the one picked on the map */
-  picked?: string
-): string[] {
+function namesIn(question: string, waters: OceanWaters, picked?: string) {
   let rest = question.toLowerCase()
-  const found: string[] = []
+  const found: { name: string; ids: string[]; isLand: boolean }[] = []
   // A place on land means the waters round it, if no water has its name
   const lands = waters.lands
     .filter(({ quiet }) => !quiet)
@@ -404,15 +428,60 @@ export function watersNamedIn(
       ids.filter((id) => waters.byId.has(id)),
     ])
     .sort(([a], [b]) => b.length - a.length)
-  for (const [name, ids] of [...namesOf(waters), ...lands]) {
-    const at = rest.indexOf(name)
-    const isWord =
-      at >= 0 &&
-      !LETTER.test(rest[at - 1] ?? " ") &&
-      !LETTER.test(rest[at + name.length] ?? " ")
-    if (!isWord) continue
-    found.push(...meantBy(name, ids, waters, picked))
+  const names = namesOf(waters)
+  for (const [i, [name, ids]] of [...names, ...lands].entries()) {
+    if (!hasName(rest, name)) continue
+    found.push({
+      name,
+      ids: meantBy(name, ids, waters, picked),
+      isLand: i >= names.length,
+    })
     rest = rest.replaceAll(name, " ".repeat(name.length))
   }
   return found
+}
+
+/** The waters a question names, to look there while it is being answered */
+export const watersNamedIn = (
+  question: string,
+  waters: OceanWaters,
+  /** The id of the one picked on the map */
+  picked?: string
+): string[] => namesIn(question, waters, picked).flatMap(({ ids }) => ids)
+
+/** About all of the waters, or others than the one picked. Not "where is it
+ * warmest?" or "which bays does it reach?", which can be about the one picked */
+const ABOUT_ALL = [
+  /^(?!.*\bits?\b).*\b(which|what|all( of)?( the)?) (waters|bays|inlets|straits|channels|basins)\b/i,
+  /\bother (waters?|bays?|inlets?|straits?|channels?|basins?|areas?|regions?|places?)\b/i,
+  /\b(everywhere|elsewhere|(some|any)where else|(whole|entire) (region|coast|map|model))\b/i,
+]
+
+/**
+ * Whether a question is clearly not about the water picked on the map: it
+ * names another, a region that the one picked is only a part of, a river that
+ * does not flow into it, or asks about all of them.
+ */
+export function isAboutAnother(
+  question: string,
+  waters: OceanWaters,
+  picked: string,
+  rivers: readonly River[] = []
+): boolean {
+  if (meansThePick(question)) return false
+  const own = waters.byId.get(picked)?.name.toLowerCase()
+  const named = namesIn(question, waters, picked)
+  if (named.length)
+    return !named.some(
+      ({ name, ids, isLand }) =>
+        // A town's waters are named to look near it, so any of them is meant
+        ids.includes(picked) && (isLand || ids.length === 1 || name === own)
+    )
+  const text = question.toLowerCase()
+  const mouths = rivers.filter(([river]) =>
+    namesOfRiver(river).some((name) => hasName(text, name.toLowerCase()))
+  )
+  if (mouths.length)
+    return !mouths.some((river) => waterAtMouth(river, waters)?.id === picked)
+  return ABOUT_ALL.some((asked) => asked.test(question))
 }

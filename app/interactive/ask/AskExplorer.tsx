@@ -32,10 +32,12 @@ import {
   useHasConversation,
   useIsWorkingItOut,
 } from "./AskChat"
+import { useBuoys } from "./buoys"
 import { withGridIn } from "./gridCells"
 import { placeFinder, sceneOfPlace, type Place } from "./places"
-import { SceneContext } from "./SceneContext"
+import { SceneContext, useShownScene } from "./SceneContext"
 import {
+  isAboutAnother,
   meansThePick,
   tideIn,
   wantsDrifters,
@@ -126,6 +128,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
     setIsHere(true)
   }
   const [pointed, setPointed] = useState<Place | null>(null)
+  const buoys = useBuoys()
   const rivers = plumes.data?.rivers
   const pickedId = pick?.water.id
   const find = useMemo(
@@ -137,11 +140,22 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
   const namedIn = (question: string) =>
     waters.data ? watersNamedIn(question, waters.data, pickedId) : []
 
+  const letGo = () => {
+    setPick(null)
+    setGridIn(null)
+    // The grid is all there again: not a reason to go anywhere
+    if (scene?.layer === "grid") setIsHere(true)
+  }
+
+  const leavesThePick = (question: string) =>
+    !!pick &&
+    !!waters.data &&
+    isAboutAnother(question, waters.data, pick.water.id, rivers)
+
   // Not told when the question is about another water, or the answer may be
   // about the one picked
-  const contextFor = (question: string) => {
-    const named = namedIn(question)
-    return pick && (!named.length || named.includes(pick.water.id))
+  const contextFor = (question: string) =>
+    pick && !leavesThePick(question)
       ? `The reader picked ${pick.water.name} on the map${
           pick.at
             ? `, at latitude ${pick.at.lat.toFixed(3)}, longitude ${pick.at.lng.toFixed(3)}${
@@ -153,17 +167,18 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
             : ""
         }.`
       : ""
-  }
 
   // Off to the water a question names while the answer is being worked out.
   // To the one picked only when that is meant: the question may be about a
   // place that is not known here, and then the answer says where to look
   const lookThere = (question: string) => {
+    buoys.clear()
     const named = namedIn(question)
     const ids =
       !named.length && pick && meansThePick(question) ? [pick.water.id] : named
     const water = waters.data?.byId.get(ids[0])
-    if (pick && named.length && !named.includes(pick.water.id)) setPick(null)
+    // Nor is it "here" for the questions after this one
+    if (leavesThePick(question)) letGo()
     if (!water) return
     // The answer to which one is meant: from now on it is that one
     if (question.trim() === water.name) setPick({ water })
@@ -208,6 +223,10 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
           peek: setPeeked,
           point: setPointed,
           find,
+          buoys: buoys.shown,
+          pointBuoy: buoys.point,
+          keepBuoy: buoys.keep,
+          toggleBuoy: buoys.toggle,
           visit: (name, place) => {
             if (!waters.data) return
             const there = sceneOfPlace(name, place, waters.data)
@@ -230,6 +249,10 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
           isPeek={peeked !== null || isHere}
           isArriving={isArriving}
           onScene={setScene}
+          onGiveBack={() => {
+            setScene(null)
+            buoys.clear()
+          }}
           water={pick?.water ?? null}
           onPick={(water, at) => {
             setPick({ water, at })
@@ -242,12 +265,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
             setGridIn([...before.filter(({ id }) => id !== water.id), water])
             setIsHere(true)
           }}
-          onClear={() => {
-            setPick(null)
-            setGridIn(null)
-            // The grid is all there again: not a reason to go anywhere
-            if (scene?.layer === "grid") setIsHere(true)
-          }}
+          onClear={letGo}
         >
           {children}
         </AskMap>
@@ -266,6 +284,7 @@ function AskMap({
   isPeek,
   isArriving,
   onScene,
+  onGiveBack,
   water,
   onPick,
   onClear,
@@ -279,6 +298,8 @@ function AskMap({
   isPeek: boolean
   isArriving: boolean
   onScene: (scene: Scene | null) => void
+  /** The conversation is cleared */
+  onGiveBack: () => void
   water: Water | null
   onPick: (water: Water, at: NonNullable<Pick["at"]>) => void
   onClear: () => void
@@ -311,7 +332,7 @@ function AskMap({
       : answer
 
   // Clearing the conversation gives the whole map back
-  const giveBack = useEffectEvent(() => onScene(null))
+  const giveBack = useEffectEvent(onGiveBack)
   useEffect(() => {
     if (!hasConversation) giveBack()
   }, [hasConversation])
@@ -342,11 +363,19 @@ function AskMap({
   const isTyping = useKeyboardOpen() && isInBox && hasDrawer
   // It makes way for what an answer shows, and comes up for a new question
   const questions = useAuiState(({ thread }) => thread.messages.length)
-  const [shownWith, setShownWith] = useState({ scene: asked, questions })
-  if (shownWith.scene !== asked || shownWith.questions !== questions) {
-    setShownWith({ scene: asked, questions })
+  const { open: buoy } = useShownScene().buoys
+  const [shownWith, setShownWith] = useState({ scene: asked, questions, buoy })
+  if (
+    shownWith.scene !== asked ||
+    shownWith.questions !== questions ||
+    shownWith.buoy !== buoy
+  ) {
+    setShownWith({ scene: asked, questions, buoy })
     // Asked: the keyboard goes, and the answer has its place
-    if (shownWith.questions !== questions || (scene && rest === "full"))
+    if (
+      shownWith.questions !== questions ||
+      ((scene || buoy) && rest === "full")
+    )
       setRest("half")
   }
   useEffect(() => {
@@ -399,6 +428,7 @@ function AskMap({
             layer: "drifters",
             water: `From near the pointer, ${found.water}`,
             km: undefined,
+            into: undefined,
           }
         : scene
   return (

@@ -1,17 +1,23 @@
 """Marks for the sentences that the model forgot to mark: one that gives a
 value of the forecast, or speaks of the model's grid, can always be shown on
-the map. A mark that it wrote after its words is put round them here."""
+the map. A mark that it wrote after its words is put round them here.
+
+So are the places where drifters end up, "Admiralty Inlet (25)": each shows
+those 25."""
 
 import re
 from collections.abc import Iterator
+from datetime import datetime
 
 from django.utils import timezone
 
 from .cited import DECIMAL, Cited
-from .scenes import (FIELDS, WORD, at_level, at_time, last_words, level_said, scene_of,
+from .regions import regions
+from .scenes import (DRIFTERS, FIELDS, WORD, at_level, at_time, last_words, level_said, scene_of,
                      tells_of_past)
-from .waters import named_in, namesakes
-from .when import time_told
+from .tools import PACIFIC
+from .waters import any_name, named_in, namesakes
+from .when import time_asked, time_told
 
 SUBJECTS = [(re.compile(rf"\b(?:{words})\b", re.IGNORECASE), layer) for words, layer in (
     (r"(?:phyto)?plankton", "phytoplankton"),
@@ -49,6 +55,15 @@ LOOSE_END = re.compile(r"(?: (?:is|are|was|the|a|an|in|at|of|to|and|by|from|with
 # "5:00 PM" is not cut after the 5
 REST_OF_TIME = re.compile(r"(?<=\d):\d\d(?: ?[AP]M\b)?")
 MOST = 10
+MOST_PLACES = 12
+LINKED = re.compile(r"\]\(#(\d+)\)")
+DRIFTING = re.compile(r"\bdrift", re.IGNORECASE)
+# "Admiralty Inlet (25)", "**Admiralty Inlet**: 25"; not "(25%)" or "25.5"
+COUNT_AFTER = re.compile(r"(?:\*\*)?:?(?:\*\*)? ?(\()?(\d+)\b(?![.,]\d| ?%)(?(1)(\))?)")
+# "a little north of Port Madison" is not in it
+BESIDE = re.compile(r"\b(?:(?:north|south|east|west|out|short)\w* of|near|off|from|outside|beyond|past)"
+                    r"(?: the)? (?:\*\*)?$", re.IGNORECASE)
+WHOLE_NUMBER = re.compile(r"(?<![\d.,])\d+\b(?![.,]\d| ?%)")
 
 
 def _phrase(sentence, subject) -> tuple[int, int] | None:
@@ -78,6 +93,9 @@ class Unmarked:
         self.scenes, self.meant, self.level, self.when = scenes, meant, level, when
         self.waters = [w for w in waters if w.lower() not in namesakes()]
         self.held = ""
+        # Whether the paragraph is about drifters so far
+        self.is_drift = False
+        self.places: list[dict] = []
 
     def feed(self, text) -> Iterator[dict]:
         self.held += text
@@ -104,7 +122,86 @@ class Unmarked:
                 yield {"scene": scene}
             start, end = where
             sentence = f"{sentence[:start]}[{sentence[start:end]}](#{scene['id']}){sentence[end:]}"
-        yield {"text": sentence}
+        yield from self._places_in(sentence)
+
+    def _places_in(self, sentence) -> Iterator[dict]:
+        """The sentence, its places where drifters end up linked to those"""
+        shown = {str(scene["id"]): scene for scene in self.scenes}
+        links = [shown[i]["layer"] for i in LINKED.findall(sentence) if i in shown]
+        if links or DRIFTING.search(sentence):
+            self.is_drift = links[-1] in DRIFTERS if links else True
+        linked, end = "", 0
+        for name in any_name().finditer(sentence) if self.cited.drifters else ():
+            if not (found := self._drifters_at(name, sentence)):
+                continue
+            scene, (start, until) = found
+            if scene not in self.scenes:
+                self.scenes.append(scene)
+                self.places.append(scene)
+                yield {"scene": scene}
+            linked += f"{sentence[end:start]}[{sentence[start:until]}](#{scene['id']})"
+            end = until
+        if "\n" in sentence:
+            self.is_drift = False
+        yield {"text": linked + sentence[end:]}
+
+    def _drifters_at(self, name, sentence) -> tuple[dict, tuple[int, int]] | None:
+        """The drifters that are in a place at the hour that is meant, and the
+        words to link: the hour when as many are there as is said, or else the
+        nearest to the one that is told"""
+        start, end = name.span()
+        if any(link.start() <= start < link.end() for link in re.finditer(LINK, sentence)):
+            return None
+        [water] = named_in(name[0], self.meant)
+        groups = [group for group in self.cited.drifters if water in group["ends"]]
+        count = COUNT_AFTER.match(sentence, end)
+        counted = [g for g in groups if count and g["ends"][water] == int(count[2])]
+        if not counted and (not self.is_drift or tells_of_past(sentence)
+                            or BESIDE.search(sentence[:start])):
+            return None
+        numbers = {int(number) for number in WHOLE_NUMBER.findall(sentence)}
+        groups = counted or [g for g in groups if g["ends"][water] in numbers] or groups
+        if not groups:
+            return None
+        hour = self._hour_told(sentence)
+        group = groups[0] if hour is None else min(
+            groups, key=lambda g: abs(datetime.fromisoformat(g["to"]) - hour))
+        if bold := next((b for b in BOLD.finditer(sentence) if b.start() < start < b.end()), None):
+            # A link goes round all of the bold text: there are none in it
+            if bold[0].strip("*").rstrip(": ") != name[0]:
+                return None
+            start, end = bold.span()
+        elif counted and count[3]:
+            end = count.end()
+        scene = self._ending(group, water)
+        return (scene, (start, end)) if scene else None
+
+    def _hour_told(self, sentence) -> datetime | None:
+        """The end of the hours that a sentence tells of, or else of those that
+        the drifters shown last are played"""
+        if told := time_asked(sentence, timezone.now()):
+            return datetime.fromisoformat(told.partition(" to ")[2]).replace(tzinfo=PACIFIC)
+        return next((datetime.fromisoformat(scene["to"]) for scene in reversed(self.scenes)
+                     if scene["layer"] in DRIFTERS and "into" not in scene and "to" in scene), None)
+
+    def _ending(self, group, water) -> dict | None:
+        """The scene of those of a group that end in a water"""
+        # Counted by its own name: not the basin that is called the same, which
+        # has more waters
+        into = {"water": water, "waters": [region["id"] for region in regions()
+                                           if region["name"] == water]}
+        whole = scene_of(f"drifters; {group['water']}; {group['from']} to {group['to']}")
+        # Other hours are played than those that were counted
+        if not whole or any(datetime.fromisoformat(whole[key]) != datetime.fromisoformat(group[key])
+                            for key in ("from", "to")):
+            return None
+        for other in self.places:
+            if (other["into"], other["waters"], other["from"], other["to"]) == (
+                    into, whole["waters"], whole["from"], whole["to"]):
+                return other
+        if len(self.places) >= MOST_PLACES:
+            return None
+        return {"id": len(self.scenes) + 1, **whole, "into": into}
 
     def _scene(self, sentence):
         if "](" in sentence or NOT_FORECAST.search(sentence) or tells_of_past(sentence):
@@ -160,7 +257,7 @@ class Unmarked:
             return None, None
         # The same map again is the same scene, whatever its hours, unless the
         # sentence tells of hours of its own
-        same = ["layer", "level", "waters", *(["from", "to"] if when != self.when else [])]
+        same = ["layer", "level", "waters", "into", *(["from", "to"] if when != self.when else [])]
         for other in self.scenes:
             if all(other.get(key) == scene.get(key) for key in same):
                 return other, where

@@ -192,10 +192,13 @@ def _where(points):
     }
 
 
+LATER_HOURS = (24, 48, 72)
+
+
 def _later(forecast, paths):
     """Where a group of drifters is one, two and three days after its release"""
     result = {}
-    for hours in (24, 48, 72):
+    for hours in LATER_HOURS:
         moment = forecast.start + timedelta(hours=hours)
         if moment not in forecast.times:
             continue
@@ -216,6 +219,15 @@ def _passing(forecast, point, radius):
             .annotate(line=Cast("path", LineStringField(srid=4326, geography=True)))
             .filter(line__dwithin=(point, D(km=radius)))
             .exclude(release__dwithin=(point, D(km=radius))))
+
+
+# Where the drifters of the page's forecast end up, for the links of an answer
+# (cited.py): the model does not read it
+DRIFTER_GROUPS = "drifter_groups"
+
+
+def _group(name, begin, until, ends) -> dict:
+    return {"water": name, "from": begin.isoformat(), "to": until.isoformat(), "ends": ends}
 
 
 NONE_RELEASED = ("None are released there. Say so in passing, and tell about those that pass through: "
@@ -243,12 +255,18 @@ def drifters_released_near(lat, lon, radius_km=3, area="puget_sound",
 
 def drifters_released_in(water, area="puget_sound", first_date=None, last_date=None):
     name, is_in = _water(water)
-    results = []
+    results, groups = [], []
+    [newest] = _forecasts(area, None, None)
     for forecast in _forecasts(area, first_date, last_date):
         paths = [path for path, where in _paths(forecast) if is_in(where[0])]
+        later = _later(forecast, paths) if paths else {}
         results.append({"released": forecast.start.isoformat(), "drifters": len(paths),
-                        **(_later(forecast, paths) if paths else _arriving(forecast, is_in))})
-    return {"water": name, "forecasts": results,
+                        **(later or _arriving(forecast, is_in))})
+        if forecast == newest:
+            groups = [_group(name, forecast.start, forecast.start + timedelta(hours=hours),
+                             later[key]["waters"])
+                      for hours in LATER_HOURS if (key := f"after_{hours}_hours") in later]
+    return {"water": name, "forecasts": results, DRIFTER_GROUPS: groups,
             **({} if any(row["drifters"] for row in results) else {"note": NONE_RELEASED})}
 
 
@@ -293,16 +311,18 @@ def drift_from_now(water, hours=12, area="puget_sound"):
     travelled = [sum(km_between(a[1], a[0], b[1], b[0]) for a, b in zip(path, path[1:]))
                  for path in paths]
     ends = [path[-1] for path in paths]
+    ends_in = _where(ends)["waters"]
     return {
         "water": name, "from": _pacific(forecast.times[first]),
         "to": _pacific(forecast.times[last]), "drifters": len(paths),
         "percent_still_in_it": round(100 * sum(
             is_in(region_at(lat, lon)) for lon, lat in ends) / len(ends)),
-        "ends_in": _where(ends)["waters"],
+        "ends_in": ends_in,
         "median_km_travelled": round(median(travelled), 1),
         "median_km_from_where_it_was": round(median(
             km_between(p[0][1], p[0][0], p[-1][1], p[-1][0]) for p in paths), 1),
         "typical_speed": _speed(median(travelled) / lasting),
+        DRIFTER_GROUPS: [_group(name, forecast.times[first], forecast.times[last], ends_in)],
     }
 
 
@@ -314,8 +334,8 @@ SPEED_HOURS = 3
 def water_speed(water, area="puget_sound"):
     name, is_in = _water(water)
     [forecast] = _forecasts(area, None, None)
-    steps = [(speed, moment, path[i], where[i])
-             for path, where in _paths(forecast)
+    steps = [(speed, moment, path[i], where[i], number, where[0])
+             for number, (path, where) in enumerate(_paths(forecast))
              for i, (speed, moment) in enumerate(zip(_steps(forecast, path), forecast.times))
              if is_in(where[i])]
     if not steps:
@@ -324,8 +344,9 @@ def water_speed(water, area="puget_sound"):
     def fastest(steps):
         if not steps:
             return None
-        speed, moment, (lon, lat), region = max(steps, key=lambda step: step[0])
-        return {**_speed(speed), "in_the_hour_from": _pacific(moment), "in": region["name"],
+        speed, moment, (lon, lat), region, number, start = max(steps, key=lambda step: step[0])
+        return {"id": f"{forecast.id}-{number}", "hour": moment.isoformat(), **_speed(speed), "in_the_hour_from": _pacific(moment), "in": region["name"],
+                "drifter_released_in": start["name"] if start else UNNAMED,
                 "lat": round(lat, 3), "lon": round(lon, 3)}
 
     now = timezone.now()
@@ -411,8 +432,9 @@ def find_drifters(released_in=None, passes_through=None, ends_in=None, order="lo
                     "start straight to the end."}
 
 
-def drifter_paths(ids) -> dict:
-    """The paths of drifters by the ids that find_drifters gives them"""
+def drifter_paths(ids, around=None) -> dict:
+    """The paths of drifters by the ids that find_drifters and water_speed give
+    them: some hours `around` a moment, or all"""
     rows = []
     for text in ids:
         forecast_id, _, number = text.partition("-")
@@ -421,13 +443,21 @@ def drifter_paths(ids) -> dict:
             path, where = _paths(forecast)[int(number)]
         except (ValueError, IndexError, DriftForecast.DoesNotExist):
             raise ToolError(f"there is no drifter {text}")
-        rows.append((forecast, path, where[0]))
+        rows.append((forecast, path, where))
     forecast = rows[0][0]
     if any(other.id != forecast.id for other, _, _ in rows):
         raise ToolError("drifters of different forecasts")
-    return {"times": forecast.times, "paths": [path for _, path, _ in rows],
-            "starts": [region for _, _, region in rows],
-            "km": [[round(_length(path), 1), round(_straight(path), 1)] for _, path, _ in rows]}
+    shown = [i for i, time in enumerate(forecast.times)
+             if around is None or abs(time - around) <= timedelta(hours=SPEED_HOURS)]
+    if len(shown) < 2:
+        raise ToolError("the forecast does not have those hours")
+    part = slice(shown[0], shown[-1] + 1)
+    paths = [path[part] for _, path, _ in rows]
+    at = 0 if around is None else min(shown, key=lambda i: abs(forecast.times[i] - around))
+    return {"times": forecast.times[part], "paths": paths,
+            # The water it is in at first, or at that moment
+            "in": [where[at] for _, _, where in rows],
+            "km": [[round(_length(path), 1), round(_straight(path), 1)] for path in paths]}
 
 
 def compare_waters(by, area="puget_sound"):
@@ -522,7 +552,7 @@ def cross_section(water, variable="salt", way=None):
     if way is not None:
         _one_of(way, "way", [lines.ALONG, lines.ACROSS])
     name, values, _ = _cells(water)
-    line = lines.line_for(name, values, way) or lines.line_for(name, values)
+    line = lines.line_for(name, values, way)
     if line is None:
         raise ToolError(f"no line is laid through {name}: do not offer a cross-section of it")
     manifest = fields.latest()
@@ -542,9 +572,11 @@ def cross_section(water, variable="salt", way=None):
         station, k = np.unravel_index(pick(everything), everything.shape)
         return {"value": round(float(everything[station, k]), 2),
                 "metres_deep": round(float(floor[station]) if k == len(told) else told[k]),
-                "km_from_the_start": round(float(at.km[station])),
+                "km_from_the_start": round(float(at.km[station]), digits or None),
                 "in": regions()[at.waters[station] - 1]["name"]}
 
+    # Many are a few kilometres long
+    digits = 0 if at.km[-1] > 20 else 1
     stretches = []
     edges = np.linspace(0, at.km[-1], STRETCHES + 1)
     for begin, end in zip(edges, edges[1:]):
@@ -553,7 +585,7 @@ def cross_section(water, variable="salt", way=None):
             continue
         most = Counter(at.waters[inside].tolist()).most_common(1)[0][0]
         stretches.append({
-            "km": f"{begin:.0f} to {end:.0f}", "mostly_in": regions()[most - 1]["name"],
+            "km": f"{begin:.{digits}f} to {end:.{digits}f}", "mostly_in": regions()[most - 1]["name"],
             "deepest_m": round(float(floor[inside].max())),
             "by_metres_deep": {str(d): round(float(np.nanmean(grid[inside, k])), 2)
                                for k, d in enumerate(told)
@@ -568,14 +600,14 @@ def cross_section(water, variable="salt", way=None):
     begins = fields.section_steps(manifest)[fields.step_now(fields.section_steps(manifest))]
     return {
         "water": name, "line": line.label, "line_id": line.id, "goes": line.way,
-        "starts_at": line.ends[0], "ends_at": line.ends[1], "km_long": round(float(at.km[-1])),
+        "starts_at": line.ends[0], "ends_at": line.ends[1], "km_long": round(float(at.km[-1]), digits or None),
         "at": _pacific(begins), "units": FORECAST_UNITS[variable],
         "from_start_to_end": stretches,
         **({"changes_fastest_between_metres_deep": [told[fastest[1]], told[fastest[1] + 1]]}
            if fastest and fastest[0] > 0 else {}),
         "bottom_minus_surface": round(float(np.nanmean(bottom - grid[:, 0])), 2),
         "highest": spot(np.nanargmax), "lowest": spot(np.nanargmin),
-        "note": "The forecast now, along a fixed line. LiveOcean publishes it at a dozen depths, "
+        "note": "The forecast now. LiveOcean publishes it at a dozen depths, "
                 "every 4 hours; between them it is a straight line."}
 
 
@@ -1157,6 +1189,8 @@ def samples_against_model(water, variable="salt", year=None, calendar_month=None
 
 # More of them make a list of the answer
 MAX_BUOYS = 3
+# Where they are and what they measure, for the page: the model gets none of it
+BUOYS_ON_MAP = "buoys_on_map"
 # As close as this counts as the same: about what a sensor and a cell of the
 # model, up to 3 km wide, differ by anyway
 ALIKE = {"temp": 0.5, "salt": 0.5, "oxygen": 20}
@@ -1173,7 +1207,7 @@ def has_buoys(water) -> bool:
 def live_buoys(water):
     name, _, inside = _cells(water)
     manifest = fields.latest()
-    shown = []
+    shown, on_map = [], []
     for buoy, reading in buoys.readings(buoys.buoys_in(inside)):
         compared = {}
         for variable, by_depth in reading.values.items():
@@ -1196,11 +1230,17 @@ def live_buoys(water):
         if compared:
             shown.append({"buoy": buoy.name, "in": water_name(buoy.lat, buoy.lon),
                           "measured_at": _pacific(reading.at), "compared": compared})
+            on_map.append({"name": buoy.name, "lat": buoy.lat, "lng": buoy.lon,
+                           "at": reading.at.isoformat(),
+                           "values": [{"variable": variable, "deep": rows["by_depth"][0]["metres_deep"],
+                                       "measured": rows["by_depth"][0]["measured"],
+                                       "model": rows["by_depth"][0]["liveocean"]}
+                                      for variable, rows in compared.items()]})
         if len(shown) == MAX_BUOYS:
             break
     if not shown:
         raise ToolError(f"no buoy in {name} measures just now: do not mention buoys")
-    return {"water": name, "buoys": shown,
+    return {"water": name, "buoys": shown, BUOYS_ON_MAP: on_map,
             "note": "Measured by instruments in the water; liveocean is the forecast for the "
                     "same place, depth and hour. A buoy is one point, and the model's cell "
                     "hundreds of metres wide."}
@@ -1277,6 +1317,7 @@ def water_report(water):
     this_season = [c for c in taken if (int(c.day[5:7]) - month + 1) % 12 <= 2]
     area = _drifter_area(inside)
     beside = run("samples_against_model", {"water": name})
+    drift = run("drift_from_now", {"water": name, "area": area, "hours": 24})
     report = {
         "water": name, "km2": round(float(fields.grid()["area"][inside].sum()), 1),
         "forecast": _forecast_report(manifest, name),
@@ -1287,8 +1328,8 @@ def water_report(water):
                   if k not in ("water", "note")},
         "rivers_near": [{k: river[k] for k in ("river", "km_by_water")}
                         for river in rivers_near(inside)] or "none within reach",
-        "drifters_next_24_hours": run("drift_from_now", {
-            "water": name, "area": area, "hours": 24}),
+        "drifters_next_24_hours": {k: v for k, v in drift.items() if k != DRIFTER_GROUPS},
+        DRIFTER_GROUPS: drift.get(DRIFTER_GROUPS, []),
         "real_samples_2013_2023": {
             **samples.summary(taken),
             "at_this_time_of_year": {
@@ -1494,14 +1535,16 @@ _TOOLS = [
           {"water": _WATER["water"], **_FORECAST}, ["water", "variable"]),
     _tool(cross_section,
           "The forecast now in a cut down through the water, from the surface to the sea floor, "
-          "along or across a named water. For how the water is layered or mixed, how something "
+          "straight across a named water from shore to shore, or along all of it. For how the water is layered or mixed, how something "
           "changes with depth, how deep fresh, warm or low-oxygen water goes, sills, and any "
           "question about a cross-section. The page draws it in 3D with a chart.",
           {"water": _WATER["water"],
            "variable": {"type": "STRING", "enum": lines.VARIABLES,
                         "description": "default salt, which shows layers best"},
            "way": {"type": "STRING", "enum": [lines.ALONG, lines.ACROSS],
-                   "description": "along the water or from shore to shore. Leave out if not asked"}},
+                   "description": "default across: a short straight cut. along, a long line that "
+                                  "bends with the water, only if that is asked for, or how it "
+                                  "changes from its mouth to its head"}},
           ["water"]),
     _tool(rank_waters_now,
           "Which waters are the warmest, saltiest, most acidic and so on now, and which least.",

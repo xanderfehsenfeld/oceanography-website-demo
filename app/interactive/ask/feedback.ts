@@ -1,5 +1,7 @@
 import { GitHubLink } from "@/settings/navigation"
 
+import type { UnitSystem } from "@/lib/units"
+
 import { describeTool, type AskMessage, type AskTool } from "./askApi"
 import { withoutLinks, type Scene } from "./scenes"
 
@@ -24,6 +26,8 @@ export interface AnswerToReport {
   shown: string | null
   /** What was picked on the map */
   context: string
+  /** That the page shows it in; the answer here is as it was written */
+  units?: UnitSystem
   /** What was typed, in full, if that was only a few words */
   question?: string
   /** The one of Claude or Gemini that wrote it */
@@ -50,7 +54,13 @@ function describeScene(scene: Scene, answer: string, shown: string | null) {
     .join("; ")
 }
 
-function detailsOf({ model, askedAt, seconds, context }: AnswerToReport) {
+function detailsOf({
+  model,
+  askedAt,
+  seconds,
+  context,
+  units,
+}: AnswerToReport) {
   const { innerWidth, innerHeight, devicePixelRatio, location } = window
   const isDark = document.documentElement.classList.contains("dark")
   return list(
@@ -59,6 +69,7 @@ function detailsOf({ model, askedAt, seconds, context }: AnswerToReport) {
       askedAt && `Asked: ${new Date(askedAt).toISOString()}`,
       seconds !== undefined && `Answered in: ${seconds.toFixed(1)} s`,
       context && `Told about the page: ${context}`,
+      units === "imperial" && "Units on the page: imperial",
       `Page: ${location.origin}${location.pathname}`,
       `Window: ${innerWidth} x ${innerHeight} at ${devicePixelRatio}x, ${isDark ? "dark" : "light"}`,
       `Time zone and language: ${Intl.DateTimeFormat().resolvedOptions().timeZone}, ${navigator.language}`,

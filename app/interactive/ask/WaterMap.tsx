@@ -48,12 +48,16 @@ import {
 import { useUnitSystem } from "@/components/settings/unit-system"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
-import { plainName, type Place } from "./places"
+import BuoyMarkers from "./BuoyMarkers"
+import type { Buoy } from "./buoys"
+import { Tag } from "./MapTag"
+import type { Place } from "./places"
 import {
   boundsRound,
   INLAND_REGION,
   isInView,
   pitchFor,
+  plainName,
   viewRound,
   WHOLE_REGION,
   type Circle,
@@ -131,6 +135,10 @@ const SAMPLE_ZOOM = 13.5
 
 /** Low, as a cross-section stands upright */
 const SECTION_PITCH = 58
+
+/** How much of the water round a buoy is seen when the camera goes to it, km */
+const BUOY_KM = 45
+const BUOY_FOCUS = "buoy-"
 
 /** What a scene is about, to tell whether the next is about somewhere else */
 const placeOf = ({ key, waters, paths, sample, line }: Scene) =>
@@ -407,7 +415,10 @@ export default function WaterMap({
   if (scene && (isPeek || scene.isWaiting)) {
     // The camera is the reader's until they click, or the answer is there
   } else if (
-    scene ? focus && focus.key !== lastFocus?.key && !isThere : lastFocus
+    scene
+      ? focus && focus.key !== lastFocus?.key && !isThere
+      : // A buoy can be looked at without a scene, until all is cleared
+        lastFocus && !(staysPut && lastFocus.key.startsWith(BUOY_FOCUS))
   ) {
     setLastFocus(focus)
     setWentTo({ scene: scene?.key ?? "", place, area, hasMoved: false })
@@ -415,6 +426,22 @@ export default function WaterMap({
     setHover(null)
   } else if (focus && lastFocus && focus.pitch !== lastFocus.pitch && mayTurn)
     setLastFocus({ ...lastFocus, pitch: focus.pitch })
+  const goToBuoy = ({ name, lat, lng }: Buoy) => {
+    setLastFocus({
+      key: BUOY_FOCUS + name,
+      bounds: viewRound({ lat, lng, km: BUOY_KM }),
+      // Going there is no reason to turn the map
+      pitch: focus?.pitch ?? lastFocus?.pitch ?? 0,
+    })
+    // What is shown stays, and does not take the camera back. A click on
+    // another phrase does
+    setWentTo({
+      scene: scene?.key ?? "",
+      place: "",
+      area: null,
+      hasMoved: false,
+    })
+  }
   // One thing at a time: the waters give way to what is shown in them, but can
   // still be pointed at and picked
   const isPlace = !scene || scene.layer === "place"
@@ -433,9 +460,15 @@ export default function WaterMap({
   // Pointed at on the map, or by its name in an answer. The same lists while
   // it is the same: the map is drawn again at every frame of a scene
   const hoveredId = hover?.water.id
+  // Where the drifters shown end up, when nothing is pointed at
+  const into = scene?.into?.waters
   const lit = useMemo(
-    () => drawnOf(waters, pointed?.waters ?? (hoveredId ? [hoveredId] : [])),
-    [waters, pointed, hoveredId]
+    () =>
+      drawnOf(
+        waters,
+        pointed?.waters ?? (hoveredId ? [hoveredId] : (into ?? []))
+      ),
+    [waters, pointed, hoveredId, into]
   )
   const pickedId = picked?.id
   const chosen = useMemo(
@@ -710,6 +743,17 @@ export default function WaterMap({
                 isBelow={isBelow}
               />
             )}
+            <BuoyMarkers
+              project={({ lng, lat }) =>
+                (raised ? raisedViewport(viewport, raised) : viewport).project([
+                  lng,
+                  lat,
+                ])
+              }
+              width={viewport.width}
+              onEnter={() => setHover(null)}
+              onHidden={goToBuoy}
+            />
             {hover && (
               <Tag x={hover.x} y={hover.y}>
                 {hover.water.name}
@@ -779,24 +823,3 @@ function Deepest({
     </>
   )
 }
-
-/** A name just above a point of the map */
-const Tag = ({
-  x,
-  y,
-  children,
-}: {
-  x: number
-  y: number
-  children: ReactNode
-}) => (
-  <span
-    aria-hidden
-    className="map-surface pointer-events-none absolute top-0 left-0 z-[5] rounded border px-1.5 py-0.5 text-center text-xs font-medium whitespace-nowrap"
-    style={{
-      transform: `translate(${x}px, ${y}px) translate(-50%, calc(-100% - 12px))`,
-    }}
-  >
-    {children}
-  </span>
-)

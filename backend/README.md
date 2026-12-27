@@ -136,8 +136,10 @@ here; the page only draws and asks:
   NANOOS moorings), for a question about the present in water that has a
   buoy, to compare with the forecast at the same place, depth and hour. The
   buoys are listed there by hand. A feed that is down or old leaves its buoy
-  out of the answer.
-- `ask/lines.py` has the lines that cross-sections are cut along, placed by hand
+  out of the answer. The page is sent where they are (the `buoys` event), to
+  show one when its name in the answer is pointed at.
+- `ask/lines.py` has the lines that cross-sections are cut along: short and
+  straight from shore to shore, worked out for any water, or placed by hand
   so that the model does not make up coordinates. The `cross_section` tool reads
   the forecast down through the water along one. It needs a forecast with
   `sections` in its manifest: without them the tool says so.
@@ -152,6 +154,9 @@ here; the page only draws and asks:
 - `ask/scenes.py` is what the map shows for a phrase. The model marks phrases as
   `[phrase](show: layer@level; Water; from to until)`; a mark that makes sense
   becomes `[phrase](#1)` and a scene, any other becomes plain words.
+- `ask/unmarked.py` marks what the model forgot to. It also links the places
+  where drifters end up, "Admiralty Inlet (25)", to just those drifters: at the
+  hour when as many are there, or else the one that the sentence tells of.
 
 With `Accept: application/x-ndjson` the answer is streamed, one JSON object a
 line: `{"tool"}`, `{"scene"}`, `{"text"}` (a piece to add), `{"reset": true}`

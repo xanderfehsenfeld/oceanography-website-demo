@@ -19,8 +19,10 @@ import { LuArrowUp, LuSquare } from "react-icons/lu"
 import useSWR from "swr"
 
 import { isAnalyticsOn, track } from "@/lib/analytics/posthog"
+import { asksForUnits, textInUnits } from "@/lib/units-in-text"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useUnitSystem } from "@/components/settings/unit-system"
 
 import AnswerText from "./AnswerText"
 import {
@@ -32,6 +34,7 @@ import {
   type AskTool,
 } from "./askApi"
 import { recorded } from "./askEvents"
+import type { Buoy } from "./buoys"
 import { feedbackUrl, type AnswerToReport } from "./feedback"
 import { inText } from "./places"
 import QuestionInput from "./QuestionInput"
@@ -88,8 +91,8 @@ export const useIsWorkingItOut = () =>
   })
 
 /** What an answer to a question about drifters opens with */
-const showsDrifters = ({ layer }: Scene) =>
-  layer === "drifters" || layer === "arriving" || layer === "drifter"
+const showsDrifters = ({ layer, into }: Scene) =>
+  !into && (layer === "drifters" || layer === "arriving" || layer === "drifter")
 
 /** What a few words such as "tides" were taken to ask: told with the answer */
 const questionInFull = (answer: ThreadMessage | undefined) =>
@@ -154,11 +157,12 @@ export function AskProvider({
         asked,
         abortSignal
       )) {
-        const { text, tools, sources, scenes, choices, model } = soFar
+        const { text, tools, sources, scenes, buoys, choices, model } = soFar
         question = soFar.question ?? typed
         hasScenes = scenes.length > 0
         const section = scenes.find(({ layer }) => layer === "section")
-        any = scenes.at(0)
+        // Not only the drifters that end up in one place
+        any = scenes.find(({ into }) => !into)
         // The camera turns to a cross-section: not off to something else first
         const first = wantsSection(question)
           ? section
@@ -174,6 +178,7 @@ export function AskProvider({
               tools,
               sources,
               scenes,
+              buoys,
               choices,
               context,
               question: soFar.question,
@@ -449,6 +454,7 @@ export const useChoices = () =>
   )
 
 const NO_SCENES: Scene[] = []
+const NO_BUOYS: Buoy[] = []
 
 /** To an issue on GitHub with the question and the answer already in it */
 function FeedbackLink({
@@ -461,6 +467,7 @@ function FeedbackLink({
   const messages = useAuiState(({ thread }) => thread.messages)
   const message = useAuiState(({ message }) => message)
   const { shown } = useShownScene()
+  const units = useUnitSystem()
   const { status } = message
   const { context, question, model, askedAt, seconds } = message.metadata
     .custom as Partial<AnswerToReport>
@@ -481,6 +488,7 @@ function FeedbackLink({
     scenes,
     shown,
     context: context ?? "",
+    units,
     question,
     model,
     askedAt,
@@ -531,8 +539,17 @@ function AssistantMessage() {
       .map((part) => (part.type === "text" ? part.text : ""))
       .join("")
   )
+  // "How deep is that in feet?" is answered in feet, whatever the setting
+  const isInUnitsAsked = useAuiState(({ thread, message }) => {
+    const at = thread.messages.findIndex(({ id }) => id === message.id)
+    return at > 0 && asksForUnits(textOf(thread.messages[at - 1]))
+  })
+  const system = useUnitSystem()
   const sources = useAuiState(
     ({ message }) => message.metadata.custom.sources as AskSource[] | undefined
+  )
+  const buoys = useAuiState(
+    ({ message }) => message.metadata.custom.buoys as Buoy[] | undefined
   )
   const isRunning = useAuiState(
     ({ message }) => message.status?.type === "running"
@@ -548,7 +565,13 @@ function AssistantMessage() {
   const latest = tools?.at(-1)
   return (
     <MessagePrimitive.Root aria-live="polite" aria-busy={isRunning}>
-      {text && <AnswerText text={text} scenes={scenes ?? NO_SCENES} />}
+      {text && (
+        <AnswerText
+          text={isInUnitsAsked ? text : textInUnits(text, system)}
+          scenes={scenes ?? NO_SCENES}
+          buoys={buoys ?? NO_BUOYS}
+        />
+      )}
       {isRunning && !text && (
         <p className="animate-pulse text-muted-foreground motion-reduce:animate-none">
           {latest ? `Looking up: ${describeTool(latest)}…` : "Thinking…"}
