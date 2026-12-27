@@ -1,11 +1,12 @@
 "use client"
 
-import { useEffect, useEffectEvent, useRef, useState } from "react"
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react"
 
 import { track } from "@/lib/analytics/posthog"
 import { cn } from "@/lib/utils"
 import { useReducedMotion } from "@/app/interactive/ocean/_shared/useReducedMotion"
 
+import { findBuoys, type Buoy } from "./buoys"
 import type { Place } from "./places"
 import { useShownScene } from "./SceneContext"
 import { parseAnswer, upTo, type Block, type Scene } from "./scenes"
@@ -51,9 +52,12 @@ function useWriting(text: string) {
 export default function AnswerText({
   text,
   scenes,
+  buoys,
 }: {
   text: string
   scenes: Scene[]
+  /** Those it may name */
+  buoys: Buoy[]
 }) {
   const length = useWriting(text)
   const blocks = parseAnswer(upTo(text, Math.floor(length)))
@@ -67,13 +71,13 @@ export default function AnswerText({
           <ul key={i} className="list-disc space-y-1 pl-5">
             {group.map((block, k) => (
               <li key={k}>
-                <Spans block={block} scenes={scenes} />
+                <Spans block={block} scenes={scenes} buoys={buoys} />
               </li>
             ))}
           </ul>
         ) : (
           <p key={i}>
-            <Spans block={group[0]} scenes={scenes} />
+            <Spans block={group[0]} scenes={scenes} buoys={buoys} />
           </p>
         )
       )}
@@ -92,10 +96,27 @@ function inLists(blocks: Block[]): Block[][] {
   return groups
 }
 
-function Spans({ block, scenes }: { block: Block; scenes: Scene[] }) {
+function Spans({
+  block,
+  scenes,
+  buoys,
+}: {
+  block: Block
+  scenes: Scene[]
+  buoys: Buoy[]
+}) {
   const { find } = useShownScene()
   // Each place once in a paragraph: more would be hard to read
   const named = new Set<string>()
+  const withNames = (text: string) =>
+    findBuoys(text, buoys).map((piece, i) => {
+      // "The Bellingham Bay buoy" is not the bay
+      if (!piece.buoy)
+        return <Fragment key={i}>{withPlaces(piece.text)}</Fragment>
+      if (named.has(piece.buoy.name)) return piece.text
+      named.add(piece.buoy.name)
+      return <BuoyName key={i} name={piece.text} buoy={piece.buoy} />
+    })
   const withPlaces = (text: string) =>
     find
       ? find(text).map((piece, i) => {
@@ -106,13 +127,20 @@ function Spans({ block, scenes }: { block: Block; scenes: Scene[] }) {
       : text
   return block.spans.map((span, i) => {
     if (span.kind === "strong")
-      return <strong key={i}>{withPlaces(span.text)}</strong>
+      return <strong key={i}>{withNames(span.text)}</strong>
     const scene =
       span.kind === "scene" && scenes.find(({ id }) => id === span.id)
     return scene ? (
-      <Phrase key={i} scene={scene} text={span.text} />
+      <Phrase
+        key={i}
+        scene={scene}
+        text={span.text}
+        buoy={
+          findBuoys(span.text, buoys).find(({ buoy }) => buoy)?.buoy ?? null
+        }
+      />
     ) : (
-      <span key={i}>{withPlaces(span.text)}</span>
+      <span key={i}>{withNames(span.text)}</span>
     )
   })
 }
@@ -157,8 +185,80 @@ function PlaceName({ name, place }: { name: string; place: Place }) {
   )
 }
 
-function Phrase({ scene, text }: { scene: Scene; text: string }) {
-  const { shown, show, peek, point } = useShownScene()
+/** Points at a buoy. Once the pointer has rested on it, its dot stays */
+function usePointAtBuoy() {
+  const { pointBuoy, keepBuoy } = useShownScene()
+  const timer = useRef<number | undefined>(undefined)
+  const isPointing = useRef(false)
+  const letGo = () => {
+    window.clearTimeout(timer.current)
+    if (!isPointing.current) return
+    isPointing.current = false
+    pointBuoy(null)
+  }
+  // It can go while it is pointed at
+  const letGoAtLast = useEffectEvent(letGo)
+  useEffect(() => () => letGoAtLast(), [])
+  return {
+    pointAt: (buoy: Buoy) => {
+      window.clearTimeout(timer.current)
+      isPointing.current = true
+      pointBuoy(buoy)
+      timer.current = window.setTimeout(() => keepBuoy(buoy), REST_MS)
+    },
+    letGo,
+  }
+}
+
+/** A buoy: pointed at, it is on the map with what it measures. A click keeps
+ * that there */
+function BuoyName({ name, buoy }: { name: string; buoy: Buoy }) {
+  const { buoys, toggleBuoy } = useShownScene()
+  const { pointAt, letGo } = usePointAtBuoy()
+  const isOpen = buoys.open?.name === buoy.name
+  const toggle = () => {
+    if (!isOpen) track("ask_buoy_opened", { buoy: buoy.name })
+    letGo()
+    toggleBuoy(buoy)
+  }
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      aria-pressed={isOpen}
+      title="Show on the map"
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return
+        event.preventDefault()
+        toggle()
+      }}
+      onClick={toggle}
+      onPointerEnter={({ pointerType }) => {
+        if (pointerType === "mouse") pointAt(buoy)
+      }}
+      onPointerLeave={letGo}
+      className={cn(
+        "cursor-pointer rounded-sm underline decoration-yellow-500 decoration-2 underline-offset-4 transition-colors hover:bg-yellow-400/25 focus-visible:ring-2 focus-visible:ring-map-panel-ring focus-visible:outline-none",
+        (isOpen || buoys.pointed?.name === buoy.name) && "bg-yellow-400/25"
+      )}
+    >
+      {name}
+    </span>
+  )
+}
+
+function Phrase({
+  scene,
+  text,
+  buoy,
+}: {
+  scene: Scene
+  text: string
+  /** Named in it: on the map too while the phrase is pointed at */
+  buoy: Buoy | null
+}) {
+  const { shown, show, peek, point, keepBuoy } = useShownScene()
+  const { pointAt, letGo: letGoOfBuoy } = usePointAtBuoy()
   const timer = useRef<number | undefined>(undefined)
   const isPeeking = useRef(false)
   const letGo = () => {
@@ -177,6 +277,7 @@ function Phrase({ scene, text }: { scene: Scene; text: string }) {
     window.clearTimeout(timer.current)
     opened("click")
     show(scene)
+    if (buoy) keepBuoy(buoy)
   }
   return (
     // Not a <button>: that is a box, and would not break over lines
@@ -193,6 +294,7 @@ function Phrase({ scene, text }: { scene: Scene; text: string }) {
       onClick={open}
       onPointerEnter={({ pointerType }) => {
         if (pointerType !== "mouse") return
+        if (buoy) pointAt(buoy)
         // A drifter leaves the water it is named by
         if (scene.layer !== "drifter")
           point({ waters: scene.waters, rivers: [] })
@@ -205,6 +307,7 @@ function Phrase({ scene, text }: { scene: Scene; text: string }) {
       }}
       onPointerLeave={() => {
         letGo()
+        letGoOfBuoy()
         point(null)
       }}
       className={cn(

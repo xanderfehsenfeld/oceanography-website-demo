@@ -242,6 +242,10 @@ describe("AskChat", () => {
               peek,
               point,
               visit,
+              buoys: { seen: [], pointed: null, open: null },
+              pointBuoy: vi.fn(),
+              keepBuoy: vi.fn(),
+              toggleBuoy: vi.fn(),
               find: (text) =>
                 text.split(/(Puget Sound)/).map((piece) => ({
                   text: piece,

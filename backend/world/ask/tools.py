@@ -314,8 +314,8 @@ SPEED_HOURS = 3
 def water_speed(water, area="puget_sound"):
     name, is_in = _water(water)
     [forecast] = _forecasts(area, None, None)
-    steps = [(speed, moment, path[i], where[i])
-             for path, where in _paths(forecast)
+    steps = [(speed, moment, path[i], where[i], number, where[0])
+             for number, (path, where) in enumerate(_paths(forecast))
              for i, (speed, moment) in enumerate(zip(_steps(forecast, path), forecast.times))
              if is_in(where[i])]
     if not steps:
@@ -324,8 +324,9 @@ def water_speed(water, area="puget_sound"):
     def fastest(steps):
         if not steps:
             return None
-        speed, moment, (lon, lat), region = max(steps, key=lambda step: step[0])
-        return {**_speed(speed), "in_the_hour_from": _pacific(moment), "in": region["name"],
+        speed, moment, (lon, lat), region, number, start = max(steps, key=lambda step: step[0])
+        return {"id": f"{forecast.id}-{number}", "hour": moment.isoformat(), **_speed(speed), "in_the_hour_from": _pacific(moment), "in": region["name"],
+                "drifter_released_in": start["name"] if start else UNNAMED,
                 "lat": round(lat, 3), "lon": round(lon, 3)}
 
     now = timezone.now()
@@ -411,8 +412,9 @@ def find_drifters(released_in=None, passes_through=None, ends_in=None, order="lo
                     "start straight to the end."}
 
 
-def drifter_paths(ids) -> dict:
-    """The paths of drifters by the ids that find_drifters gives them"""
+def drifter_paths(ids, around=None) -> dict:
+    """The paths of drifters by the ids that find_drifters and water_speed give
+    them: some hours `around` a moment, or all"""
     rows = []
     for text in ids:
         forecast_id, _, number = text.partition("-")
@@ -421,13 +423,21 @@ def drifter_paths(ids) -> dict:
             path, where = _paths(forecast)[int(number)]
         except (ValueError, IndexError, DriftForecast.DoesNotExist):
             raise ToolError(f"there is no drifter {text}")
-        rows.append((forecast, path, where[0]))
+        rows.append((forecast, path, where))
     forecast = rows[0][0]
     if any(other.id != forecast.id for other, _, _ in rows):
         raise ToolError("drifters of different forecasts")
-    return {"times": forecast.times, "paths": [path for _, path, _ in rows],
-            "starts": [region for _, _, region in rows],
-            "km": [[round(_length(path), 1), round(_straight(path), 1)] for _, path, _ in rows]}
+    shown = [i for i, time in enumerate(forecast.times)
+             if around is None or abs(time - around) <= timedelta(hours=SPEED_HOURS)]
+    if len(shown) < 2:
+        raise ToolError("the forecast does not have those hours")
+    part = slice(shown[0], shown[-1] + 1)
+    paths = [path[part] for _, path, _ in rows]
+    at = 0 if around is None else min(shown, key=lambda i: abs(forecast.times[i] - around))
+    return {"times": forecast.times[part], "paths": paths,
+            # The water it is in at first, or at that moment
+            "in": [where[at] for _, _, where in rows],
+            "km": [[round(_length(path), 1), round(_straight(path), 1)] for path in paths]}
 
 
 def compare_waters(by, area="puget_sound"):
@@ -1157,6 +1167,8 @@ def samples_against_model(water, variable="salt", year=None, calendar_month=None
 
 # More of them make a list of the answer
 MAX_BUOYS = 3
+# Where they are and what they measure, for the page: the model gets none of it
+BUOYS_ON_MAP = "buoys_on_map"
 # As close as this counts as the same: about what a sensor and a cell of the
 # model, up to 3 km wide, differ by anyway
 ALIKE = {"temp": 0.5, "salt": 0.5, "oxygen": 20}
@@ -1173,7 +1185,7 @@ def has_buoys(water) -> bool:
 def live_buoys(water):
     name, _, inside = _cells(water)
     manifest = fields.latest()
-    shown = []
+    shown, on_map = [], []
     for buoy, reading in buoys.readings(buoys.buoys_in(inside)):
         compared = {}
         for variable, by_depth in reading.values.items():
@@ -1196,11 +1208,17 @@ def live_buoys(water):
         if compared:
             shown.append({"buoy": buoy.name, "in": water_name(buoy.lat, buoy.lon),
                           "measured_at": _pacific(reading.at), "compared": compared})
+            on_map.append({"name": buoy.name, "lat": buoy.lat, "lng": buoy.lon,
+                           "at": reading.at.isoformat(),
+                           "values": [{"variable": variable, "deep": rows["by_depth"][0]["metres_deep"],
+                                       "measured": rows["by_depth"][0]["measured"],
+                                       "model": rows["by_depth"][0]["liveocean"]}
+                                      for variable, rows in compared.items()]})
         if len(shown) == MAX_BUOYS:
             break
     if not shown:
         raise ToolError(f"no buoy in {name} measures just now: do not mention buoys")
-    return {"water": name, "buoys": shown,
+    return {"water": name, "buoys": shown, BUOYS_ON_MAP: on_map,
             "note": "Measured by instruments in the water; liveocean is the forecast for the "
                     "same place, depth and hour. A buoy is one point, and the model's cell "
                     "hundreds of metres wide."}

@@ -115,7 +115,20 @@ class DrifterToolTests(TestCase):
             result = tools.run("water_speed", {"water": "Puget Sound", "area": "puget_sound"})
         # 0.001 degrees of longitude an hour
         self.assertEqual(result["fastest_of_whole_forecast"]["cm_per_s"], 2)
-        self.assertIn("2026-12-2", result["fastest_still_to_come"]["in_the_hour_from"])
+        fastest = result["fastest_still_to_come"]
+        self.assertIn("2026-12-2", fastest["in_the_hour_from"])
+        # A phrase about it shows that very drifter around that hour, by its id
+        # or when all of the water's are marked
+        cited = Cited()
+        row = cited.tag("water_speed", {}, result)["fastest_still_to_come"]
+        self.assertNotIn("id", row)
+        phrase = f"a drifter reaches {fastest['knots']} knots"
+        with patch("world.ask.scenes._tide", return_value={}):
+            for mark in (row["show"], "drifters; Everywhere"):
+                [scene] = scenes.Marks(cited=cited).feed(f"[{phrase}](show: {mark}).")[1]
+                self.assertEqual((scene["layer"], len(scene["paths"])), ("drifter", 1), mark)
+                self.assertLess(scene["from"], scene["to"])
+                self.assertLessEqual(scene["hours"][-1], 2 * tools.SPEED_HOURS)
 
     def test_comparison_leaves_out_waters_with_few_drifters(self):
         result = tools.run("compare_waters", {"by": "track_length", "area": "puget_sound"})
@@ -357,6 +370,13 @@ class AskViewTests(TestCase):
              for call in responses.calls], ["ANY", "AUTO"])
         self.assertEqual(events[1:3], [
             {"scene": {"id": 0, "layer": "drifters"}}, {"text": "Up to 3 knots."}])
+        # All of them would hide the one that is asked about
+        self.reply({"functionCall": {"name": "water_speed", "args": {}}})
+        self.reply({"text": "Up to 3 knots."})
+        with patch("world.ask.gemini.tools.run", return_value={tools.MARK: "drifters; x"}), \
+                patch("world.ask.gemini.scene_of", return_value={"layer": "drifters"}):
+            self.assertEqual(self.stream("Which drifter is fastest?")[1],
+                             {"text": "Up to 3 knots."})
 
     @responses.activate
     def test_an_answer_about_drifters_shows_some(self):
@@ -1127,11 +1147,23 @@ class BuoyTests(SimpleTestCase):
                           for row in found["compared"]["temp"]["by_depth"]],
                          [(3, "about the same"), (30, "0.7 lower")])
         self.assertEqual(found["compared"]["salt"]["by_depth"][0]["liveocean_is"], "20.9 lower")
+        # For the page: where it is, and its shallowest values
+        [on_map] = result[tools.BUOYS_ON_MAP]
+        self.assertEqual((on_map["name"], on_map["lat"], on_map["lng"], on_map["at"]),
+                         (buoy.name, buoy.lat, buoy.lon, NOW.isoformat()))
+        self.assertEqual(on_map["values"][0],
+                         {"variable": "temp", "deep": 3, "measured": 9.0, "model": 9.2})
         # The model's value can be shown, at the depth of the map nearest to it
         cited = Cited()
         cited.tag("live_buoys", {}, result)
         self.assertEqual([(view.layer, view.level) for view in cited.views.values()],
                          [("temp", "surface"), ("temp", "30"), ("salt", "surface")])
+
+    def test_where_they_are_is_for_the_page_only(self, _):
+        on_map = {"name": "Point Wells buoy", "lat": 47.761}
+        found = [{"water": "Main Basin", tools.BUOYS_ON_MAP: [on_map]}, {"error": "None"}]
+        self.assertEqual(list(gemini._for_the_reader(found)), [{"buoys": [on_map]}])
+        self.assertEqual(found, [{"water": "Main Basin"}, {"error": "None"}])
 
     def test_only_for_a_question_about_now(self, _):
         for question, about_now in {
