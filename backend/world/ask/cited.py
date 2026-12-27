@@ -142,7 +142,9 @@ class Cited:
                 self._shown(result["drifters_next_24_hours"], "drifters", water)}
 
     def _forecast_conditions(self, result, asked):
-        ends = [result[key]["value"] for key in ("highest_now", "lowest_now")]
+        ends = [result[key]["value"] for key in (
+            "highest_now", "lowest_now", "highest_at_those_times", "lowest_at_those_times")
+            if key in result]
         return self._field(result, asked["variable"], result["water"],
                            str(asked.get("level") or "surface"),
                            [*result["average"].values(), *ends])
@@ -188,7 +190,10 @@ class Cited:
             return f"{self._labelled(water, *what)}: {value}"
 
         ranked = {key: [row(text) for text in result[key]] for key in ("highest", "lowest")}
-        return self._field(result | ranked, variable, result["within"], level, ())
+        spots = {key: self._field(result[key], variable, result[key]["in"], level,
+                                  [result[key]["value"]])
+                 for key in ("highest_spot", "lowest_spot")}
+        return self._field(result | ranked | spots, variable, result["within"], level, ())
 
     def _notable_now(self, result, _):
         return {**result, "notable": [
@@ -221,6 +226,11 @@ class Cited:
         return {**self._shown(result, "plumes", result["water"]), "show_its_salinity": salt}
 
     def _tide_forecast(self, result, asked):
+        for key in ("largest_swing_between_two_turns", "smallest_swing_between_two_turns"):
+            if key in result:
+                result = {**result, key: [
+                    f"{self._labelled(water, 'tide', water)}: {value}"
+                    for water, _, value in (row.rpartition(": ") for row in result[key])]}
         # A station has a name of its own, which is no water's
         return self._shown(result, "tide", str(asked.get("water") or result["water"]))
 

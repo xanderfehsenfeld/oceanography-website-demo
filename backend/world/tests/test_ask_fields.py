@@ -111,6 +111,9 @@ class FieldTests(SimpleTestCase):
         result = tools.run("rank_waters_now", {"variable": "salt", "within": "Puget Sound"})
         self.assertEqual([row.split(":")[0] for row in result["highest"]],
                          ["Central Puget Sound", "Elliott Bay"])
+        # The very lowest is lower than any water's average
+        self.assertLess(result["lowest_spot"]["value"],
+                        float(result["highest"][-1].split(": ")[1]))
 
     def test_tools_side_by_side_look_once_for_the_latest(self):
         def slowly(_):

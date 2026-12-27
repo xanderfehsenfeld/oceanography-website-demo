@@ -341,6 +341,17 @@ class ToolTests(SimpleTestCase):
         self.assertEqual([(t["tide"], t["at"]) for t in tides["coming"]],
                          [("low", "Mon 2026-12-21 20:00 Pacific")])
 
+    def test_the_largest_tide_of_all_is_no_average(self):
+        names = [region["name"] for region in regions()[:2]]
+        waters = {names[0]: {"sea_level_m": [0, 1, 0, 1, 0]},
+                  names[1]: {"sea_level_m": [0, 2, 0, 2, 0]}}
+        with patch("world.ask.tools._large", return_value=[1, 2]), \
+                patch("world.ask.tools.digest.read", return_value={"waters": waters}), \
+                patch("world.ask.tools.fields.latest", return_value={"start": "2026-12-22T00:00:00Z"}):
+            tides = tools.run("tide_forecast", {})
+        self.assertEqual(tides["largest_swing_between_two_turns"],
+                         [f"{names[1]}: 6.6", f"{names[0]}: 3.3"])
+
     @responses.activate
     def test_does_not_go_back_to_an_older_forecast(self):
         fields._newest.clear()

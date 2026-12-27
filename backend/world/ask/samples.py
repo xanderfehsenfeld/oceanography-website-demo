@@ -74,15 +74,21 @@ def by_depth(chosen, variable) -> dict:
             if not inside:
                 continue
             here = [real[i] for i in inside]
-            values += here
+            values += [(value, cast) for value in here]
             measured.append(mean(here))
             # The model's mean over the same bottles only
             if all(model[i] is not None for i in inside):
                 modelled.append((mean(model[i] for i in inside), measured[-1]))
         if values:
+            ends = [(word, pick(values, key=lambda row: row[0]))
+                    for word, pick in (("lowest", min), ("highest", max))]
+            regions = {cast.region["name"] for _, cast in values if cast.region}
             found[band] = {
                 "casts": len(measured), "measured_mean": round(mean(measured), 2),
-                "lowest": min(values), "highest": max(values),
+                **{word: value for word, (value, _) in ends},
+                **({f"{word}_was_in": f"{cast.region['name'] if cast.region else 'open water'}, "
+                                      f"{cast.day}" for word, (_, cast) in ends}
+                   if len(regions) > 1 else {}),
                 **({"model_minus_measured": round(mean(m - r for m, r in modelled), 2)}
                    if modelled else {})}
     return found
