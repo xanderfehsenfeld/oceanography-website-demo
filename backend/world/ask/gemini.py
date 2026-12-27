@@ -18,7 +18,7 @@ from django.db import connections
 from django.utils import timezone
 
 from . import claude, lines, tools
-from .cited import Cited
+from .cited import ONE_DRIFTER, Cited
 from .scenes import (DRIFTERS, FIELDS, OTHERS, Marks, at_time, level_asked, scene_of,
                      variable_asked)
 from .unmarked import Unmarked
@@ -132,7 +132,8 @@ What to say
   there is its record of that day, never today's forecast.
 - For how a water is now, call live_buoys too, unless it is already looked up. If a buoy
   measures there, give it one or two short sentences: which buoy, when it measured in plain
-  words, its value, and LiveOcean's for the same place and hour: "The New Dungeness buoy
+  words, its value, and LiveOcean's for the same place and hour. Call it by its name as the tool
+  has it, once at least, as the page shows on its map where that is: "The New Dungeness buoy
   measured 9.8 °C at noon; LiveOcean has 9.6 °C there." Take what was asked about, or else the
   temperature. Say so plainly if they are far apart. Say nothing about buoys if there is none.
 - How something is worked out, what goes into it, or how the model treats a place or a river:
@@ -166,6 +167,7 @@ What to say
   one goes further as the crow flies, name it too. Mark each with its own id. An
   id is only for the mark: never write one in the text. Right:
   [The longest path I found is 85 km](show: v7). Wrong: drifter v7.
+  The fastest one is water_speed's: each of its fastest hours has the id of the very drifter.
 - Drifters are simulated particles that follow the surface water. A drifter's track
   length is how far it travels. There are only drifters in Puget Sound and in Willapa
   Bay with Grays Harbor.
@@ -384,6 +386,14 @@ def _look_up(calls) -> Iterator[dict]:
     return results
 
 
+def _for_the_reader(results) -> Iterator[dict]:
+    """What the page shows and the model has no use for, taken out of what was
+    found: links to the code, and where buoys are"""
+    for event, key in (("sources", "sources"), ("buoys", tools.BUOYS_ON_MAP)):
+        if rows := [row for result in results for row in result.pop(key, [])]:
+            yield {event: rows}
+
+
 def is_simple(question) -> bool:
     return (len(question.split()) <= SIMPLE_WORDS and bool(SIMPLE.match(question))
             and not NOT_SIMPLE.search(question) and not lines.ASKED.search(question))
@@ -406,6 +416,7 @@ def answer(messages, context="") -> Iterator[dict]:
     {"model": which one writes from here on}, {"tool": what is being looked up}, {"scene": what
     the map can show}, always before the {"text": piece} that links to it,
     {"sources": [{"title", "url"}]} in the code, of how something is worked out,
+    {"buoys": [{"name", "lat", "lng", "at", "values"}]} that the answer may speak of,
     {"choices": [...]} for the reader to pick from when the text is a question,
     {"reset": True} when the text so far does not count after all, and
     {"waiting": True} when there has been nothing to send for a while."""
@@ -464,6 +475,7 @@ def answer(messages, context="") -> Iterator[dict]:
         for name, arguments in calls:
             yield {"tool": {"name": name, "arguments": arguments}}
         results = yield from _look_up(calls)
+        yield from _for_the_reader(results)
         found = [(name, arguments, result) for (name, arguments), result
                  in zip(calls, results) if "error" not in result]
         is_ready = bool(found)
@@ -563,8 +575,9 @@ def _converse(model, contents, question, meant, about, level, when, cited, deadl
                 elif part.get("text") and not part.get("thought") and not calls:
                     text, scenes = marks.feed(part["text"])
                     # A speed has no map of its own: the drifters show it,
-                    # whatever the model marks
-                    if lead and (scene := scene_of(lead)):
+                    # whatever the model marks. A question about one of them gets
+                    # that one, which the model marks
+                    if lead and not ONE_DRIFTER.search(question) and (scene := scene_of(lead)):
                         yield {"scene": {"id": 0, **scene}}
                     lead = None
                     yield from ({"scene": scene} for scene in scenes)
@@ -607,9 +620,7 @@ def _converse(model, contents, question, meant, about, level, when, cited, deadl
             yield {"tool": {"name": name, "arguments": arguments}}
         found = yield from _look_up(asked)
         looked_up += [(*call, result) for call, result in zip(asked, found)]
-        # For the reader, to check: links are of no use to the model
-        if sources := [source for result in found for source in result.pop("sources", [])]:
-            yield {"sources": sources}
+        yield from _for_the_reader(found)
         for call, (name, arguments), result in zip(calls, asked, found):
             lead = result.get(tools.MARK, lead)
             results.append({"functionResponse": {

@@ -1,9 +1,12 @@
+import type { ReactNode } from "react"
 import type { Layer } from "@deck.gl/core"
 import { cleanup, render } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { hold } from "@/lib/ocean/held"
 
+import type { ShownBuoys } from "../buoys"
+import { SceneContext } from "../SceneContext"
 import type { Circle, Scene } from "../scenes"
 import type { useScene } from "../useScene"
 import WaterMap from "../WaterMap"
@@ -12,11 +15,17 @@ import type { OceanWaters, Ring } from "../waters"
 /** What the map is given to draw: jsdom has no WebGL */
 let layers: (view: object) => Layer[]
 let focus: { key: string; pitch?: number } | null
+let showOverlay = false
 vi.mock("@/components/map/deck/deck-map", () => ({
-  default: (props: { layers: typeof layers; focus: typeof focus }) => {
+  default: (props: {
+    layers: typeof layers
+    focus: typeof focus
+    overlay: (view: object) => ReactNode
+  }) => {
     layers = props.layers
     focus = props.focus
-    return null
+    const viewport = { width: 500, zoom: 9, project: () => [9, 9] }
+    return showOverlay ? props.overlay({ viewport }) : null
   },
   DEFAULT_3D_PITCH: 45,
   SEA_MASK_ID: "sea",
@@ -40,6 +49,19 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
+
+const none = () => undefined
+const NOTHING = {
+  shown: null,
+  show: none,
+  peek: none,
+  point: none,
+  find: null,
+  visit: none,
+  pointBuoy: none,
+  keepBuoy: none,
+  toggleBuoy: none,
+}
 
 const bay = { id: "a", name: "Bay", cells: 100 }
 const sea = { id: "b", name: "Sea", cells: 1000 }
@@ -231,4 +253,58 @@ test("the camera looks at a cross-section from its side, with north behind", () 
   expect(
     Math.abs((flight as unknown as { bearing: number }).bearing)
   ).toBeLessThan(1)
+})
+
+test("it goes to a buoy that is out of view, and back with a click", () => {
+  const map = (scene: Partial<Scene>, isArriving = false) => (
+    <SceneContext value={{ ...NOTHING, buoys }}>
+      <WaterMap
+        waters={waters}
+        plumes={[]}
+        picked={null}
+        onPick={() => undefined}
+        pointed={null}
+        controls={null}
+        landPanels={[]}
+        switches={[]}
+        scene={{ id: 1, water: "Bay", waters: ["a"], ...scene } as Scene}
+        isPeek={false}
+        isArriving={isArriving}
+        staysPut
+        stage={
+          {
+            map: null,
+            heights: null,
+            area: BAY,
+            depth: null,
+          } as unknown as ReturnType<typeof useScene>
+        }
+      />
+    </SceneContext>
+  )
+  let buoys: ShownBuoys = { seen: [], pointed: null, open: null }
+  const temp = { key: "1", layer: "temp" } as const
+  // The camera went there for the question, and stayed for the answer
+  const { rerender } = render(map(question))
+  rerender(map(temp, true))
+  const before = focus
+  const buoy = {
+    name: "Far buoy",
+    lat: 46,
+    lng: -124,
+    at: "2026-12-26T20:00:00Z",
+    values: [],
+  }
+  buoys = { seen: [buoy], pointed: null, open: buoy }
+  document.elementFromPoint = () => null
+  showOverlay = true
+  rerender(map(temp, true))
+  expect(focus?.key).toBe("buoy-Far buoy")
+  expect(focus?.pitch).toBe(before?.pitch)
+  // More of the same scene does not take it away again
+  rerender(map(temp, true))
+  expect(focus?.key).toBe("buoy-Far buoy")
+  rerender(map({ key: "2", layer: "salt" }))
+  expect(focus?.key).toBe(before?.key)
+  showOverlay = false
 })

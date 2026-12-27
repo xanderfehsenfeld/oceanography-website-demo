@@ -1,3 +1,4 @@
+import type { Buoy } from "./buoys"
 import { withoutLinks, type Scene } from "./scenes"
 
 export interface AskMessage {
@@ -43,6 +44,8 @@ export interface AnswerSoFar {
   /** Where the code says how something is worked out */
   sources?: AskSource[]
   scenes: Scene[]
+  /** Those it may speak of, with what they measure just now */
+  buoys?: Buoy[]
   /** When it is a question back: what the reader can answer */
   choices?: string[]
   /** What it answers, in full, when only a few words were typed */
@@ -57,6 +60,7 @@ interface AskEvent {
   text?: string
   tool?: AskTool
   sources?: AskSource[]
+  buoys?: Buoy[]
   scene?: Omit<Scene, "key">
   choices?: string[]
   /** What came so far does not count */
@@ -140,6 +144,11 @@ export async function* streamAnswer(
       const known = new Set(soFar.sources?.map(({ url }) => url))
       const added = event.sources.filter(({ url }) => !known.has(url))
       soFar = { ...soFar, sources: [...(soFar.sources ?? []), ...added] }
+    }
+    if (event.buoys) {
+      const known = new Set(soFar.buoys?.map(({ name }) => name))
+      const added = event.buoys.filter(({ name }) => !known.has(name))
+      soFar = { ...soFar, buoys: [...(soFar.buoys ?? []), ...added] }
     }
     if (event.scene) {
       const scene = { ...event.scene, key: `${answer}-${event.scene.id}` }

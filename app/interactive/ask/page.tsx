@@ -40,7 +40,10 @@ export default function Ask() {
           have clicked if there are any, with its layers of depth where they are
           cut from the rest of the sea. The curve under the map is the tide
           there, and dragging along it moves through time. River mouths are
-          placed by hand and named where fresh water is the subject.
+          placed by hand and named where fresh water is the subject. A buoy that
+          an answer names is on the map while you point at its name, with what
+          it measures. After that a dot stays until your next question; click
+          the name or the dot to keep the values in view.
         </p>
         <p>
           Asked what lies below the surface, it can show a cross-section of the

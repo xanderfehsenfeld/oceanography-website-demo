@@ -136,7 +136,8 @@ here; the page only draws and asks:
   NANOOS moorings), for a question about the present in water that has a
   buoy, to compare with the forecast at the same place, depth and hour. The
   buoys are listed there by hand. A feed that is down or old leaves its buoy
-  out of the answer.
+  out of the answer. The page is sent where they are (the `buoys` event), to
+  show one when its name in the answer is pointed at.
 - `ask/lines.py` has the lines that cross-sections are cut along: short and
   straight from shore to shore, worked out for any water, or placed by hand
   so that the model does not make up coordinates. The `cross_section` tool reads
