@@ -137,7 +137,8 @@ here; the page only draws and asks:
   buoy, to compare with the forecast at the same place, depth and hour. The
   buoys are listed there by hand. A feed that is down or old leaves its buoy
   out of the answer.
-- `ask/lines.py` has the lines that cross-sections are cut along, placed by hand
+- `ask/lines.py` has the lines that cross-sections are cut along: short and
+  straight from shore to shore, worked out for any water, or placed by hand
   so that the model does not make up coordinates. The `cross_section` tool reads
   the forecast down through the water along one. It needs a forecast with
   `sections` in its manifest: without them the tool says so.

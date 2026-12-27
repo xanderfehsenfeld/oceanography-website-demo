@@ -305,7 +305,7 @@ class Cited:
             # The line that was looked up for that water, not another of it
             for view in self.views.values():
                 if view.layer == "section" and water.lower() in (
-                        name.lower() for name in lines.BY_ID[view.water].waters):
+                        name.lower() for name in lines.by_id(view.water).waters):
                     return f"{layer}; {view.water};{when}"
         if "@" not in layer:
             for number in DECIMAL.findall(phrase):
