@@ -178,6 +178,40 @@ test("a water named in an answer is picked by a click on its name", async () => 
   await waitFor(() => expect(context).toContain(`picked ${bay.name}`))
 })
 
+test("the water picked is let go by a question about another", async () => {
+  isWide = true
+  await askAbout("temp")
+  const contexts: string[] = []
+  server.use(
+    http.post("/api/ask", async ({ request }) => {
+      contexts.push(((await request.json()) as { context: string }).context)
+      return HttpResponse.json({ error: "Enough" }, { status: 500 })
+    })
+  )
+  const ask = async (question: string) => {
+    const before = contexts.length
+    fireEvent.change(screen.getByLabelText("Your question"), {
+      target: { value: question },
+    })
+    fireEvent.click(await screen.findByRole("button", { name: "Ask" }))
+    await waitFor(() => expect(contexts).toHaveLength(before + 1))
+  }
+  tap(bay)
+  await ask("What are the tides doing?")
+  expect(contexts.at(-1)).toContain(`picked ${bay.name}`)
+  expect(screen.getByTestId("picked").textContent).toBe(bay.name)
+
+  await ask(`How salty is ${sound.name}?`)
+  expect(contexts.at(-1)).toBe("")
+  expect(screen.getByTestId("picked").textContent).toBe("")
+  expect(screen.queryByRole("button", { name: /let go/ })).toBeNull()
+
+  tap(bay)
+  await ask("Which waters are the warmest?")
+  expect(contexts.at(-1)).toBe("")
+  expect(screen.getByTestId("picked").textContent).toBe("")
+})
+
 test("the model's grid is also shown in the waters that are picked", async () => {
   isWide = true
   await askAbout("grid")

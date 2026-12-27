@@ -1,6 +1,10 @@
-"""The lines that cross-sections of the forecast are cut along, a good one or
-two for each large water. They are fixed, so that nothing depends on the model
-making up coordinates; on the page the reader can move them.
+"""The lines that cross-sections of the forecast are cut along. None depends on
+the model making up coordinates, and on the page the reader can move them.
+
+Most are short and straight, from shore to shore: worked out for any water, at
+its deepest point, the way the shores are closest. The rest are placed by hand:
+across the wide waters and the open coast, and along the large waters, for who
+asks for that.
 
 Those along a water follow its deepest channel on the ocean model's own sea
 floor, traced once and thinned out to
@@ -8,13 +12,14 @@ at most eight points, as many as the page can hold. Every line begins at its wes
 end, so that the page sees it with north away from the reader."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 
 import numpy as np
 
 from . import fields
 from .ocean import decode_table
+from .regions import regions
 
 ALONG, ACROSS = "along", "across"
 VARIABLES = ["temp", "salt", "oxygen", "phytoplankton", "NO3", "PH", "ARAG"]
@@ -24,6 +29,12 @@ MAX_STATIONS = 240
 # A line that is cut for another water shows this one too if it has so much
 # of itself in it, km
 LEAST_KM = 1.5
+# A short line has at least so many stations, however close together
+LEAST_STATIONS = 20
+# A line that is worked out goes through so many cells, or there is too little
+# to see, and is no longer than this from shore to shore
+LEAST_CELLS = 4
+MAX_ACROSS_KM = 60
 KM_PER_LAT = 110.54
 KM_PER_LON = 111.32
 
@@ -110,6 +121,12 @@ LINES = [
          ("the deep ocean", "Barkley Sound"), ((48.35, -126.3), (48.88, -125.4))),
 ]
 BY_ID = {line.id: line for line in LINES}
+# The id of a line that is worked out is where it is
+ENDS = re.compile(r"(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)")
+# A question about a line along a water, not across it
+ALONG_ASKED = re.compile(
+    r"^(?!.*\b(?:across|short(?:er)?)\b).*(?:\balong\b|\blength(?:wise)?\b|\bend to end\b|"
+    r"\b(?:entire|whole|full|long)\b|\bfrom (?:the |its )?(?:mouth|head|ocean|sea)\b)", re.IGNORECASE)
 
 # A question whose answer is a picture of the water from the side
 ASKED = re.compile(
@@ -138,31 +155,100 @@ def stations(line: Line) -> Stations:
     middle = np.radians(points[:, 0].mean())
     lengths = np.hypot(steps[:, 0] * KM_PER_LAT, steps[:, 1] * KM_PER_LON * np.cos(middle))
     corners = np.concatenate([[0], np.cumsum(lengths)])
-    km = np.linspace(0, corners[-1], min(MAX_STATIONS, int(corners[-1] / STATION_KM) + 2))
+    km = np.linspace(0, corners[-1], min(MAX_STATIONS, 
+                                             max(LEAST_STATIONS, int(corners[-1] / STATION_KM) + 2)))
     lat, lon = (np.interp(km, corners, points[:, i]) for i in (0, 1))
+    place, wet = _cells_at(lat, lon)
+    return Stations(km[wet], place[wet], fields.grid()["water"][place[wet]])
+
+
+def _cells_at(lat, lon) -> tuple[np.ndarray, np.ndarray]:
+    """The places in fields.grid() of some points, and which of them are in the
+    model's sea. Cells on land, or in no water with a name, are not"""
     g = fields.grid()
     rows, cols = (np.abs(axis[:, None] - at).argmin(axis=0) for axis, at in zip(
         g["axes"], (lat, lon)))
     wanted = rows * g["shape"][1] + cols
     place = np.searchsorted(g["cells"], wanted).clip(max=g["cells"].size - 1)
-    # Cells on land, or in no water with a name, are not in it
-    wet = (g["cells"][place] == wanted) & np.isfinite(fields.depths()[place])
-    return Stations(km[wet], place[wet], g["water"][place[wet]])
+    return place, (g["cells"][place] == wanted) & np.isfinite(fields.depths()[place])
+
+
+def by_id(text) -> Line | None:
+    """The line with an id: one placed by hand, or one that was worked out"""
+    text = text.strip().lower()
+    if not (found := ENDS.fullmatch(text)):
+        return BY_ID.get(text)
+    west, east = points = tuple(tuple(map(float, found.group(*pair))) for pair in ((1, 2), (3, 4)))
+    line = Line(text, ACROSS, ("",), ("", ""), points)
+    if not stations(line).km.size:
+        return None
+    is_north_south = abs(west[0] - east[0]) * KM_PER_LAT > (
+        abs(west[1] - east[1]) * KM_PER_LON * np.cos(np.radians(west[0])))
+    ends = ("south", "north") if is_north_south else ("west", "east")
+    if is_north_south and west[0] > east[0]:
+        ends = ends[::-1]
+    name = regions()[regions_along(line)[0] - 1]["name"]
+    return replace(line, waters=(name,), ends=tuple(f"the {end} shore" for end in ends))
+
+
+@cache
+def _across(name, numbers) -> Line | None:
+    """The shortest straight line from shore to shore through the deepest point
+    of a water, or of the line along it: that keeps to the main channel"""
+    g, depth = fields.grid(), fields.depths()
+    along = next((line for line in LINES if line.way == ALONG and name in line.waters), None)
+    inside = np.isin(g["water"], list(numbers)) & np.isfinite(depth)
+    if not inside.any():
+        return None
+    cells = stations(along).cells if along else np.flatnonzero(inside)
+    cells = cells[inside[cells]]
+    if not cells.size:
+        cells = np.flatnonzero(inside)
+    middle = cells[np.argmax(depth[cells])]
+    lat, lon = float(g["lat"][middle]), float(g["lon"][middle])
+    per_lon = KM_PER_LON * np.cos(np.radians(lat))
+    away = np.arange(0, MAX_ACROSS_KM, 0.1)
+    best = None
+    for angle in np.radians(np.arange(0, 180, 10)):
+        ends = []
+        for sign in (-1, 1):
+            lats = lat + sign * away * np.cos(angle) / KM_PER_LAT
+            lons = lon + sign * away * np.sin(angle) / per_lon
+            place, wet = _cells_at(lats, lons)
+            if wet.all():
+                break  # no shore that way
+            last = int(np.argmin(wet)) - 1
+            ends.append((float(away[last]), (round(float(lats[last]), 4), round(float(lons[last]), 4)),
+                         set(place[:last + 1].tolist())))
+        if len(ends) < 2 or len(ends[0][2] | ends[1][2]) < LEAST_CELLS:
+            continue
+        km = ends[0][0] + ends[1][0]
+        if km <= MAX_ACROSS_KM and (best is None or km < best[0]):
+            best = km, sorted((ends[0][1], ends[1][1]), key=lambda end: end[1])
+    return by_id(",".join(f"{number:.4f}" for end in best[1] for number in end)) if best else None
 
 
 def line_for(name, numbers, way=None) -> Line | None:
-    """The line that shows a water best: one cut for it, or else the one with
-    the most of itself in it. `numbers` are its regions'"""
-    lines = [line for line in LINES if way in (None, line.way)]
-    if own := [line for line in lines if name in line.waters]:
-        return min(own, key=lambda line: line.waters.index(name))
+    """The line that shows a water best: a short one across it, if it is not to
+    be `along`, or else the one placed by hand with the most of itself in it.
+    `numbers` are its regions'"""
+    def own(way):
+        return min((line for line in LINES if line.way == way and name in line.waters),
+                   key=lambda line: line.waters.index(name), default=None)
+
+    if way != ALONG and (line := own(ACROSS) or _across(name, frozenset(numbers))):
+        return line
+    if line := own(ALONG):
+        return line
 
     def km_in(line):
         at = stations(line)
         return float(np.isin(at.waters, list(numbers)).mean() * at.km[-1]) if at.km.size else 0
 
-    best = max(lines, key=km_in, default=None)
-    return best if best and km_in(best) >= LEAST_KM else None
+    best = max((line for line in LINES if way == ALONG or line.way == ACROSS), key=km_in)
+    if km_in(best) < LEAST_KM:
+        best = max(LINES, key=km_in)
+    return best if km_in(best) >= LEAST_KM else None
 
 
 def section_now(manifest, line, variable) -> tuple[float, Stations, np.ndarray, dict] | None:

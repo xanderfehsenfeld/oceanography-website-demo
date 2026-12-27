@@ -130,23 +130,25 @@ def _plume_edge(numbers) -> dict:
             "edge": round(plume["surroundings"] - plumes.FRESHER, 2)}
 
 
-def _single_drifters(ids) -> dict | None:
-    """Drifters alone, over their own whole forecast, with their paths: it can
-    be another forecast than the one the page has"""
+def _single_drifters(ids, hour) -> dict | None:
+    """Drifters alone, with their paths, over their own whole forecast or
+    around an `hour` of it: it can be another forecast than the one the page
+    has"""
     try:
-        found = tools.drifter_paths([part.strip() for part in ids.split("+")][:MAX_WATERS])
-        times, starts = found["times"], [region for region in found["starts"] if region]
+        found = tools.drifter_paths([part.strip() for part in ids.split("+")][:MAX_WATERS],
+                                    _moment(hour))
+        times, places = found["times"], [region for region in found["in"] if region]
         scene = {
             "layer": "drifter",
-            "water": " and ".join(dict.fromkeys(r["name"] for r in starts)) or "Unnamed water",
-            "waters": list(dict.fromkeys(r["id"] for r in starts)),
+            "water": " and ".join(dict.fromkeys(r["name"] for r in places)) or "Unnamed water",
+            "waters": list(dict.fromkeys(r["id"] for r in places)),
             "from": times[0].isoformat(), "to": times[-1].isoformat(),
             "hours": [(time - times[0]).total_seconds() / 3600 for time in times],
             "paths": [[[round(x, 5), round(y, 5)] for x, y in path] for path in found["paths"]],
             "km": found["km"],
         }
-        if starts:
-            name = starts[0]["name"]
+        if places:
+            name = places[0]["name"]
             scene |= _tide(name, numbers_of(name)[1])
     except (requests.RequestException, tools.ToolError):
         return None
@@ -170,14 +172,14 @@ def _single_sample(number, variable) -> dict | None:
 
 
 def _section(place, variable, when) -> dict | None:
-    """The forecast down through the water along one of the fixed lines, given
-    by its id, or by a water that has one"""
+    """The forecast down through the water along a line, given by its id or
+    by the water it is for"""
     variable = next((v for v in lines.VARIABLES if v.lower() == variable.lower()),
                     None if variable else "salt")
     if variable is None:
         return None
     try:
-        if (line := lines.BY_ID.get(place.lower())) is None:
+        if (line := lines.by_id(place)) is None:
             line = lines.line_for(*numbers_of(place))
         if line is None:
             return None
@@ -213,12 +215,12 @@ def scene_of(text) -> dict | None:
         return _single_sample(waters, level.strip())
     if layer == "section":
         return _section(waters, level.strip(), when)
+    if layer == "drifter":
+        return _single_drifters(waters, level)
     # "30", "30 m" or "30m"
     level = re.sub(r"(?<=\d)\s*m$", "", level.strip().lower()) or "surface"
     if layer is None or level not in LEVELS:
         return None
-    if layer == "drifter":
-        return _single_drifters(waters)
     if layer == "grid":
         # Often marked without a water, when the model in general is meant
         waters = waters or "Everywhere"

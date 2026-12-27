@@ -5,6 +5,7 @@ import type { DrifterSet } from "@/components/forecast-movie/drifters"
 import {
   boundsRound,
   circleRound,
+  isAboutAnother,
   meansThePick,
   namesOf,
   parseAnswer,
@@ -16,6 +17,7 @@ import {
   wantsTilt,
   watersNamedIn,
   withoutLinks,
+  type River,
   type Scene,
 } from "../scenes"
 import { smoothPaths } from "../smoothDrifters"
@@ -29,14 +31,16 @@ vi.mock("@/app/interactive/landMask", async (original) => ({
 }))
 
 /** East of 120.5 W is a water of its own */
-const twoWaters = { grid: "two" } as unknown as OceanWaters
+const twoWaters = {
+  grid: { regions: [], isTwo: true },
+} as unknown as OceanWaters
 vi.mock("@/lib/places/regions", async (original) => {
   const { regionAt, ...others } =
     await original<typeof import("@/lib/places/regions")>()
   return {
     ...others,
     regionAt: (...asked: Parameters<typeof regionAt>) =>
-      (asked[0] as unknown) === "two"
+      "isTwo" in asked[0]
         ? { id: asked[1] > -120.5 ? "east" : "west" }
         : regionAt(...asked),
   }
@@ -156,6 +160,54 @@ describe("the waters a question names", () => {
     expect(
       watersNamedIn("Mud Bay near Boundary Bay", waters, "mud-small")
     ).toEqual(["mud-large"])
+  })
+})
+
+describe("a question leaves the water picked", () => {
+  const leaves = (question: string, picked: string) =>
+    isAboutAnother(
+      question,
+      {
+        ...waters,
+        lands: [{ name: "Orcas Island", waters: ["shelf", "hood"] }],
+      },
+      picked
+    )
+
+  test.each([
+    ["names another water", "How salty is Port Madison?"],
+    ["names a place by other waters", "Currents around Orcas Island"],
+    ["names the region it is only a part of", "How is Puget Sound?"],
+    ["asks about all of them", "Which waters have the longest tracks?"],
+    ["asks about others", "Is it warmer elsewhere?"],
+  ])("when it %s", (_, question) => {
+    expect(leaves(question, "main")).toBe(true)
+  })
+
+  test.each([
+    ["names none", "What are the tides doing?", "main"],
+    ["can be about one water too", "Where is it deepest?", "main"],
+    ["asks what it reaches", "Which bays does it flow into?", "main"],
+    ["names it", "How is Port Madison?", "madison"],
+    ["names it among others", "Port Madison or Puget Sound?", "madison"],
+    ["names it by what it shares", "How is Mud Bay?", "mud-small"],
+    ["names a place beside it", "How is Orcas Island?", "hood"],
+    ["compares it", "Is this bay saltier than Port Madison?", "main"],
+  ])("but not when it %s", (_, question, picked) => {
+    expect(leaves(question, picked)).toBe(false)
+  })
+
+  test("when it names a river that flows into another", () => {
+    const rivers: River[] = [["Skagit River (north fork)", 48, -121]]
+    const about = (picked: string) =>
+      isAboutAnother(
+        "Where does the Skagit River go?",
+        { ...waters, grid: twoWaters.grid },
+        picked,
+        rivers
+      )
+    expect(about("east")).toBe(true)
+    expect(about("west")).toBe(false)
   })
 })
 

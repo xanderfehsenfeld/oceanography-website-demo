@@ -115,7 +115,20 @@ class DrifterToolTests(TestCase):
             result = tools.run("water_speed", {"water": "Puget Sound", "area": "puget_sound"})
         # 0.001 degrees of longitude an hour
         self.assertEqual(result["fastest_of_whole_forecast"]["cm_per_s"], 2)
-        self.assertIn("2026-12-2", result["fastest_still_to_come"]["in_the_hour_from"])
+        fastest = result["fastest_still_to_come"]
+        self.assertIn("2026-12-2", fastest["in_the_hour_from"])
+        # A phrase about it shows that very drifter around that hour, by its id
+        # or when all of the water's are marked
+        cited = Cited()
+        row = cited.tag("water_speed", {}, result)["fastest_still_to_come"]
+        self.assertNotIn("id", row)
+        phrase = f"a drifter reaches {fastest['knots']} knots"
+        with patch("world.ask.scenes._tide", return_value={}):
+            for mark in (row["show"], "drifters; Everywhere"):
+                [scene] = scenes.Marks(cited=cited).feed(f"[{phrase}](show: {mark}).")[1]
+                self.assertEqual((scene["layer"], len(scene["paths"])), ("drifter", 1), mark)
+                self.assertLess(scene["from"], scene["to"])
+                self.assertLessEqual(scene["hours"][-1], 2 * tools.SPEED_HOURS)
 
     def test_comparison_leaves_out_waters_with_few_drifters(self):
         result = tools.run("compare_waters", {"by": "track_length", "area": "puget_sound"})
@@ -357,6 +370,13 @@ class AskViewTests(TestCase):
              for call in responses.calls], ["ANY", "AUTO"])
         self.assertEqual(events[1:3], [
             {"scene": {"id": 0, "layer": "drifters"}}, {"text": "Up to 3 knots."}])
+        # All of them would hide the one that is asked about
+        self.reply({"functionCall": {"name": "water_speed", "args": {}}})
+        self.reply({"text": "Up to 3 knots."})
+        with patch("world.ask.gemini.tools.run", return_value={tools.MARK: "drifters; x"}), \
+                patch("world.ask.gemini.scene_of", return_value={"layer": "drifters"}):
+            self.assertEqual(self.stream("Which drifter is fastest?")[1],
+                             {"text": "Up to 3 knots."})
 
     @responses.activate
     def test_an_answer_about_drifters_shows_some(self):
@@ -1127,11 +1147,23 @@ class BuoyTests(SimpleTestCase):
                           for row in found["compared"]["temp"]["by_depth"]],
                          [(3, "about the same"), (30, "0.7 lower")])
         self.assertEqual(found["compared"]["salt"]["by_depth"][0]["liveocean_is"], "20.9 lower")
+        # For the page: where it is, and its shallowest values
+        [on_map] = result[tools.BUOYS_ON_MAP]
+        self.assertEqual((on_map["name"], on_map["lat"], on_map["lng"], on_map["at"]),
+                         (buoy.name, buoy.lat, buoy.lon, NOW.isoformat()))
+        self.assertEqual(on_map["values"][0],
+                         {"variable": "temp", "deep": 3, "measured": 9.0, "model": 9.2})
         # The model's value can be shown, at the depth of the map nearest to it
         cited = Cited()
         cited.tag("live_buoys", {}, result)
         self.assertEqual([(view.layer, view.level) for view in cited.views.values()],
                          [("temp", "surface"), ("temp", "30"), ("salt", "surface")])
+
+    def test_where_they_are_is_for_the_page_only(self, _):
+        on_map = {"name": "Point Wells buoy", "lat": 47.761}
+        found = [{"water": "Main Basin", tools.BUOYS_ON_MAP: [on_map]}, {"error": "None"}]
+        self.assertEqual(list(gemini._for_the_reader(found)), [{"buoys": [on_map]}])
+        self.assertEqual(found, [{"water": "Main Basin"}, {"error": "None"}])
 
     def test_only_for_a_question_about_now(self, _):
         for question, about_now in {
@@ -1185,12 +1217,36 @@ class SectionTests(SimpleTestCase):
                 find_water(water)
 
     def test_tells_what_lies_below(self, _):
-        result = self.run_tool()
+        result = self.run_tool(way="along")
         self.assertEqual((result["line_id"], result["starts_at"]), ("hood-canal-along", "Lynch Cove"))
         self.assertEqual(result["highest"], {
             "value": 32.0, "metres_deep": 60, "km_from_the_start": 2, "in": regions()[0]["name"]})
         self.assertEqual(result["lowest"]["metres_deep"], 0)
         self.assertEqual(result["bottom_minus_surface"], 8.25)
+
+    def test_is_short_and_from_shore_to_shore_unless_it_is_to_go_along(self, _):
+        # A channel from south to north, eight cells wide
+        axes = np.linspace(47.0, 47.4, 41), np.linspace(-123.1, -122.9, 41)
+        is_sea = np.zeros((41, 41), bool)
+        is_sea[5:35, 16:24] = True
+        cells = np.flatnonzero(is_sea)
+        row, col = np.divmod(cells, 41)
+        grid = {"axes": axes, "shape": (41, 41), "cells": cells, "lat": axes[0][row],
+                "lon": axes[1][col], "water": np.ones(cells.size, int)}
+        deep = np.where((row == 20) & (col == 19), 50.0, 20.0)
+        for cached in (lines.stations, lines._across):
+            cached.cache_clear()
+            self.addCleanup(cached.cache_clear)
+        with patch("world.ask.lines.fields.grid", return_value=grid), \
+                patch("world.ask.lines.fields.depths", return_value=deep):
+            line = lines.line_for("A fjord", {1: ()})
+            # A mark has only its id
+            self.assertEqual(lines.by_id(line.id), line)
+            self.assertLess(lines.stations(line).km[-1], 4)
+            self.assertEqual(line.ends, ("the west shore", "the east shore"))
+            self.assertLess(line.points[0][1], line.points[1][1])
+            self.assertEqual(lines.line_for("Hood Canal", {1: ()}, "along").id, "hood-canal-along")
+        self.assertIsNone(lines.by_id("no such line"))
 
     def test_values_lie_on_the_line_between_levels_and_end_at_the_floor(self, _):
         [row] = lines.profiles({0.0: np.array([10.0]), 20.0: np.array([20.0]),
@@ -1218,3 +1274,8 @@ class SectionTests(SimpleTestCase):
             self.assertEqual(scenes.variable_asked(question), variable)
         for question in ("How deep is Hood Canal?", "How warm is it?"):
             self.assertFalse(lines.ASKED.search(question), question)
+        for question, is_along in {
+                "Show a cross-section along Hood Canal": True, "The whole length of it": True,
+                "Show me a cross section of Hood Canal": False,
+                "Show me a short cross section across it, not this long one": False}.items():
+            self.assertEqual(bool(lines.ALONG_ASKED.search(question)), is_along, question)
