@@ -19,8 +19,10 @@ import { LuArrowUp, LuSquare } from "react-icons/lu"
 import useSWR from "swr"
 
 import { isAnalyticsOn, track } from "@/lib/analytics/posthog"
+import { asksForUnits, textInUnits } from "@/lib/units-in-text"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useUnitSystem } from "@/components/settings/unit-system"
 
 import AnswerText from "./AnswerText"
 import {
@@ -464,6 +466,7 @@ function FeedbackLink({
   const messages = useAuiState(({ thread }) => thread.messages)
   const message = useAuiState(({ message }) => message)
   const { shown } = useShownScene()
+  const units = useUnitSystem()
   const { status } = message
   const { context, question, model, askedAt, seconds } = message.metadata
     .custom as Partial<AnswerToReport>
@@ -484,6 +487,7 @@ function FeedbackLink({
     scenes,
     shown,
     context: context ?? "",
+    units,
     question,
     model,
     askedAt,
@@ -534,6 +538,12 @@ function AssistantMessage() {
       .map((part) => (part.type === "text" ? part.text : ""))
       .join("")
   )
+  // "How deep is that in feet?" is answered in feet, whatever the setting
+  const isInUnitsAsked = useAuiState(({ thread, message }) => {
+    const at = thread.messages.findIndex(({ id }) => id === message.id)
+    return at > 0 && asksForUnits(textOf(thread.messages[at - 1]))
+  })
+  const system = useUnitSystem()
   const sources = useAuiState(
     ({ message }) => message.metadata.custom.sources as AskSource[] | undefined
   )
@@ -556,7 +566,7 @@ function AssistantMessage() {
     <MessagePrimitive.Root aria-live="polite" aria-busy={isRunning}>
       {text && (
         <AnswerText
-          text={text}
+          text={isInUnitsAsked ? text : textInUnits(text, system)}
           scenes={scenes ?? NO_SCENES}
           buoys={buoys ?? NO_BUOYS}
         />
