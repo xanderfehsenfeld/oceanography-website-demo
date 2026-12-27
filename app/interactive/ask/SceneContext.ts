@@ -1,5 +1,6 @@
 import { createContext, use } from "react"
 
+import type { Buoy, ShownBuoys } from "./buoys"
 import type { Piece, Place } from "./places"
 import type { Scene } from "./scenes"
 
@@ -18,6 +19,14 @@ export const SceneContext = createContext<{
   find: ((text: string) => Piece[]) | null
   /** Takes the map to one of them, and picks it if it is one water */
   visit: (name: string, place: Place) => void
+  /** Those on the map */
+  buoys: ShownBuoys
+  /** Shows one while it is pointed at */
+  pointBuoy: (buoy: Buoy | null) => void
+  /** Leaves a dot for one on the map, until the next question */
+  keepBuoy: (buoy: Buoy) => void
+  /** Keeps what one measures in view, or no longer */
+  toggleBuoy: (buoy: Buoy) => void
 }>({
   shown: null,
   show: () => undefined,
@@ -25,6 +34,10 @@ export const SceneContext = createContext<{
   point: () => undefined,
   find: null,
   visit: () => undefined,
+  buoys: { seen: [], pointed: null, open: null },
+  pointBuoy: () => undefined,
+  keepBuoy: () => undefined,
+  toggleBuoy: () => undefined,
 })
 
 export const useShownScene = () => use(SceneContext)

@@ -131,7 +131,8 @@ What to say
   there is its record of that day, never today's forecast.
 - For how a water is now, call live_buoys too, unless it is already looked up. If a buoy
   measures there, give it one or two short sentences: which buoy, when it measured in plain
-  words, its value, and LiveOcean's for the same place and hour: "The New Dungeness buoy
+  words, its value, and LiveOcean's for the same place and hour. Call it by its name as the tool
+  has it, once at least, as the page shows on its map where that is: "The New Dungeness buoy
   measured 9.8 °C at noon; LiveOcean has 9.6 °C there." Take what was asked about, or else the
   temperature. Say so plainly if they are far apart. Say nothing about buoys if there is none.
 - How something is worked out, what goes into it, or how the model treats a place or a river:
@@ -384,6 +385,14 @@ def _look_up(calls) -> Iterator[dict]:
     return results
 
 
+def _for_the_reader(results) -> Iterator[dict]:
+    """What the page shows and the model has no use for, taken out of what was
+    found: links to the code, and where buoys are"""
+    for event, key in (("sources", "sources"), ("buoys", tools.BUOYS_ON_MAP)):
+        if rows := [row for result in results for row in result.pop(key, [])]:
+            yield {event: rows}
+
+
 def is_simple(question) -> bool:
     return (len(question.split()) <= SIMPLE_WORDS and bool(SIMPLE.match(question))
             and not NOT_SIMPLE.search(question) and not lines.ASKED.search(question))
@@ -406,6 +415,7 @@ def answer(messages, context="") -> Iterator[dict]:
     {"model": which one writes from here on}, {"tool": what is being looked up}, {"scene": what
     the map can show}, always before the {"text": piece} that links to it,
     {"sources": [{"title", "url"}]} in the code, of how something is worked out,
+    {"buoys": [{"name", "lat", "lng", "at", "values"}]} that the answer may speak of,
     {"choices": [...]} for the reader to pick from when the text is a question,
     {"reset": True} when the text so far does not count after all, and
     {"waiting": True} when there has been nothing to send for a while."""
@@ -462,6 +472,7 @@ def answer(messages, context="") -> Iterator[dict]:
         for name, arguments in calls:
             yield {"tool": {"name": name, "arguments": arguments}}
         results = yield from _look_up(calls)
+        yield from _for_the_reader(results)
         found = [(name, arguments, result) for (name, arguments), result
                  in zip(calls, results) if "error" not in result]
         is_ready = bool(found)
@@ -606,9 +617,7 @@ def _converse(model, contents, question, meant, about, level, when, cited, deadl
             yield {"tool": {"name": name, "arguments": arguments}}
         found = yield from _look_up(asked)
         looked_up += [(*call, result) for call, result in zip(asked, found)]
-        # For the reader, to check: links are of no use to the model
-        if sources := [source for result in found for source in result.pop("sources", [])]:
-            yield {"sources": sources}
+        yield from _for_the_reader(found)
         for call, (name, arguments), result in zip(calls, asked, found):
             lead = result.get(tools.MARK, lead)
             results.append({"functionResponse": {
