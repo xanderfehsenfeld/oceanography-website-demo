@@ -286,6 +286,36 @@ describe("AskChat", () => {
     expect(visit).toHaveBeenCalledWith("Puget Sound", place)
   })
 
+  test("a place where drifters end up shows those, and never opens the answer", async () => {
+    const drifters = { ...plume, id: 1, layer: "drifters" }
+    const into = { water: "Admiralty Inlet", waters: ["b"] }
+    answers(() =>
+      stream(
+        { scene: { ...drifters, id: 2, into } },
+        { text: "[Admiralty Inlet (25)](#2) has some. " },
+        { scene: drifters },
+        { text: "[Most are here](#1)." },
+        { done: true }
+      )
+    )
+    const onScene = vi.fn<(scene: Scene | null) => void>()
+    render(
+      <SWRConfig value={{ provider: () => cache }}>
+        <AskProvider contextFor={() => ""} onScene={onScene}>
+          <AskAnswers />
+          <AskDock water={null} />
+        </AskProvider>
+      </SWRConfig>
+    )
+    await ask("Where are the drifters?")
+    await screen.findByRole("button", { name: "Most are here" }, TYPING)
+    expect(onScene).toHaveBeenCalledOnce()
+    expect(onScene.mock.calls[0][0]).toMatchObject({ id: 1 })
+    expect(
+      screen.getByRole("button", { name: "Admiralty Inlet (25)" })
+    ).toBeTruthy()
+  })
+
   test("a draft that does not count leaves nothing on the map", async () => {
     const onScene = vi.fn<(scene: Scene | null) => void>()
     render(

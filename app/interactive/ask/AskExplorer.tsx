@@ -428,6 +428,7 @@ function AskMap({
             layer: "drifters",
             water: `From near the pointer, ${found.water}`,
             km: undefined,
+            into: undefined,
           }
         : scene
   return (

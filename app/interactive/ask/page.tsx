@@ -35,15 +35,16 @@ export default function Ask() {
         <p>
           The map follows the answer. Point at or click an underlined phrase to
           see what it says: a map of the forecast, a river plume, drifters on
-          their way or where samples were taken. Asked how the model works, it
-          shows the lines of the model&rsquo;s own grid, only in the waters you
-          have clicked if there are any, with its layers of depth where they are
-          cut from the rest of the sea. The curve under the map is the tide
-          there, and dragging along it moves through time. River mouths are
-          placed by hand and named where fresh water is the subject. A buoy that
-          an answer names is on the map while you point at its name, with what
-          it measures. After that a dot stays until your next question; click
-          the name or the dot to keep the values in view.
+          their way or where samples were taken. Where an answer says how many
+          drifters ended up in a place, that place shows only those. Asked how
+          the model works, it shows the lines of the model&rsquo;s own grid,
+          only in the waters you have clicked if there are any, with its layers
+          of depth where they are cut from the rest of the sea. The curve under
+          the map is the tide there, and dragging along it moves through time.
+          River mouths are placed by hand and named where fresh water is the
+          subject. A buoy that an answer names is on the map while you point at
+          its name, with what it measures. After that a dot stays until your
+          next question; click the name or the dot to keep the values in view.
         </p>
         <p>
           Asked what lies below the surface, it can show a cross-section of the

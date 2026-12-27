@@ -460,9 +460,15 @@ export default function WaterMap({
   // Pointed at on the map, or by its name in an answer. The same lists while
   // it is the same: the map is drawn again at every frame of a scene
   const hoveredId = hover?.water.id
+  // Where the drifters shown end up, when nothing is pointed at
+  const into = scene?.into?.waters
   const lit = useMemo(
-    () => drawnOf(waters, pointed?.waters ?? (hoveredId ? [hoveredId] : [])),
-    [waters, pointed, hoveredId]
+    () =>
+      drawnOf(
+        waters,
+        pointed?.waters ?? (hoveredId ? [hoveredId] : (into ?? []))
+      ),
+    [waters, pointed, hoveredId, into]
   )
   const pickedId = picked?.id
   const chosen = useMemo(

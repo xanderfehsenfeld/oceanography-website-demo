@@ -154,6 +154,9 @@ here; the page only draws and asks:
 - `ask/scenes.py` is what the map shows for a phrase. The model marks phrases as
   `[phrase](show: layer@level; Water; from to until)`; a mark that makes sense
   becomes `[phrase](#1)` and a scene, any other becomes plain words.
+- `ask/unmarked.py` marks what the model forgot to. It also links the places
+  where drifters end up, "Admiralty Inlet (25)", to just those drifters: at the
+  hour when as many are there, or else the one that the sentence tells of.
 
 With `Accept: application/x-ndjson` the answer is streamed, one JSON object a
 line: `{"tool"}`, `{"scene"}`, `{"text"}` (a piece to add), `{"reset": true}`

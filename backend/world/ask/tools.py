@@ -192,10 +192,13 @@ def _where(points):
     }
 
 
+LATER_HOURS = (24, 48, 72)
+
+
 def _later(forecast, paths):
     """Where a group of drifters is one, two and three days after its release"""
     result = {}
-    for hours in (24, 48, 72):
+    for hours in LATER_HOURS:
         moment = forecast.start + timedelta(hours=hours)
         if moment not in forecast.times:
             continue
@@ -216,6 +219,15 @@ def _passing(forecast, point, radius):
             .annotate(line=Cast("path", LineStringField(srid=4326, geography=True)))
             .filter(line__dwithin=(point, D(km=radius)))
             .exclude(release__dwithin=(point, D(km=radius))))
+
+
+# Where the drifters of the page's forecast end up, for the links of an answer
+# (cited.py): the model does not read it
+DRIFTER_GROUPS = "drifter_groups"
+
+
+def _group(name, begin, until, ends) -> dict:
+    return {"water": name, "from": begin.isoformat(), "to": until.isoformat(), "ends": ends}
 
 
 NONE_RELEASED = ("None are released there. Say so in passing, and tell about those that pass through: "
@@ -243,12 +255,18 @@ def drifters_released_near(lat, lon, radius_km=3, area="puget_sound",
 
 def drifters_released_in(water, area="puget_sound", first_date=None, last_date=None):
     name, is_in = _water(water)
-    results = []
+    results, groups = [], []
+    [newest] = _forecasts(area, None, None)
     for forecast in _forecasts(area, first_date, last_date):
         paths = [path for path, where in _paths(forecast) if is_in(where[0])]
+        later = _later(forecast, paths) if paths else {}
         results.append({"released": forecast.start.isoformat(), "drifters": len(paths),
-                        **(_later(forecast, paths) if paths else _arriving(forecast, is_in))})
-    return {"water": name, "forecasts": results,
+                        **(later or _arriving(forecast, is_in))})
+        if forecast == newest:
+            groups = [_group(name, forecast.start, forecast.start + timedelta(hours=hours),
+                             later[key]["waters"])
+                      for hours in LATER_HOURS if (key := f"after_{hours}_hours") in later]
+    return {"water": name, "forecasts": results, DRIFTER_GROUPS: groups,
             **({} if any(row["drifters"] for row in results) else {"note": NONE_RELEASED})}
 
 
@@ -293,16 +311,18 @@ def drift_from_now(water, hours=12, area="puget_sound"):
     travelled = [sum(km_between(a[1], a[0], b[1], b[0]) for a, b in zip(path, path[1:]))
                  for path in paths]
     ends = [path[-1] for path in paths]
+    ends_in = _where(ends)["waters"]
     return {
         "water": name, "from": _pacific(forecast.times[first]),
         "to": _pacific(forecast.times[last]), "drifters": len(paths),
         "percent_still_in_it": round(100 * sum(
             is_in(region_at(lat, lon)) for lon, lat in ends) / len(ends)),
-        "ends_in": _where(ends)["waters"],
+        "ends_in": ends_in,
         "median_km_travelled": round(median(travelled), 1),
         "median_km_from_where_it_was": round(median(
             km_between(p[0][1], p[0][0], p[-1][1], p[-1][0]) for p in paths), 1),
         "typical_speed": _speed(median(travelled) / lasting),
+        DRIFTER_GROUPS: [_group(name, forecast.times[first], forecast.times[last], ends_in)],
     }
 
 
@@ -1297,6 +1317,7 @@ def water_report(water):
     this_season = [c for c in taken if (int(c.day[5:7]) - month + 1) % 12 <= 2]
     area = _drifter_area(inside)
     beside = run("samples_against_model", {"water": name})
+    drift = run("drift_from_now", {"water": name, "area": area, "hours": 24})
     report = {
         "water": name, "km2": round(float(fields.grid()["area"][inside].sum()), 1),
         "forecast": _forecast_report(manifest, name),
@@ -1307,8 +1328,8 @@ def water_report(water):
                   if k not in ("water", "note")},
         "rivers_near": [{k: river[k] for k in ("river", "km_by_water")}
                         for river in rivers_near(inside)] or "none within reach",
-        "drifters_next_24_hours": run("drift_from_now", {
-            "water": name, "area": area, "hours": 24}),
+        "drifters_next_24_hours": {k: v for k, v in drift.items() if k != DRIFTER_GROUPS},
+        DRIFTER_GROUPS: drift.get(DRIFTER_GROUPS, []),
         "real_samples_2013_2023": {
             **samples.summary(taken),
             "at_this_time_of_year": {

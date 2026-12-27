@@ -58,6 +58,8 @@ class Cited:
         self.views: dict[str, View] = {}
         # The waters that each river's plume lies in
         self.plumes: dict[str, str] = {}
+        # Where the drifters of a water are at some hour (tools.DRIFTER_GROUPS)
+        self.drifters: list[dict] = []
         # The tools that found something
         self.tools: set[str] = set()
 
@@ -96,9 +98,12 @@ class Cited:
     def tag(self, name, arguments, result) -> dict:
         """A tool's result as the model gets it, with ids. The result itself
         stays as it is"""
+        from .tools import DRIFTER_GROUPS
         if "error" in result:
             return result
         self.tools.add(name)
+        self.drifters += result.get(DRIFTER_GROUPS, [])
+        result = {key: value for key, value in result.items() if key != DRIFTER_GROUPS}
         result = self._marks(result)
         add = getattr(self, f"_{name}", None)
         return add(result, arguments or {}) if add else result

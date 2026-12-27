@@ -77,7 +77,7 @@ def lands_in(text) -> list[str]:
     """The places on land that a text names, where no water's name has them:
     "Vancouver Island shelf" is not Vancouver Island"""
     return list(dict.fromkeys(lands()[name.lower()]["name"]
-                              for name in _land_name().findall(_any_name().sub(" ", text))))
+                              for name in _land_name().findall(any_name().sub(" ", text))))
 
 
 def waters_round(land) -> list[str]:
@@ -141,7 +141,7 @@ def all_waters() -> list[str]:
 
 
 @cache
-def _any_name():
+def any_name():
     # The longest first: "Hood Canal" is not to be found in "Inner Hood Canal"
     names = sorted([*all_waters(), *(own[0].partition(APART)[0] for own in
                                      namesakes().values())], key=len, reverse=True)
@@ -153,7 +153,7 @@ def named_in(text, meant=None) -> list[str]:
     share stays as it is, unless it is known which is `meant`"""
     return list(dict.fromkeys(
         found if found.lower() in namesakes() else find_water(found)[0]
-        for name in _any_name().findall(text) for found in [which(name, meant or {})]))
+        for name in any_name().findall(text) for found in [which(name, meant or {})]))
 
 
 def meant_in(texts) -> dict[str, str]:

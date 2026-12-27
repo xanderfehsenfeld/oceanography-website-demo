@@ -182,6 +182,77 @@ class DrifterToolTests(TestCase):
                 self.assertEqual((scene["from"][:13], scene["to"][:13]), (begins, ends), hours)
 
 
+    def test_places_where_drifters_end_up_show_those(self):
+        """As in issue #252: at each place, by the number there or the time told"""
+        cited = Cited()
+        begin = datetime(2026, 12, 26, tzinfo=UTC)
+
+        def group(first, last, **ends):
+            at = [(begin + timedelta(hours=h)).isoformat() for h in (first, last)]
+            return {"water": "Main Basin", "from": at[0], "to": at[1],
+                    "ends": {name.replace("_", " "): n for name, n in ends.items()}}
+
+        cited.drifters = [
+            group(0, 24, Central_Puget_Sound=98, Admiralty_Inlet=25, Port_Madison=20),
+            group(0, 48, Admiralty_Inlet=46, Strait_of_Juan_de_Fuca=11),
+            group(0, 72, Admiralty_Inlet=49, Strait_of_Juan_de_Fuca=51),
+            group(25, 49, Admiralty_Inlet=44)]
+
+        def scene_of(mark):
+            layer, water, when = (part.strip() for part in mark.split(";"))
+            first, _, last = when.partition(" to ")
+            return {"layer": layer, "water": water, "waters": ["m"], "from": first, "to": last}
+
+        def read(text, about="drifters"):
+            unmarked = Unmarked([{"id": 1, **scene_of(
+                f"{about}; Main Basin; {cited.drifters[0]['from']} to {cited.drifters[0]['to']}")}],
+                {}, ["Main Basin"], when=None, cited=cited)
+            events = [*unmarked.feed(text), *unmarked.finish()]
+            return ("".join(e.get("text", "") for e in events),
+                    [(e["scene"]["into"]["water"], e["scene"]["to"][:13])
+                     for e in events if "scene" in e])
+
+        with patch("world.ask.unmarked.scene_of", side_effect=scene_of), \
+                patch("world.ask.unmarked.timezone.now", return_value=begin + timedelta(hours=25)):
+            text, found = read(
+                "[Most of the drifters](#1) are still here. Others had reached Admiralty Inlet (25) "
+                "and **Port Madison**: 20. Over the next 24 hours more gather in Admiralty Inlet. "
+                "By Monday afternoon a quarter are in the Strait of Juan de Fuca.\n\n"
+                "The drifters' middle is north of Port Madison.\n"
+                "Admiralty Inlet is deep. Elliott Bay has 25.")
+            self.assertEqual(text, (
+                "[Most of the drifters](#1) are still here. Others had reached "
+                "[Admiralty Inlet (25)](#2) and [**Port Madison**](#3): 20. Over the next 24 hours "
+                "more gather in [Admiralty Inlet](#4). "
+                "By Monday afternoon a quarter are in the [Strait of Juan de Fuca](#5).\n\n"
+                "The drifters' middle is north of Port Madison.\n"
+                "Admiralty Inlet is deep. Elliott Bay has 25."))
+            self.assertEqual(found, [
+                ("Admiralty Inlet", "2026-12-27T00"), ("Port Madison", "2026-12-27T00"),
+                ("Admiralty Inlet", "2026-12-28T01"), ("Strait of Juan de Fuca", "2026-12-29T00")])
+            # Not all of the basin that is called the same
+            [scene] = [e["scene"] for e in Unmarked([], {}, [], when=None, cited=cited).feed(
+                "Admiralty Inlet (25).\n") if "scene" in e]
+            self.assertEqual(scene["into"]["waters"], [
+                region["id"] for region in regions() if region["name"] == "Admiralty Inlet"])
+            # The same again is the same scene, and one of another subject is none
+            self.assertEqual(read("Admiralty Inlet (25), so Admiralty Inlet (25).")[1],
+                             [("Admiralty Inlet", "2026-12-27T00")])
+            for other in ("[It is salty](#1) in Admiralty Inlet.", "Admiralty Inlet (25%) is wide.",
+                          "[Many drifters reach Admiralty Inlet](#1)."):
+                self.assertEqual(read(other, "salt"), (other, []))
+
+    def test_what_drifters_do_is_kept_for_the_links(self):
+        name = water_name(47.6, -122.5)
+        cited = Cited()
+        result = tools.run("drifters_released_in", {"water": name})
+        self.assertNotIn(tools.DRIFTER_GROUPS, cited.tag("drifters_released_in", {}, result))
+        self.assertEqual([group["to"][:13] for group in cited.drifters],
+                         ["2026-12-23T00", "2026-12-24T00", "2026-12-25T00"])
+        [forecast] = result["forecasts"]
+        self.assertEqual(cited.drifters[0]["ends"], forecast["after_24_hours"]["waters"])
+
+
 class ToolTests(SimpleTestCase):
     def test_bad_arguments_are_explained_not_raised(self):
         for name, arguments in (
