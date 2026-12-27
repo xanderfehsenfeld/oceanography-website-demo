@@ -32,9 +32,10 @@ import {
   useHasConversation,
   useIsWorkingItOut,
 } from "./AskChat"
+import { useBuoys } from "./buoys"
 import { withGridIn } from "./gridCells"
 import { placeFinder, sceneOfPlace, type Place } from "./places"
-import { SceneContext } from "./SceneContext"
+import { SceneContext, useShownScene } from "./SceneContext"
 import {
   isAboutAnother,
   meansThePick,
@@ -127,6 +128,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
     setIsHere(true)
   }
   const [pointed, setPointed] = useState<Place | null>(null)
+  const buoys = useBuoys()
   const rivers = plumes.data?.rivers
   const pickedId = pick?.water.id
   const find = useMemo(
@@ -170,6 +172,7 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
   // To the one picked only when that is meant: the question may be about a
   // place that is not known here, and then the answer says where to look
   const lookThere = (question: string) => {
+    buoys.clear()
     const named = namedIn(question)
     const ids =
       !named.length && pick && meansThePick(question) ? [pick.water.id] : named
@@ -220,6 +223,10 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
           peek: setPeeked,
           point: setPointed,
           find,
+          buoys: buoys.shown,
+          pointBuoy: buoys.point,
+          keepBuoy: buoys.keep,
+          toggleBuoy: buoys.toggle,
           visit: (name, place) => {
             if (!waters.data) return
             const there = sceneOfPlace(name, place, waters.data)
@@ -242,6 +249,10 @@ export default function AskExplorer({ children }: { children: ReactNode }) {
           isPeek={peeked !== null || isHere}
           isArriving={isArriving}
           onScene={setScene}
+          onGiveBack={() => {
+            setScene(null)
+            buoys.clear()
+          }}
           water={pick?.water ?? null}
           onPick={(water, at) => {
             setPick({ water, at })
@@ -273,6 +284,7 @@ function AskMap({
   isPeek,
   isArriving,
   onScene,
+  onGiveBack,
   water,
   onPick,
   onClear,
@@ -286,6 +298,8 @@ function AskMap({
   isPeek: boolean
   isArriving: boolean
   onScene: (scene: Scene | null) => void
+  /** The conversation is cleared */
+  onGiveBack: () => void
   water: Water | null
   onPick: (water: Water, at: NonNullable<Pick["at"]>) => void
   onClear: () => void
@@ -318,7 +332,7 @@ function AskMap({
       : answer
 
   // Clearing the conversation gives the whole map back
-  const giveBack = useEffectEvent(() => onScene(null))
+  const giveBack = useEffectEvent(onGiveBack)
   useEffect(() => {
     if (!hasConversation) giveBack()
   }, [hasConversation])
@@ -349,11 +363,19 @@ function AskMap({
   const isTyping = useKeyboardOpen() && isInBox && hasDrawer
   // It makes way for what an answer shows, and comes up for a new question
   const questions = useAuiState(({ thread }) => thread.messages.length)
-  const [shownWith, setShownWith] = useState({ scene: asked, questions })
-  if (shownWith.scene !== asked || shownWith.questions !== questions) {
-    setShownWith({ scene: asked, questions })
+  const { open: buoy } = useShownScene().buoys
+  const [shownWith, setShownWith] = useState({ scene: asked, questions, buoy })
+  if (
+    shownWith.scene !== asked ||
+    shownWith.questions !== questions ||
+    shownWith.buoy !== buoy
+  ) {
+    setShownWith({ scene: asked, questions, buoy })
     // Asked: the keyboard goes, and the answer has its place
-    if (shownWith.questions !== questions || (scene && rest === "full"))
+    if (
+      shownWith.questions !== questions ||
+      ((scene || buoy) && rest === "full")
+    )
       setRest("half")
   }
   useEffect(() => {

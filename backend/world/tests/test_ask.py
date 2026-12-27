@@ -1147,11 +1147,23 @@ class BuoyTests(SimpleTestCase):
                           for row in found["compared"]["temp"]["by_depth"]],
                          [(3, "about the same"), (30, "0.7 lower")])
         self.assertEqual(found["compared"]["salt"]["by_depth"][0]["liveocean_is"], "20.9 lower")
+        # For the page: where it is, and its shallowest values
+        [on_map] = result[tools.BUOYS_ON_MAP]
+        self.assertEqual((on_map["name"], on_map["lat"], on_map["lng"], on_map["at"]),
+                         (buoy.name, buoy.lat, buoy.lon, NOW.isoformat()))
+        self.assertEqual(on_map["values"][0],
+                         {"variable": "temp", "deep": 3, "measured": 9.0, "model": 9.2})
         # The model's value can be shown, at the depth of the map nearest to it
         cited = Cited()
         cited.tag("live_buoys", {}, result)
         self.assertEqual([(view.layer, view.level) for view in cited.views.values()],
                          [("temp", "surface"), ("temp", "30"), ("salt", "surface")])
+
+    def test_where_they_are_is_for_the_page_only(self, _):
+        on_map = {"name": "Point Wells buoy", "lat": 47.761}
+        found = [{"water": "Main Basin", tools.BUOYS_ON_MAP: [on_map]}, {"error": "None"}]
+        self.assertEqual(list(gemini._for_the_reader(found)), [{"buoys": [on_map]}])
+        self.assertEqual(found, [{"water": "Main Basin"}, {"error": "None"}])
 
     def test_only_for_a_question_about_now(self, _):
         for question, about_now in {

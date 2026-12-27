@@ -1167,6 +1167,8 @@ def samples_against_model(water, variable="salt", year=None, calendar_month=None
 
 # More of them make a list of the answer
 MAX_BUOYS = 3
+# Where they are and what they measure, for the page: the model gets none of it
+BUOYS_ON_MAP = "buoys_on_map"
 # As close as this counts as the same: about what a sensor and a cell of the
 # model, up to 3 km wide, differ by anyway
 ALIKE = {"temp": 0.5, "salt": 0.5, "oxygen": 20}
@@ -1183,7 +1185,7 @@ def has_buoys(water) -> bool:
 def live_buoys(water):
     name, _, inside = _cells(water)
     manifest = fields.latest()
-    shown = []
+    shown, on_map = [], []
     for buoy, reading in buoys.readings(buoys.buoys_in(inside)):
         compared = {}
         for variable, by_depth in reading.values.items():
@@ -1206,11 +1208,17 @@ def live_buoys(water):
         if compared:
             shown.append({"buoy": buoy.name, "in": water_name(buoy.lat, buoy.lon),
                           "measured_at": _pacific(reading.at), "compared": compared})
+            on_map.append({"name": buoy.name, "lat": buoy.lat, "lng": buoy.lon,
+                           "at": reading.at.isoformat(),
+                           "values": [{"variable": variable, "deep": rows["by_depth"][0]["metres_deep"],
+                                       "measured": rows["by_depth"][0]["measured"],
+                                       "model": rows["by_depth"][0]["liveocean"]}
+                                      for variable, rows in compared.items()]})
         if len(shown) == MAX_BUOYS:
             break
     if not shown:
         raise ToolError(f"no buoy in {name} measures just now: do not mention buoys")
-    return {"water": name, "buoys": shown,
+    return {"water": name, "buoys": shown, BUOYS_ON_MAP: on_map,
             "note": "Measured by instruments in the water; liveocean is the forecast for the "
                     "same place, depth and hour. A buoy is one point, and the model's cell "
                     "hundreds of metres wide."}

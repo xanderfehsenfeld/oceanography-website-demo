@@ -32,6 +32,7 @@ import {
   type AskTool,
 } from "./askApi"
 import { recorded } from "./askEvents"
+import type { Buoy } from "./buoys"
 import { feedbackUrl, type AnswerToReport } from "./feedback"
 import { inText } from "./places"
 import QuestionInput from "./QuestionInput"
@@ -154,7 +155,7 @@ export function AskProvider({
         asked,
         abortSignal
       )) {
-        const { text, tools, sources, scenes, choices, model } = soFar
+        const { text, tools, sources, scenes, buoys, choices, model } = soFar
         question = soFar.question ?? typed
         hasScenes = scenes.length > 0
         const section = scenes.find(({ layer }) => layer === "section")
@@ -174,6 +175,7 @@ export function AskProvider({
               tools,
               sources,
               scenes,
+              buoys,
               choices,
               context,
               question: soFar.question,
@@ -449,6 +451,7 @@ export const useChoices = () =>
   )
 
 const NO_SCENES: Scene[] = []
+const NO_BUOYS: Buoy[] = []
 
 /** To an issue on GitHub with the question and the answer already in it */
 function FeedbackLink({
@@ -534,6 +537,9 @@ function AssistantMessage() {
   const sources = useAuiState(
     ({ message }) => message.metadata.custom.sources as AskSource[] | undefined
   )
+  const buoys = useAuiState(
+    ({ message }) => message.metadata.custom.buoys as Buoy[] | undefined
+  )
   const isRunning = useAuiState(
     ({ message }) => message.status?.type === "running"
   )
@@ -548,7 +554,13 @@ function AssistantMessage() {
   const latest = tools?.at(-1)
   return (
     <MessagePrimitive.Root aria-live="polite" aria-busy={isRunning}>
-      {text && <AnswerText text={text} scenes={scenes ?? NO_SCENES} />}
+      {text && (
+        <AnswerText
+          text={text}
+          scenes={scenes ?? NO_SCENES}
+          buoys={buoys ?? NO_BUOYS}
+        />
+      )}
       {isRunning && !text && (
         <p className="animate-pulse text-muted-foreground motion-reduce:animate-none">
           {latest ? `Looking up: ${describeTool(latest)}…` : "Thinking…"}
