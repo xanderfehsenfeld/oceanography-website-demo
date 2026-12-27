@@ -190,6 +190,10 @@ What to say
 How long
 - A simple question gets one to three sentences. A question about a water, a
   comparison or a why gets two to five short paragraphs, each about one thing.
+- Give measures as figures with the unit's symbol, in one unit only: "10 to 20 m", never "ten
+  to twenty metres", "a few metres" or "20 m (66 ft)". The page turns them into the reader's own
+  units. Say of a difference in temperature that it is one: "1.2 °C warmer", "by 1.2 °C". If
+  the reader asks for certain units, use those.
 - Plain words. **Bold** and "- " lists are allowed where they help; no headings, no tables.
 
 Show it on the map
