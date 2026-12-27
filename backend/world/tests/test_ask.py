@@ -112,7 +112,7 @@ class DrifterToolTests(TestCase):
     def test_speed_and_when(self):
         now = START.replace(tzinfo=tools.PACIFIC) + timedelta(hours=10)
         with patch("world.ask.tools.timezone.now", return_value=now):
-            result = tools.run("water_speed", {"water": "Puget Sound", "area": "puget_sound"})
+            result = tools.run("water_speed", {"water": "Puget Sound"})
         # 0.001 degrees of longitude an hour
         self.assertEqual(result["fastest_of_whole_forecast"]["cm_per_s"], 2)
         fastest = result["fastest_still_to_come"]
@@ -129,6 +129,14 @@ class DrifterToolTests(TestCase):
                 self.assertEqual((scene["layer"], len(scene["paths"])), ("drifter", 1), mark)
                 self.assertLess(scene["from"], scene["to"])
                 self.assertLessEqual(scene["hours"][-1], 2 * tools.SPEED_HOURS)
+
+    def test_the_fastest_of_all_is_looked_for_everywhere(self):
+        archive_forecast("wgh0_tracks.json", [drift(-124.0, 46.6, 0.002)], [{"t": LABELS}])
+        of_all = tools.run("water_speed", {})
+        in_sound = tools.run("water_speed", {"water": "Puget Sound"})
+        self.assertEqual(of_all["water"], "Everywhere")
+        self.assertGreater(of_all["fastest_of_whole_forecast"]["cm_per_s"],
+                           in_sound["fastest_of_whole_forecast"]["cm_per_s"])
 
     def test_comparison_leaves_out_waters_with_few_drifters(self):
         result = tools.run("compare_waters", {"by": "track_length", "area": "puget_sound"})
@@ -332,6 +340,17 @@ class ToolTests(SimpleTestCase):
                          [("high", "Mon 2026-12-21 18:00 Pacific")])
         self.assertEqual([(t["tide"], t["at"]) for t in tides["coming"]],
                          [("low", "Mon 2026-12-21 20:00 Pacific")])
+
+    def test_the_largest_tide_of_all_is_no_average(self):
+        names = [region["name"] for region in regions()[:2]]
+        waters = {names[0]: {"sea_level_m": [0, 1, 0, 1, 0]},
+                  names[1]: {"sea_level_m": [0, 2, 0, 2, 0]}}
+        with patch("world.ask.tools._large", return_value=[1, 2]), \
+                patch("world.ask.tools.digest.read", return_value={"waters": waters}), \
+                patch("world.ask.tools.fields.latest", return_value={"start": "2026-12-22T00:00:00Z"}):
+            tides = tools.run("tide_forecast", {})
+        self.assertEqual(tides["largest_swing_between_two_turns"],
+                         [f"{names[1]}: 6.6", f"{names[0]}: 3.3"])
 
     @responses.activate
     def test_does_not_go_back_to_an_older_forecast(self):
