@@ -84,9 +84,10 @@ LiveOcean publishes only its latest drifter forecast, so
 and for Willapa Bay and Grays Harbor. That is about 2,400 tracks and 4 MB a
 day. It skips a forecast it already has.
 
-In the cloud the `process-upstream-data` job runs it twice a day.
+In the cloud the `process-upstream-data` job runs it every half hour of the
+morning and early afternoon, Pacific time.
 [`schedule-archive.sh`](schedule-archive.sh) sets that up: run it once, after
-deploying. `archive_drifters --from-cache` archives the past forecasts that
+deploying, and again when it changes. `archive_drifters --from-cache` archives the past forecasts that
 `LiveOceanDrifterForecast` still holds.
 
 ## The assistant

@@ -4,10 +4,13 @@
 #   * the Cloud Run job `ocean-forecast`: `python -m oceanpipe.forecast` on
 #     the data service's image, writing to the ocean data bucket like the
 #     `ocean-pipeline` job does (see README.md, "The daily forecast");
-#   * two Cloud Scheduler triggers that run it every afternoon, 18:30 and
-#     22:00 UTC. LiveOcean uploads its forecast between about 14:30 and
-#     17:30 UTC; the second run catches a late one, and does nothing when the
-#     first has already copied it.
+#   * a Cloud Scheduler trigger that runs it every half hour from 5:00 to
+#     15:30 Pacific time. LiveOcean uploads its forecast between about 5:30
+#     and 9:40 in the morning there, the last file at a time of its own, so
+#     the job looks often: a run that finds nothing new ends within a minute,
+#     and the forecast is on the site within about 40 minutes of its upload.
+#     (Until issue #259 it ran at 18:30 and 22:00 UTC, up to two hours after
+#     the upload; those two triggers are deleted here.)
 #
 # Safe to run again: it updates what exists. Run it once before deploying a
 # backend that has the "Update ocean-forecast job" step in cloudmigrate.yaml.
@@ -45,18 +48,23 @@ gcloud run jobs "$verb" "$JOB" \
   --service-account "$ACCOUNT"
 
 RUN_URL="https://run.googleapis.com/v2/projects/${PROJECT}/locations/${REGION}/jobs/${JOB}:run"
-for when in "30 18 * * *" "0 22 * * *"; do
-  name="${JOB}-$(echo "$when" | awk '{printf "%02d%02d", $2, $1}')utc"
-  if gcloud scheduler jobs describe "$name" --location "$REGION" --project "$PROJECT" >/dev/null 2>&1; then
-    verb=update
-  else
-    verb=create
+name="${JOB}-mornings"
+if gcloud scheduler jobs describe "$name" --location "$REGION" --project "$PROJECT" >/dev/null 2>&1; then
+  verb=update
+else
+  verb=create
+fi
+gcloud scheduler jobs "$verb" http "$name" \
+  --project "$PROJECT" --location "$REGION" \
+  --schedule "*/30 5-15 * * *" --time-zone America/Los_Angeles \
+  --uri "$RUN_URL" --http-method POST \
+  --oauth-service-account-email "$ACCOUNT"
+
+# The triggers of before
+for old in "${JOB}-1830utc" "${JOB}-2200utc"; do
+  if gcloud scheduler jobs describe "$old" --location "$REGION" --project "$PROJECT" >/dev/null 2>&1; then
+    gcloud scheduler jobs delete "$old" --location "$REGION" --project "$PROJECT" --quiet
   fi
-  gcloud scheduler jobs "$verb" http "$name" \
-    --project "$PROJECT" --location "$REGION" \
-    --schedule "$when" --time-zone Etc/UTC \
-    --uri "$RUN_URL" --http-method POST \
-    --oauth-service-account-email "$ACCOUNT"
 done
 
 echo "Done. Run it now with:"

@@ -174,8 +174,7 @@ uv run --group pipeline python -m oceanpipe.forecast --steps 2 --vars temp,PH --
 It writes full-resolution frames, one per region, variable, level and time
 (about 2,600 files of 10-200 KB), into `forecast/<YYYY-MM-DD>/`, then that
 forecast's `manifest.json`, then `forecast/latest.json`. A forecast with a
-manifest is complete and is not written again, so the job can run twice a
-day. Forecasts more than 4 days older than the newest are deleted.
+manifest is complete and is not written again, so the job can run often. Forecasts more than 4 days older than the newest are deleted.
 
 The page's cross-sections need more depths than its map can show. Those
 (`Region.between`: 20 and 50 m, and 500 to 2500 m on the whole coast) are
@@ -184,9 +183,11 @@ the manifest's `series`, which is what a reader can pick, but in the region's
 `sections`: `levels` (from the surface down), `hours`, and `depth`, the file
 with the model's sea floor (`<region>/depth.bin.gz`, 16 bits).
 
-In the cloud it is the `ocean-forecast` job, started by Cloud Scheduler at
-18:30 and 22:00 UTC. `oceanpipe/schedule-forecast.sh` sets up both (run it
-once; it is safe to run again). Start it by hand with
+In the cloud it is the `ocean-forecast` job, started by Cloud Scheduler every
+half hour from 5:00 to 15:30 Pacific time, so that a forecast is on the site
+within about 40 minutes of its last file. A run that finds nothing new ends
+within a minute. `oceanpipe/schedule-forecast.sh` sets up both (run it again
+when it changes; it is safe to run again). Start it by hand with
 
 ```bash
 gcloud run jobs execute ocean-forecast --region us-west1 --project oceanography-gis
