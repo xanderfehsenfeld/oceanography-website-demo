@@ -67,7 +67,7 @@ steps:
       - "--quiet"
 
   # The daily forecast copy (oceanpipe/forecast.py), started by Cloud
-  # Scheduler every afternoon. Created by oceanpipe/schedule-forecast.sh,
+  # Scheduler through the morning. Created by oceanpipe/schedule-forecast.sh,
   # which has to have run once before this step can succeed.
   - id: "Update ocean-forecast job"
     name: "gcr.io/google.com/cloudsdktool/cloud-sdk:slim"
