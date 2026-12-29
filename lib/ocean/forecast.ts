@@ -177,7 +177,11 @@ export function loadFrame(
 ): Promise<Uint8Array> {
   const id = frameId(manifest.date, k)
   const have = bytes.get(id)
-  if (have) return Promise.resolve(have)
+  if (have) {
+    // Asked for again: it is not the next to go
+    remember(id, have)
+    return Promise.resolve(have)
+  }
   let p = pending.get(id)
   if (!p) {
     p = fetchOk(frameUrl(manifest, k), { cache: "force-cache" })

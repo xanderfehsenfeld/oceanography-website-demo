@@ -32,6 +32,7 @@ import { playRange } from "@/app/interactive/ocean/forecast/auto-range"
 import { useSection } from "@/app/interactive/ocean/forecast/useSection"
 import {
   defaultRange,
+  sectionColourRange,
   variableById,
 } from "@/app/interactive/ocean/forecast/variables"
 
@@ -434,7 +435,7 @@ export function useScene(
         manifest.data?.regions.full?.series[cutVariable]?.surface?.range
       return makeColorScale(
         v.ramp(),
-        defaultRange(v, cutRange ?? known),
+        sectionColourRange(v, cutRange, known),
         v.transform
       )
     }
