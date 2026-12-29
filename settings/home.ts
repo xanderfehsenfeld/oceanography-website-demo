@@ -4,7 +4,6 @@ import {
   LuActivity,
   LuBookOpen,
   LuCalendarRange,
-  LuCompass,
   LuDatabase,
   LuDroplet,
   LuDroplets,
@@ -20,7 +19,6 @@ import {
   LuMoon,
   LuMountain,
   LuRepeat2,
-  LuRoute,
   LuShell,
   LuSprout,
   LuTestTubeDiagonal,
@@ -133,24 +131,9 @@ export const FORECAST_TOOLS = toolGroup("Forecasts", "forecasts", LuWaves, [
     icon: LuWaves,
   },
   {
-    href: "/interactive/drifters/pugetsound",
-    media: "drifters-pugetsound",
+    href: "/interactive/drifters",
+    media: "drifters",
     icon: LuLocateFixed,
-  },
-  {
-    href: "/interactive/drifters/pugetsoundpathways",
-    media: "drifters-pathways",
-    icon: LuRoute,
-  },
-  {
-    href: "/interactive/drifters/willapaandgrays",
-    media: "drifters-willapa",
-    icon: LuLocateFixed,
-  },
-  {
-    href: "/interactive/drifters/custom",
-    media: "drifters-custom",
-    icon: LuCompass,
   },
 ])
 

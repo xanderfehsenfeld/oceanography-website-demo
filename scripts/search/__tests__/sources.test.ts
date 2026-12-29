@@ -71,13 +71,13 @@ describe("search index records", () => {
 
     const hoodCanal = places.find((record) => record.title === "Hood Canal")
     expect(hoodCanal?.url).toMatch(
-      /^\/interactive\/drifters\/pugetsound\?lat=47\.\d+&lng=-122\.\d+&zoom=\d+$/
+      /^\/interactive\/drifters\?lat=47\.\d+&lng=-122\.\d+&zoom=\d+$/
     )
     expect(hoodCanal?.keywords).toContain("Hoods Canal")
-    // the outer coast has its own map
+    // the outer coast has its own drifters
     expect(
       places.find((record) => record.title === "Willapa Bay")?.url
-    ).toContain("/interactive/drifters/willapaandgrays?")
+    ).toContain("/interactive/drifters?area=willapa&")
     // found by search even though the map never letters it
     expect(places.some((record) => record.title === "Salish Sea")).toBe(true)
   })

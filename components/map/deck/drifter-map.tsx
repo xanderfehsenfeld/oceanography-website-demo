@@ -22,7 +22,10 @@ import {
 import DeckMap, {
   DeckMapRenderContext,
   SEA_LEVEL_OVERLAY,
+  DEFAULT_3D_PITCH,
   toSiteZoom,
+  type MapCamera,
+  type MapFocus,
 } from "./deck-map"
 import { TAIL_PROPS, tailData } from "./drifter-layers"
 import {
@@ -144,6 +147,10 @@ export interface DrifterMapProps {
   landPanels?: LandPanel[]
   /** The wind, drawn at the mooring it is for */
   wind?: MapWind | null
+  /** What to fly to when its `key` changes (see DeckMap) */
+  focus?: MapFocus | null
+  /** Where the map is after each move, zoom in the site's scale */
+  onCamera?: (camera: MapCamera) => void
 }
 
 function DrifterMap({
@@ -160,6 +167,8 @@ function DrifterMap({
   heightClassName,
   landPanels,
   wind,
+  focus,
+  onCamera,
 }: DrifterMapProps) {
   const system = useUnitSystem()
   const buffers = useDrifterBuffers(tracks)
@@ -475,7 +484,15 @@ function DrifterMap({
       onHover={onHover}
       onClick={onClick}
       onInteractingChange={onInteractingChange}
-      onViewStateChange={(vs) => setCurrentZoom(toSiteZoom(vs.zoom))}
+      // Tilted, as the map opens
+      focus={focus && { pitch: DEFAULT_3D_PITCH, ...focus }}
+      // The areas of one page: its map does not go back to the first
+      staysPut={focus !== undefined}
+      onViewStateChange={(vs) => {
+        const zoom = toSiteZoom(vs.zoom)
+        setCurrentZoom(zoom)
+        onCamera?.({ lat: vs.latitude, lng: vs.longitude, zoom })
+      }}
       onPointerLeave={() => {
         setReticule(null)
         setHovered(null)

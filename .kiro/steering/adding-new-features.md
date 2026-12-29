@@ -18,14 +18,18 @@ app/interactive/<featurename>/
     <FeatureName>.test.tsx
 ```
 
-A new dataset for an existing feature is not a new component. The drifter pages share two feature components that take the dataset and the starting view as props; a new drifter page is only a `page.tsx` (and its `search-meta.ts`):
+A new dataset for an existing feature is not a new page. All the drifters are on one page (`/interactive/drifters`, issue #261): a switch on its map picks the area, another the view. A new set of drifters is an entry in `areas.ts`:
 
 ```
 app/interactive/drifters/
-  _tracks/DrifterTracks.tsx        ← time slider and playback (Puget Sound, Willapa & Grays, custom)
-  _pathways/DrifterPathways.tsx    ← pathways under the pointer
-  <variant>/page.tsx               ← the props and the page's text
+  page.tsx, search-meta.ts         ← the one page and its text
+  DrifterExplorer.tsx              ← the area and the view, kept in the link (`?area=willapa&view=spot`), and the switches
+  areas.ts                         ← each area's files, opening camera and the bounds the map flies to
+  _tracks/DrifterTracks.tsx        ← view "all": time slider and playback
+  _pathways/DrifterPathways.tsx    ← view "spot": pathways under the pointer
 ```
+
+Only the area shown is fetched; SWR keeps one that was shown before. Picking an area keeps the map and flies it there (`focus`); the two views have maps of their own, and the second opens where the first was (`onCamera`). The addresses of the four pages of before are redirected in `next.config.mjs`.
 
 ### 1b. The home page
 
@@ -33,21 +37,20 @@ A new page needs a card on the home page too: an entry in `settings/home.ts` and
 
 ### 2. Feature Component
 
-For a new drifter tracks page, use `DrifterTracks` from the page:
+For a new set of drifters, add an area:
 
-```tsx
-// app/interactive/drifters/<variant>/page.tsx
-<DrifterTracks
-  dataFilenames={{ tracks: "XX_tracks.json", times: "XX_times.json" }}
-  initialLat={48}
-  initialLong={-123}
-  initialZoomLevel={8}        // site (Leaflet-scale) zoom; DeckMap converts it
-  // speedMultiplier={4}      // faster playback (Puget Sound)
-  // showAllLines             // draw every drifter's track in the background
->
-  <h3>About this visualization</h3>
-  <p>...</p>
-</DrifterTracks>
+```ts
+// app/interactive/drifters/areas.ts
+{
+  id: "newarea",
+  label: "New area, as the About card says it",
+  short: "New area",                     // on the switch
+  files: { tracks: "XX_tracks.json", times: "XX_times.json" },
+  camera: { lat: 48, lng: -123, zoom: 8 }, // site (Leaflet-scale) zoom; DeckMap converts it
+  bounds: { west: -123.5, east: -122.5, south: 47.5, north: 48.5 },
+  // speedMultiplier: 4,                  // faster playback (Puget Sound)
+  // showAllLines: true,                  // draw every drifter's track in the background
+}
 ```
 
 A feature of a new kind gets its own `"use client"` component. `_tracks/DrifterTracks.tsx` is the template for drifters and `app/interactive/ocean/hypoxia/HypoxiaExplorer.tsx` for a gridded field: each fetches its data, owns the time shown, and hands the map its controls.

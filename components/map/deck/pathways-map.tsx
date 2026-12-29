@@ -25,7 +25,12 @@ import { loadLandMask, type LandMask } from "@/app/interactive/landMask"
 
 import { pathwaysRadiusPx } from "../map-utils"
 import { metersPerPixel } from "./ants-layer"
-import DeckMap, { SEA_LEVEL_OVERLAY } from "./deck-map"
+import DeckMap, {
+  SEA_LEVEL_OVERLAY,
+  toSiteZoom,
+  type MapCamera,
+  type MapFocus,
+} from "./deck-map"
 import { driftPathLayer } from "./drifter-layers"
 import {
   DRIFT_RAMP,
@@ -134,6 +139,8 @@ export default function PathwaysMap({
   controls,
   landPanels,
   wind,
+  focus,
+  onCamera,
 }: {
   /** Every drifter's position at every frame */
   tracks: TrackBuffer
@@ -152,6 +159,10 @@ export default function PathwaysMap({
   landPanels?: LandPanel[]
   /** The wind, drawn at the mooring it is for */
   wind?: MapWind | null
+  /** What to fly to when its `key` changes (see DeckMap) */
+  focus?: MapFocus | null
+  /** Where the map is after each move, zoom in the site's scale */
+  onCamera?: (camera: MapCamera) => void
 }) {
   const system = useUnitSystem()
   const index = useMemo(() => buildTrailIndex(tracks), [tracks])
@@ -180,6 +191,15 @@ export default function PathwaysMap({
   const [progress, setProgress] = useState(0)
   const [isInteracting, setIsInteracting] = useState(false)
   const isInteractingRef = useRef(false)
+
+  // A spot is held among the drifters of one forecast
+  const [heldIn, setHeldIn] = useState(tracks)
+  if (heldIn !== tracks) {
+    setHeldIn(tracks)
+    setOrigin(null)
+    setIsLocked(false)
+    setReticule(null)
+  }
 
   // ── which drifters ────────────────────────────────────────────────────────
   const { hits, reachKm, isByWater } = useMemo(() => {
@@ -379,6 +399,16 @@ export default function PathwaysMap({
       zoom={zoom}
       // Pathways start flat (2D); the 3D button tilts the map
       initialPitch={0}
+      focus={focus}
+      // The areas of one page: its map does not go back to the first
+      staysPut={focus !== undefined}
+      onViewStateChange={(vs) =>
+        onCamera?.({
+          lat: vs.latitude,
+          lng: vs.longitude,
+          zoom: toSiteZoom(vs.zoom),
+        })
+      }
       onHover={onHover}
       onClick={onClick}
       onPointerLeave={() => {

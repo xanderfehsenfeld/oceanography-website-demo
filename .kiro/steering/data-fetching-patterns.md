@@ -60,7 +60,7 @@ The forecast has one point an hour, so a curve through the points can cut across
 
 ## Domain Types
 
-Core types in `app/interactive/trackBuffer.ts` (also exported by `fetchData.ts`) and `app/interactive/drifters/pugetsound/types.ts`:
+Core types in `app/interactive/trackBuffer.ts` (also exported by `fetchData.ts`) and `app/interactive/drifters/types.ts`:
 
 ```ts
 // Raw forecast data from the API; values arrive as strings, e.g. "-122.895"

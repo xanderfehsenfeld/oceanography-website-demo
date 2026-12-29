@@ -1,4 +1,4 @@
-import { TrackBuffer } from "../../fetchData"
+import { TrackBuffer } from "../fetchData"
 
 export type TimesResponse = TimesData[]
 

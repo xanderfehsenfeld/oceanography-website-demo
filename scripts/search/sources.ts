@@ -161,15 +161,14 @@ export async function placeRecords(): Promise<SearchRecord[]> {
     const lng = view?.lng ?? label?.[0]
     if (lat === undefined || lng === undefined) return []
 
-    const map = isOuterCoast(lat, lng)
-      ? "/interactive/drifters/willapaandgrays"
-      : "/interactive/drifters/pugetsound"
     const query = new URLSearchParams({
+      // The outer coast has drifters of its own
+      ...(isOuterCoast(lat, lng) ? { area: "willapa" } : {}),
       lat: String(lat),
       lng: String(lng),
       ...(view ? { zoom: String(view.zoom) } : {}),
     })
-    const url = `${map}?${query}`
+    const url = `/interactive/drifters?${query}`
 
     return [
       {

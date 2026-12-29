@@ -44,6 +44,22 @@ const nextConfig = {
   // .kiro/steering/typescript-and-component-patterns.md
   reactCompiler: true,
 
+  // The four pages of drifters are one page now (issue #261): old links
+  // and bookmarks open it on the same area and view
+  async redirects() {
+    const to = (page, query) => ({
+      source: `/interactive/drifters/${page}`,
+      destination: `/interactive/drifters${query}`,
+      permanent: true,
+    })
+    return [
+      to("pugetsound", ""),
+      to("pugetsoundpathways", "?view=spot"),
+      to("willapaandgrays", "?area=willapa"),
+      to("custom", "?area=custom"),
+    ]
+  },
+
   async rewrites() {
     return [
       {

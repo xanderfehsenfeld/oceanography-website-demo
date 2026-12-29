@@ -96,20 +96,8 @@ export const Documents: Paths[] = [
             href: "/ocean/forecast",
           },
           {
-            title: "Drifters: Puget Sound",
-            href: "/drifters/pugetsound",
-          },
-          {
-            title: "Drifter Pathways: Puget Sound",
-            href: "/drifters/pugetsoundpathways",
-          },
-          {
-            title: "Drifters: Willapa & Grays",
-            href: "/drifters/willapaandgrays",
-          },
-          {
-            title: "Drifters: Willapa 2025 Custom",
-            href: "/drifters/custom",
+            title: "Drifters",
+            href: "/drifters",
           },
         ],
       },
