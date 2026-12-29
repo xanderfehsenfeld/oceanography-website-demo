@@ -170,3 +170,26 @@ export function defaultRange(
   if (v.id === "ARAG") return v.range
   return fromForecast ?? v.range
 }
+
+/** Aragonite's colours reach at least this far to each side of 1 */
+const LEAST_ARAGONITE_REACH = 0.1
+
+/**
+ * The colour range of a cross-section: that of its own values. Aragonite's
+ * reaches as far to each side of 1 as its values do, so 1 keeps the neutral
+ * middle: between 0 and 2 a section of water that is all near 1, as in
+ * Puget Sound in winter, would be all but white.
+ */
+export function sectionColourRange(
+  v: ForecastVariable,
+  ofSection: [number, number] | null | undefined,
+  ofForecast: [number, number] | null | undefined
+): [number, number] {
+  if (v.id !== "ARAG" || !ofSection)
+    return defaultRange(v, ofSection ?? ofForecast)
+  const reach = Math.min(
+    1,
+    Math.max(1 - ofSection[0], ofSection[1] - 1, LEAST_ARAGONITE_REACH)
+  )
+  return [1 - reach, 1 + reach]
+}

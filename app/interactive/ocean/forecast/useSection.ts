@@ -21,8 +21,8 @@ import {
 } from "@/lib/ocean/forecast"
 import type { OceanGrid } from "@/lib/ocean/grid"
 
-/** Frames fetched side by side */
-const CONCURRENCY = 6
+/** Time steps fetched side by side: each is a frame for every level */
+const STEPS_AT_ONCE = 2
 
 /**
  * The frames of one time step of a section, by its levels. A surface that is
@@ -47,6 +47,28 @@ export function stepFrames(
 /** Sampled steps, kept for as long as their section */
 const sampled = new WeakMap<DrawnSection, Map<string, Float32Array>>()
 
+const stepId = (manifest: ForecastManifest, variable: string, step: number) =>
+  `${manifest.date}/${variable}/${step}`
+
+function keepStep(
+  manifest: ForecastManifest,
+  section: DrawnSection,
+  variable: string,
+  step: number,
+  frames: Uint8Array[]
+): Float32Array {
+  let ofSection = sampled.get(section)
+  if (!ofSection) sampled.set(section, (ofSection = new Map()))
+  const values = sampleSection(
+    section,
+    frames,
+    manifest.variables[variable].encoding
+  )
+  ofSection.set(stepId(manifest, variable, step), values)
+  return values
+}
+
+/** A step of a section, if it was sampled or its frames are in memory */
 function sampledStep(
   manifest: ForecastManifest,
   section: DrawnSection,
@@ -54,10 +76,7 @@ function sampledStep(
   variable: string,
   step: number
 ): Float32Array | null {
-  let ofSection = sampled.get(section)
-  if (!ofSection) sampled.set(section, (ofSection = new Map()))
-  const id = `${manifest.date}/${variable}/${step}`
-  const have = ofSection.get(id)
+  const have = sampled.get(section)?.get(stepId(manifest, variable, step))
   if (have) return have
   const frames: Uint8Array[] = []
   for (const key of stepFrames(
@@ -71,13 +90,7 @@ function sampledStep(
     if (!(frame instanceof Uint8Array)) return null
     frames.push(frame)
   }
-  const values = sampleSection(
-    section,
-    frames,
-    manifest.variables[variable].encoding
-  )
-  ofSection.set(id, values)
-  return values
+  return keepStep(manifest, section, variable, step, frames)
 }
 
 /**
@@ -125,34 +138,42 @@ export function useSection({
   const [failedFor, setFailedFor] = useState<string | null>(null)
   const levelKey = section?.levels.join()
   const wanted = `${manifest?.date}/${region}/${variable}/${levelKey}`
+  // For every line anew, not only when its levels change: frames that were
+  // in memory for the line before may have left it since (issue #260). A
+  // step is sampled from the frames as they come in, not from memory later.
   useEffect(() => {
-    if (!manifest || !levelKey || !about) return
+    if (!manifest || !section || !about) return
     let cancelled = false
-    const levels = levelKey.split(",")
     const first = bracket(about.hours, fromRef.current).step
-    const steps = about.hours.map((_, i) => (first + i) % about.hours.length)
-    const queue = steps.flatMap((step) =>
-      stepFrames(manifest, region, variable, levels, step)
-    )
+    const order = about.hours.map((_, i) => (first + i) % about.hours.length)
     let next = 0
-    let done = 0
     const worker = async () => {
-      while (!cancelled && next < queue.length) {
-        try {
-          await loadFrame(manifest, queue[next++])
-        } catch {
-          if (!cancelled) setFailedFor(wanted)
+      while (!cancelled && next < order.length) {
+        const step = order[next++]
+        // What the last render read is there already
+        if (sampled.get(section)?.has(stepId(manifest, variable, step)))
+          continue
+        if (!sampledStep(manifest, section, region, variable, step)) {
+          try {
+            const frames = await Promise.all(
+              stepFrames(manifest, region, variable, section.levels, step).map(
+                (key) => loadFrame(manifest, key)
+              )
+            )
+            keepStep(manifest, section, variable, step, frames)
+          } catch {
+            if (!cancelled) setFailedFor(wanted)
+            continue
+          }
         }
-        done++
-        if (!cancelled && (done % levels.length === 0 || done === queue.length))
-          setArrived((n) => n + 1)
+        if (!cancelled) setArrived((n) => n + 1)
       }
     }
-    void Promise.all(Array.from({ length: CONCURRENCY }, worker))
+    void Promise.all(Array.from({ length: STEPS_AT_ONCE }, worker))
     return () => {
       cancelled = true
     }
-  }, [manifest, about, region, variable, levelKey, wanted])
+  }, [manifest, about, region, variable, section, wanted])
 
   const steps = useMemo(
     () =>

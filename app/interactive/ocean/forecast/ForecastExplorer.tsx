@@ -92,6 +92,7 @@ import { useOutlook, type OutlookTarget } from "./useOutlook"
 import { useSection } from "./useSection"
 import {
   defaultRange,
+  sectionColourRange,
   FORECAST_VARIABLES,
   formatValue,
   levelLabel,
@@ -402,7 +403,7 @@ export default function ForecastExplorer({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- recounted when the frames are first in, and all in
   }, [manifest, hours, grid, encoding, colourView, selKey, framesIn])
   const range = hasSection
-    ? defaultRange(variable, section.range ?? series?.range)
+    ? sectionColourRange(variable, section.range, series?.range)
     : (!hasFixedRange && fitted?.key === selKey && fitted.range) ||
       defaultRange(variable, series?.range)
   const scale = useMemo(
