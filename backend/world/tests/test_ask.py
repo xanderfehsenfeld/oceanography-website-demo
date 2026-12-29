@@ -207,9 +207,9 @@ class DrifterToolTests(TestCase):
             group(25, 49, Admiralty_Inlet=44)]
 
         def scene_of(mark):
-            layer, water, when = (part.strip() for part in mark.split(";"))
+            layer, water, when, *_ = [*(part.strip() for part in mark.split(";")), ""]
             first, _, last = when.partition(" to ")
-            return {"layer": layer, "water": water, "waters": ["m"], "from": first, "to": last}
+            return {"layer": layer.partition("@")[0], "water": water, "waters": ["m"], "from": first, "to": last}
 
         def read(text, about="drifters"):
             unmarked = Unmarked([{"id": 1, **scene_of(
@@ -246,9 +246,12 @@ class DrifterToolTests(TestCase):
             # The same again is the same scene, and one of another subject is none
             self.assertEqual(read("Admiralty Inlet (25), so Admiralty Inlet (25).")[1],
                              [("Admiralty Inlet", "2026-12-27T00")])
-            for other in ("[It is salty](#1) in Admiralty Inlet.", "Admiralty Inlet (25%) is wide.",
+            for other in ("Admiralty Inlet (25%) is wide.",
                           "[Many drifters reach Admiralty Inlet](#1)."):
                 self.assertEqual(read(other, "salt"), (other, []))
+            # There it shows what the sentence is about, not drifters
+            self.assertEqual(read("[It is salty](#1) in Admiralty Inlet.", "salt"),
+                             ("[It is salty](#1) in [Admiralty Inlet](#1).", []))
 
     def test_what_drifters_do_is_kept_for_the_links(self):
         name = water_name(47.6, -122.5)
@@ -846,6 +849,30 @@ class SceneTests(SimpleTestCase):
                                "Drifters reach Port Madison after 24 hours.")
         self.assertEqual([water for *_, water in found],
                          ["Hood Canal", "Elliott Bay", "Elliott Bay"])
+
+    def test_a_water_named_beside_a_value_shows_the_same_there(self, *_):
+        # Issue 258: "this area is also salty" showed only where the area is
+        text, found = self.marked(
+            "The salinity in Elliott Bay is 29.5 psu. Hood Canal is also salty, and so is "
+            "**Dabob Bay**. Near Port Madison it is fresher. Hood Canal is a fjord.")
+        self.assertIn("[Hood Canal](#2) is also salty, and so is [**Dabob Bay**](#3)", text)
+        self.assertIn("Near Port Madison it is fresher. Hood Canal is a fjord.", text)
+        self.assertEqual(found, [("salt", "surface", "Elliott Bay"), ("salt", "surface", "Hood Canal"),
+                                 ("salt", "surface", "Dabob Bay")])
+        # Beside a value in the same sentence, and at its depth
+        text, found = self.marked("At the [bottom the oxygen is 220 mmol/m³](#1), more than in "
+                                  "Hood Canal.")
+        self.assertEqual(found, [])
+        unmarked = Unmarked([{"id": 1, **scenes.scene_of("oxygen@bottom; Elliott Bay")}], {}, [])
+        events = [*unmarked.feed("At the [bottom the oxygen is 220 mmol/m³](#1), more than in "
+                                 "Hood Canal."), *unmarked.finish()]
+        self.assertIn("more than in [Hood Canal](#2).", "".join(e.get("text", "") for e in events))
+        [scene] = [e["scene"] for e in events if "scene" in e]
+        self.assertEqual((scene["layer"], scene["level"], scene["water"]),
+                         ("oxygen", "bottom", "Hood Canal"))
+        # Not what the answer shows nothing of, nor the past
+        for text in ("Hood Canal is salty.", "The salinity is 29.5 psu. In 2019 Hood Canal was salty."):
+            self.assertNotIn("[Hood Canal]", self.marked(text)[0], text)
 
     def test_other_sentences_are_left_as_they_are(self, *_):
         for text in ("Plankton is scarce.", "It is [9 °C warm](#1) today.", "It has 3 rivers.",

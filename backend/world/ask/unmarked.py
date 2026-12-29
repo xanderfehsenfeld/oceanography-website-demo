@@ -3,7 +3,8 @@ value of the forecast, or speaks of the model's grid, can always be shown on
 the map. A mark that it wrote after its words is put round them here.
 
 So are the places where drifters end up, "Admiralty Inlet (25)": each shows
-those 25."""
+those 25. And a water that is named beside a value of another, "Dabob Bay is
+also salty": it shows the same there, not only where it is."""
 
 import re
 from collections.abc import Iterator
@@ -56,6 +57,7 @@ LOOSE_END = re.compile(r"(?: (?:is|are|was|the|a|an|in|at|of|to|and|by|from|with
 REST_OF_TIME = re.compile(r"(?<=\d):\d\d(?: ?[AP]M\b)?")
 MOST = 10
 MOST_PLACES = 12
+MOST_ALSO = 8
 LINKED = re.compile(r"\]\(#(\d+)\)")
 DRIFTING = re.compile(r"\bdrift", re.IGNORECASE)
 # "Admiralty Inlet (25)", "**Admiralty Inlet**: 25"; not "(25%)" or "25.5"
@@ -96,6 +98,7 @@ class Unmarked:
         # Whether the paragraph is about drifters so far
         self.is_drift = False
         self.places: list[dict] = []
+        self.also: list[dict] = []
 
     def feed(self, text) -> Iterator[dict]:
         self.held += text
@@ -130,20 +133,62 @@ class Unmarked:
         links = [shown[i]["layer"] for i in LINKED.findall(sentence) if i in shown]
         if links or DRIFTING.search(sentence):
             self.is_drift = links[-1] in DRIFTERS if links else True
+        like = None if self.is_drift else self._shown_like(sentence, links)
         linked, end = "", 0
-        for name in any_name().finditer(sentence) if self.cited.drifters else ():
-            if not (found := self._drifters_at(name, sentence)):
+        for name in any_name().finditer(sentence) if self.cited.drifters or like else ():
+            found = (self._drifters_at(name, sentence) if self.cited.drifters else None) or (
+                like and self._same_at(name, sentence, like))
+            if not found:
                 continue
             scene, (start, until) = found
             if scene not in self.scenes:
                 self.scenes.append(scene)
-                self.places.append(scene)
+                (self.places if "into" in scene else self.also).append(scene)
                 yield {"scene": scene}
             linked += f"{sentence[end:start]}[{sentence[start:until]}](#{scene['id']})"
             end = until
         if "\n" in sentence:
             self.is_drift = False
         yield {"text": linked + sentence[end:]}
+
+    def _shown_like(self, sentence, links) -> dict | None:
+        """The scene of the forecast that the waters named in a sentence are
+        shown like: the one linked in it, or the last of what it speaks of.
+        None if the answer shows no such thing"""
+        if NOT_FORECAST.search(sentence) or tells_of_past(sentence) or self.cited.is_of_the_record:
+            return None
+        shown = {str(scene["id"]): scene for scene in self.scenes}
+        if links:
+            last = shown[[i for i in LINKED.findall(sentence) if i in shown][-1]]
+            return last if last["layer"] in FIELDS else None
+        said = min(((found.start(), layer) for subject, layer in SUBJECTS if layer in FIELDS
+                    and (found := subject.search(sentence))), default=None)
+        return said and next((scene for scene in reversed(self.scenes)
+                              if scene["layer"] == said[1]), None)
+
+    def _same_at(self, name, sentence, like) -> tuple[dict, tuple[int, int]] | None:
+        """What a scene shows, in a water that is named outside a link"""
+        start, end = name.span()
+        if (any(link.start() <= start < link.end() for link in re.finditer(LINK, sentence))
+                or BESIDE.search(sentence[:start])):
+            return None
+        if bold := next((b for b in BOLD.finditer(sentence) if b.start() < start < b.end()), None):
+            # A link goes round all of the bold text: there are none in it
+            if bold[0].strip("*").rstrip(": ") != name[0]:
+                return None
+            start, end = bold.span()
+        [water] = named_in(name[0], self.meant)
+        scene = scene_of(f"{like['layer']}@{like.get('level', 'surface')}; {water}")
+        if not scene:
+            return None
+        scene |= {"from": like["from"], "to": like["to"]}
+        same = ["layer", "level", "waters", "from", "to"]
+        for other in self.scenes:
+            if "into" not in other and all(other.get(key) == scene.get(key) for key in same):
+                return other, (start, end)
+        if len(self.also) >= MOST_ALSO:
+            return None
+        return {"id": len(self.scenes) + 1, **scene}, (start, end)
 
     def _drifters_at(self, name, sentence) -> tuple[dict, tuple[int, int]] | None:
         """The drifters that are in a place at the hour that is meant, and the
