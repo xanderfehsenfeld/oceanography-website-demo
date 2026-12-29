@@ -14,11 +14,11 @@ import type { DrifterSetId, MovieBounds, MovieSpec } from "./movies"
 /** The page of each set of drifters */
 const DRIFTER_PAGES: Record<DrifterSetId, { href: string; about: string }> = {
   PS: {
-    href: "/interactive/drifters/pugetsound",
+    href: "/interactive/drifters",
     about: "the Puget Sound drifter tracks",
   },
   wgh0: {
-    href: "/interactive/drifters/willapaandgrays",
+    href: "/interactive/drifters?area=willapa",
     about: "the Willapa Bay and Grays Harbor drifter tracks",
   },
 }

@@ -362,7 +362,7 @@ async function hero(browser: Browser, theme: Theme) {
   try {
     // The map alone: the home page draws the day's own drifters on it
     await page.route("**/api/forecast/drifters/**", (route) => route.abort())
-    await page.goto(mapUrl("/interactive/drifters/pugetsound", camera), {
+    await page.goto(mapUrl("/interactive/drifters", camera), {
       waitUntil: "domcontentloaded",
       timeout: 120_000,
     })

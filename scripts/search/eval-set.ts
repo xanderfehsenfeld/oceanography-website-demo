@@ -18,12 +18,7 @@ export interface EvalCase {
 // The forecast page shows all of these variables, for the next three days
 const FORECAST = "/interactive/ocean/forecast"
 
-const drifters = [
-  "/interactive/drifters/pugetsound",
-  "/interactive/drifters/pugetsoundpathways",
-  "/interactive/drifters/willapaandgrays",
-  "/interactive/drifters/custom",
-]
+const drifters = ["/interactive/drifters"]
 const oxygen = [
   "/docs/forecastmovies/p5_full_oxygen_bot",
   "/docs/forecastmovies/p5_nshelf_oxygen_bot",
@@ -79,7 +74,7 @@ export const evalSet: EvalCase[] = [
   {
     query: "drifters puget sound",
     kind: "keyword",
-    expect: drifters.slice(0, 2),
+    expect: drifters,
   },
   { query: "exchange flow", kind: "keyword", expect: [EXCHANGE] },
   { query: "spring neap cycle", kind: "keyword", expect: [TIDES] },
@@ -136,7 +131,7 @@ export const evalSet: EvalCase[] = [
   { query: "obsevation viewer", kind: "typo", expect: [OBSERVATIONS] },
   { query: "phytoplanton bloom", kind: "typo", expect: phytoplankton },
   { query: "esturine exchange", kind: "typo", expect: [EXCHANGE] },
-  { query: "willapa drfters", kind: "typo", expect: drifters.slice(2) },
+  { query: "willapa drfters", kind: "typo", expect: drifters },
 
   // While still typing
   { query: "hyp", kind: "prefix", expect: oxygen },

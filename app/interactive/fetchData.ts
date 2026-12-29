@@ -1,7 +1,7 @@
 "use client"
 
 import { buildTracks } from "./buildTracks"
-import { IMapDataProps, TimesData } from "./drifters/pugetsound/types"
+import { IMapDataProps, TimesData } from "./drifters/types"
 import { interpolateDateSegments } from "./interpolateDates"
 import type { Track } from "./trackBuffer"
 

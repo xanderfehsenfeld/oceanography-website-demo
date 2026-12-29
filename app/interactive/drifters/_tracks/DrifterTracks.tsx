@@ -6,6 +6,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import SliderTide from "@/components/charts/slider-tide"
 import TideLine from "@/components/charts/tide-line"
 import ClientMapView from "@/components/map/client-map-view"
+import type { MapCamera, MapFocus } from "@/components/map/deck/deck-map"
+import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 import { MapPanel } from "@/components/map/map-panel"
 import TimeControls from "@/components/map/time-controls"
 import { DRIFT_CHECK } from "@/app/interactive/ocean/_shared/modelCheck"
@@ -15,35 +17,35 @@ import ExplorerLayout, {
   type PageAbout,
 } from "../../ocean/_shared/ExplorerLayout"
 import { useFetchData } from "../../useFetchData"
-import { IDataFileNames } from "../pugetsound/types"
+import type { DrifterArea } from "../areas"
 import { useDrifterTide } from "../useDrifterTide"
 import { usePlayback } from "../usePlayback"
 
 /**
- * A drifter tracks page: the map of one forecast's drifters with its time
- * slider filling the window, and the page's own text (`children`) in a drawer.
+ * All the drifters of one area's forecast on the map, with the time slider.
+ * The area can change: the map stays, and flies to `focus`.
  */
 export default function DrifterTracks({
   children,
   about,
-  dataFilenames,
-  initialLat,
-  initialLong,
-  initialZoomLevel,
-  speedMultiplier,
-  showAllLines,
+  area,
+  camera = area.camera,
+  focus,
+  onCamera,
+  switches,
 }: {
   children: ReactNode
   about: PageAbout
-  dataFilenames: IDataFileNames
-  initialLat: number
-  initialLong: number
-  initialZoomLevel: number
-  /** Playback runs this many times faster */
-  speedMultiplier?: number
-  /** Draw every drifter's whole track from the start */
-  showAllLines?: boolean
+  area: DrifterArea
+  /** Where the map opens, if not at the area's own camera */
+  camera?: MapCamera
+  focus?: MapFocus | null
+  onCamera?: (camera: MapCamera) => void
+  /** The page's switches, as a panel on the map */
+  switches?: LandPanel
 }) {
+  const { files: dataFilenames, speedMultiplier, showAllLines } = area
+  const { lat: initialLat, lng: initialLong } = area.camera
   const {
     isLoading: isLoadingTracks,
     times,
@@ -60,6 +62,12 @@ export default function DrifterTracks({
     speedMultiplier
   )
   const [isLoadingRender, setIsLoadingRender] = useState(true)
+  // Another area's forecast starts at its beginning, and may be shorter
+  const [areaShown, setAreaShown] = useState(area.id)
+  if (areaShown !== area.id) {
+    setAreaShown(area.id)
+    setSliderValue(0)
+  }
 
   const isLoading = isLoadingTracks || isLoadingRender
 
@@ -91,9 +99,12 @@ export default function DrifterTracks({
           frame={sliderValue}
           timeDeltaMS={timeDeltaMS}
           onLoadData={() => setIsLoadingRender(false)}
-          initialLat={initialLat}
-          initialLong={initialLong}
-          zoom={initialZoomLevel}
+          initialLat={camera.lat}
+          initialLong={camera.lng}
+          zoom={camera.zoom}
+          focus={focus}
+          onCamera={onCamera}
+          landPanels={switches && [switches]}
           tracks={tracks}
           isPlaying={playbackSpeed !== 0}
           showAllLines={showAllLines}

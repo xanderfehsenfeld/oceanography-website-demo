@@ -80,39 +80,12 @@ export const TOOL_CLIPS: ToolClip[] = [
     settle: 12,
   },
   {
-    id: "drifters-pugetsound",
-    path: "/interactive/drifters/pugetsound",
+    // All the drifters of Puget Sound and the straits, playing
+    id: "drifters",
+    path: "/interactive/drifters",
     camera: { lat: 48.05, lng: -122.8, zoom: 9.6 },
     // Not as they are released, in rows
     poster: 4.5,
-  },
-  {
-    id: "drifters-pathways",
-    path: "/interactive/drifters/pugetsoundpathways",
-    camera: { lat: 48.1, lng: -122.8, zoom: 9.9 },
-    settle: 30,
-    poster: 1.6,
-    // The pathways are drawn where the pointer rests
-    during: async (page) => {
-      for (const [x, y] of [
-        [610, 330],
-        [900, 560],
-        [560, 200],
-      ]) {
-        await page.mouse.move(x, y, { steps: 4 })
-        await page.waitForTimeout(1700)
-      }
-    },
-  },
-  {
-    id: "drifters-willapa",
-    path: "/interactive/drifters/willapaandgrays",
-    camera: { lat: 46.55, lng: -124.2, zoom: 9.9 },
-  },
-  {
-    id: "drifters-custom",
-    path: "/interactive/drifters/custom",
-    camera: { lat: 46.45, lng: -124.15, zoom: 10.1 },
   },
   {
     id: "currents",

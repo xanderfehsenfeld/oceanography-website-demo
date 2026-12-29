@@ -29,7 +29,7 @@ const FORECAST = TOOLS.find(
 )!
 const ASK = TOOLS.find(({ href }) => href === "/interactive/ask")!
 const DRIFTERS = TOOLS.find(
-  ({ href }) => href === "/interactive/drifters/pugetsound"
+  ({ href }) => href === "/interactive/drifters"
 )!
 /** Ask the Data is shown larger, above the others */
 const OTHER_FORECASTS = {

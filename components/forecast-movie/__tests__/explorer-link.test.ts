@@ -40,11 +40,9 @@ describe("a movie's View more link", () => {
   })
 
   it("sends the currents to the drifters they are drawn from", () => {
-    expect(link("P1_PS_speed_top").href).toBe(
-      "/interactive/drifters/pugetsound"
-    )
+    expect(link("P1_PS_speed_top").href).toBe("/interactive/drifters")
     expect(link("P1_wgh_speed_top").href).toBe(
-      "/interactive/drifters/willapaandgrays"
+      "/interactive/drifters?area=willapa"
     )
   })
 })

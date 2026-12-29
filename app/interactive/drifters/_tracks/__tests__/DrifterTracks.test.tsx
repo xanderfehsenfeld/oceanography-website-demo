@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 
 import { EMPTY_TRACKS, fetchData } from "@/app/interactive/fetchData"
 
+import { DRIFTER_AREAS } from "../../areas"
 import DrifterTracks from "../DrifterTracks"
 
 vi.mock(import("@/app/interactive/fetchData"), async (importOriginal) => ({
@@ -19,10 +20,7 @@ beforeEach(() => {
 describe("DrifterTracks", () => {
   render(
     <DrifterTracks
-      dataFilenames={{ tracks: "PS_tracks.json", times: "PS_times.json" }}
-      initialLat={48}
-      initialLong={-123}
-      initialZoomLevel={8}
+      area={DRIFTER_AREAS[0]}
       about={{ title: "Tracks", summary: "Where drifters go" }}
     >
       test

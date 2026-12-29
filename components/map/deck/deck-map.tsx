@@ -396,6 +396,13 @@ export interface DeckMapProps {
   onOrbitEnd?: () => void
 }
 
+/** Where a map looks, its zoom in the site's scale */
+export interface MapCamera {
+  lat: number
+  lng: number
+  zoom: number
+}
+
 export interface MapFocus {
   key: string
   bounds: MapBounds

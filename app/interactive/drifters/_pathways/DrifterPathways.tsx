@@ -9,7 +9,9 @@ import { Slider } from "@/components/ui/slider"
 import SliderTide from "@/components/charts/slider-tide"
 import TideLine from "@/components/charts/tide-line"
 import { ClientMapViewLoadingSkeleton } from "@/components/map/client-map-view"
+import type { MapCamera, MapFocus } from "@/components/map/deck/deck-map"
 import { DRIFT_RAMP_CSS } from "@/components/map/deck/drifter-style"
+import type { LandPanel } from "@/components/map/deck/land/land-overlay"
 import type { PathwaysSelection } from "@/components/map/deck/pathways-map"
 import { MapPanel } from "@/components/map/map-panel"
 import { useUnitSystem } from "@/components/settings/unit-system"
@@ -19,7 +21,7 @@ import ExplorerLayout, {
 import { DRIFT_CHECK } from "@/app/interactive/ocean/_shared/modelCheck"
 
 import { useFetchData } from "../../useFetchData"
-import { IDataFileNames } from "../pugetsound/types"
+import type { DrifterArea } from "../areas"
 import { useDrifterTide } from "../useDrifterTide"
 import {
   formatDuration,
@@ -124,21 +126,31 @@ function DriftLegend({ durationHours }: { durationHours: number }) {
   )
 }
 
+/**
+ * The paths of the drifters near the pointer, in one area's forecast. The
+ * area can change: the map stays, and flies to `focus`.
+ */
 export default function DrifterPathways({
   children,
   about,
-  dataFilenames,
-  initialLat,
-  initialLong,
-  initialZoomLevel,
+  area,
+  camera = area.camera,
+  focus,
+  onCamera,
+  switches,
 }: {
   children: ReactNode
   about: PageAbout
-  dataFilenames: IDataFileNames
-  initialLat: number
-  initialLong: number
-  initialZoomLevel: number
+  area: DrifterArea
+  /** Where the map opens, if not at the area's own camera */
+  camera?: MapCamera
+  focus?: MapFocus | null
+  onCamera?: (camera: MapCamera) => void
+  /** The page's switches, as a panel on the map */
+  switches?: LandPanel
 }) {
+  const dataFilenames = area.files
+  const { lat: initialLat, lng: initialLong } = area.camera
   const {
     isLoading: isLoadingTracks,
     times,
@@ -188,9 +200,11 @@ export default function DrifterPathways({
           durationFrames={endFrame - startFrame}
           onLoadData={onLoadData}
           onSelectionChange={setSelection}
-          initialLat={initialLat}
-          initialLong={initialLong}
-          zoom={initialZoomLevel}
+          initialLat={camera.lat}
+          initialLong={camera.lng}
+          zoom={camera.zoom}
+          focus={focus}
+          onCamera={onCamera}
           wind={tide?.wind}
           controls={
             <MapPanel
@@ -244,6 +258,7 @@ export default function DrifterPathways({
             </MapPanel>
           }
           landPanels={[
+            ...(switches ? [switches] : []),
             {
               id: "status",
               // The answer to what is under the pointer: always on the map

@@ -1,6 +1,6 @@
 import useSWR from "swr"
 
-import { IMapDataProps } from "./drifters/pugetsound/types"
+import { IMapDataProps } from "./drifters/types"
 import { EMPTY_TRACKS, fetchData } from "./fetchData"
 
 export const fetchDataKey = (tracksFilename: string, timesFilename: string) =>
